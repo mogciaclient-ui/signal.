@@ -268,10 +268,30 @@ export async function fetchAccount(userToken: string): Promise<{
     pagesUrl,
     "managed_pages_lookup",
   );
-  const page = pages.data.find(
+  let page = pages.data.find(
     (candidate) =>
       candidate.instagram_business_account?.id && candidate.access_token,
   );
+  if (!page && config.expectedPageId) {
+    const expectedPageUrl = new URL(
+      `https://graph.facebook.com/${config.apiVersion}/${config.expectedPageId}`,
+    );
+    expectedPageUrl.searchParams.set(
+      "fields",
+      "id,name,access_token,instagram_business_account",
+    );
+    expectedPageUrl.searchParams.set("access_token", userToken);
+    const expectedPage = await graphJson<FacebookPage>(
+      expectedPageUrl,
+      "expected_page_fallback",
+    );
+    if (
+      expectedPage.instagram_business_account?.id &&
+      expectedPage.access_token
+    ) {
+      page = expectedPage;
+    }
+  }
   if (!page?.instagram_business_account?.id) {
     console.error(
       JSON.stringify({
