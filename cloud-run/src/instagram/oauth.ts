@@ -233,7 +233,7 @@ export async function logExpectedPageDiagnostics(userToken: string) {
   );
   pageUrl.searchParams.set(
     "fields",
-    "id,name,access_token,tasks,instagram_business_account",
+    "id,name,access_token,instagram_business_account",
   );
   pageUrl.searchParams.set("access_token", userToken);
   try {
@@ -261,7 +261,7 @@ export async function fetchAccount(userToken: string): Promise<{
   );
   pagesUrl.searchParams.set(
     "fields",
-    "id,name,access_token,tasks,instagram_business_account",
+    "id,name,access_token,instagram_business_account",
   );
   pagesUrl.searchParams.set("access_token", userToken);
   const pages = await graphJson<ApiList<FacebookPage>>(
