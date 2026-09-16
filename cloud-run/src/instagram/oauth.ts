@@ -226,6 +226,31 @@ export async function logTokenDiagnostics(userToken: string) {
   }
 }
 
+export async function logExpectedPageDiagnostics(userToken: string) {
+  if (!config.expectedPageId) return;
+  const pageUrl = new URL(
+    `https://graph.facebook.com/${config.apiVersion}/${config.expectedPageId}`,
+  );
+  pageUrl.searchParams.set(
+    "fields",
+    "id,name,access_token,tasks,instagram_business_account",
+  );
+  pageUrl.searchParams.set("access_token", userToken);
+  try {
+    await graphJson<FacebookPage>(pageUrl, "expected_page_lookup");
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "expected_page_diagnostics_failed",
+        pageId: config.expectedPageId,
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+        message:
+          error instanceof Error ? error.message : "Unexpected diagnostics error",
+      }),
+    );
+  }
+}
+
 export async function fetchAccount(userToken: string): Promise<{
   account: InstagramAccount;
   pageId: string;

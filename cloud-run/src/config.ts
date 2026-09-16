@@ -23,6 +23,9 @@ export const config = {
   get cloudRunUrl() {
     return required("CLOUD_RUN_URL");
   },
+  get expectedPageId() {
+    return process.env.INSTAGRAM_PAGE_ID || "";
+  },
   get schedulerServiceAccountEmail() {
     return required("SCHEDULER_SERVICE_ACCOUNT_EMAIL");
   },

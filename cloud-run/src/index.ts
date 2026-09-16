@@ -12,6 +12,7 @@ import {
   createOAuthState,
   exchangeCode,
   fetchAccount,
+  logExpectedPageDiagnostics,
   logGrantedPermissions,
   logTokenDiagnostics,
 } from "./instagram/oauth.js";
@@ -84,6 +85,7 @@ app.get("/oauth/callback", async (req, res, next) => {
     const token = await exchangeCode(req.query.code);
     await logGrantedPermissions(token.accessToken);
     await logTokenDiagnostics(token.accessToken);
+    await logExpectedPageDiagnostics(token.accessToken);
     const { account, pageId, pageAccessToken } = await fetchAccount(
       token.accessToken,
     );
