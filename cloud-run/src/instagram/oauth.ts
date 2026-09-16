@@ -177,6 +177,55 @@ export async function logGrantedPermissions(userToken: string) {
   }
 }
 
+type TokenDebugData = {
+  app_id?: string;
+  type?: string;
+  application?: string;
+  data_access_expires_at?: number;
+  expires_at?: number;
+  is_valid?: boolean;
+  scopes?: string[];
+  granular_scopes?: Array<{
+    scope: string;
+    target_ids?: string[];
+  }>;
+  user_id?: string;
+};
+
+export async function logTokenDiagnostics(userToken: string) {
+  const debugUrl = new URL(
+    `https://graph.facebook.com/${config.apiVersion}/debug_token`,
+  );
+  debugUrl.searchParams.set("input_token", userToken);
+  debugUrl.searchParams.set(
+    "access_token",
+    `${config.appId}|${config.appSecret}`,
+  );
+  try {
+    const result = await graphJson<{ data: TokenDebugData }>(
+      debugUrl,
+      "access_token_debug",
+    );
+    console.log(
+      JSON.stringify({
+        event: "oauth_token_target_summary",
+        appIdMatches: result.data.app_id === config.appId,
+        isValid: result.data.is_valid === true,
+        granularScopes: result.data.granular_scopes || [],
+      }),
+    );
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "oauth_token_diagnostics_failed",
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+        message:
+          error instanceof Error ? error.message : "Unexpected diagnostics error",
+      }),
+    );
+  }
+}
+
 export async function fetchAccount(userToken: string): Promise<{
   account: InstagramAccount;
   pageId: string;
