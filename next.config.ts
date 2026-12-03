@@ -1,7 +1,16 @@
 import type { NextConfig } from "next";
-
-const nextConfig: NextConfig = {
+const config: NextConfig = {
+  output: "standalone",
+  outputFileTracingRoot: process.cwd(),
+  turbopack: { root: process.cwd() },
   poweredByHeader: false,
+  outputFileTracingExcludes: { "/*": ["./.local/**", "./.env*"] },
+  serverExternalPackages: [
+    "pg",
+    "firebase-admin",
+    "@google-cloud/storage",
+    "@google-cloud/tasks",
+    "@google-cloud/kms",
+  ],
 };
-
-export default nextConfig;
+export default config;

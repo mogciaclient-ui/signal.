@@ -12,10 +12,14 @@ import {
   createOAuthState,
   exchangeCode,
   fetchAccount,
+  fetchPageContent,
+  fetchPages,
   logExpectedPageDiagnostics,
-  logGrantedPermissions,
+  grantedPermissions,
   logTokenDiagnostics,
+  MetaGraphError,
 } from "./instagram/oauth.js";
+import { unifiedAuthorizationUrl, exchangeUnifiedCode, unifiedAccounts } from "./instagram/unified.js";
 import { publishImage } from "./instagram/publishing.js";
 import { syncInstagram } from "./instagram/sync.js";
 import { publishDuePosts } from "./scheduled.js";
@@ -66,28 +70,209 @@ async function accountForUser(userId: string) {
   return snapshot.docs[0];
 }
 app.get("/health", (_req, res) => res.json({ ok: true }));
+app.get("/oauth/options", requireUser, (_req, res) => res.json({ unified: Boolean(config.unifiedConfigId) }));
 app.get("/oauth/start", requireUser, async (req: AuthedRequest, res, next) => {
   try {
-    const state = await createOAuthState(req.userId!);
-    res.json({ url: authorizationUrl(state) });
+    const mode = req.query.mode === "unified" ? "unified" : "facebook";
+    if (mode === "unified" && !config.unifiedConfigId) {
+      return res.status(503).json({ error: "Instagram / Facebook login is not available yet." });
+    }
+    const state = await createOAuthState(req.userId!, mode);
+    res.json({ url: mode === "unified" ? unifiedAuthorizationUrl(state) : authorizationUrl(state) });
   } catch (e) {
     next(e);
   }
 });
 app.get("/oauth/callback", async (req, res, next) => {
   try {
-    if (
-      typeof req.query.code !== "string" ||
-      typeof req.query.state !== "string"
-    )
-      return res.status(400).send("Invalid OAuth callback");
-    const userId = await consumeOAuthState(req.query.state);
+    if (typeof req.query.state !== "string") return res.status(400).send("Invalid OAuth callback");
+    const { userId, mode } = await consumeOAuthState(req.query.state);
+    if (typeof req.query.error === "string") {
+      return res.redirect(`${config.appUrl}/settings/instagram?connection=cancelled`);
+    }
+    if (typeof req.query.code !== "string") return res.status(400).send("Invalid OAuth callback");
+    if (mode === "unified") {
+      const token = await exchangeUnifiedCode(req.query.code);
+      const accounts = await unifiedAccounts(token.accessToken);
+      if (!accounts.length) return res.redirect(`${config.appUrl}/settings/instagram?connection=no_accounts`);
+      const tokenReference = await saveToken(`${userId}--facebook-review`, token.accessToken);
+      await db.collection("facebookConnections").doc(userId).set({
+        userId, mode, tokenReference, tokenExpiresAt: token.tokenExpiresAt,
+        clientBusinessId: token.clientBusinessId,
+        createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+      });
+      return res.redirect(`${config.appUrl}/settings/instagram?connection=select`);
+    }
     const token = await exchangeCode(req.query.code);
-    await logGrantedPermissions(token.accessToken);
-    await logTokenDiagnostics(token.accessToken);
+    const permissionStatus = await grantedPermissions(token.accessToken);
+    if (permissionStatus.missing.length > 0) {
+      const missing = encodeURIComponent(permissionStatus.missing.join(","));
+      return res.redirect(
+        `${config.appUrl}/review?facebook=permissions_required&missing=${missing}`,
+      );
+    }
+    const tokenDiagnostics = await logTokenDiagnostics(token.accessToken);
     await logExpectedPageDiagnostics(token.accessToken);
-    const { account, pageId, pageAccessToken } = await fetchAccount(
-      token.accessToken,
+    const pendingAccountId = `${userId}--facebook-review`;
+    const tokenReference = await saveToken(pendingAccountId, token.accessToken);
+    await db.collection("facebookConnections").doc(userId).set({
+      userId,
+      tokenReference,
+      tokenExpiresAt:
+        typeof tokenDiagnostics?.expires_at === "number" &&
+        tokenDiagnostics.expires_at > 0
+          ? tokenDiagnostics.expires_at * 1000
+          : typeof tokenDiagnostics?.data_access_expires_at === "number" &&
+              tokenDiagnostics.data_access_expires_at > 0
+            ? tokenDiagnostics.data_access_expires_at * 1000
+            : token.expiresIn > 0
+              ? Date.now() + token.expiresIn * 1000
+              : null,
+      selectedPageId: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    res.redirect(`${config.appUrl}/review?facebook=connected`);
+  } catch (e) {
+    next(e);
+  }
+});
+
+async function pendingFacebookConnection(userId: string, mode: "facebook" | "unified" = "facebook") {
+  const snapshot = await db.collection("facebookConnections").doc(userId).get();
+  const data = snapshot.data();
+  if (!snapshot.exists || !data?.tokenReference) {
+    throw new Error("Facebook Login is required");
+  }
+  if ((data.mode || "facebook") !== mode) throw new Error("Please restart the selected connection method");
+  if (
+    typeof data.tokenExpiresAt === "number" &&
+    data.tokenExpiresAt > 0 &&
+    data.tokenExpiresAt <= Date.now()
+  ) {
+    throw new Error("Facebook Login has expired. Please connect again");
+  }
+  const accountId = `${userId}--facebook-review`;
+  return {
+    ref: snapshot.ref,
+    data,
+    accountId,
+    userToken: await readToken(accountId, data.tokenReference),
+  };
+}
+
+function sendFacebookError(
+  res: Response,
+  error: unknown,
+  fallbackMessage: string,
+) {
+  if (
+    (error instanceof MetaGraphError && error.code === 190) ||
+    (error instanceof Error && error.message.startsWith("Facebook Login has expired"))
+  ) {
+    return res.status(401).json({
+      error: "Facebook connection has expired. Please reconnect Facebook.",
+    });
+  }
+  return res.status(500).json({ error: fallbackMessage });
+}
+
+app.get("/unified/accounts", requireUser, async (req: AuthedRequest, res, next) => {
+  try {
+    const pending = await pendingFacebookConnection(req.userId!, "unified");
+    res.json({ accounts: await unifiedAccounts(pending.userToken) });
+  } catch (error) { next(error); }
+});
+
+app.post("/unified/connect", requireUser, async (req: AuthedRequest, res, next) => {
+  try {
+    const userId = req.userId!;
+    const accountId = typeof req.body?.accountId === "string" ? req.body.accountId : "";
+    const pending = await pendingFacebookConnection(userId, "unified");
+    // Validate the selection against Meta, never trust an ID supplied by the browser.
+    const account = (await unifiedAccounts(pending.userToken)).find(item => item.id === accountId);
+    if (!account) return res.status(400).json({ error: "Select an Instagram account shared during login." });
+    const existing = await db.collection("socialAccounts").where("userId", "==", userId).where("platform", "==", "instagram").get();
+    if (existing.docs.some(doc => doc.data().platformAccountId !== account.id)) {
+      return res.status(409).json({ error: "A different Instagram account is already connected. Disconnect it before switching accounts." });
+    }
+    const socialAccountId = `${userId}--${account.id}`;
+    const tokenReference = await saveToken(socialAccountId, pending.userToken);
+    await db.collection("socialAccounts").doc(socialAccountId).set({
+      userId, platform: "instagram", platformAccountId: account.id, username: account.username,
+      loginMethod: "unified", tokenType: "business_integration_system_user",
+      clientBusinessId: pending.data.clientBusinessId, facebookPageId: null, facebookPageName: null,
+      tokenReference, tokenExpiresAt: pending.data.tokenExpiresAt,
+      connectionStatus: "connected", connectedAt: FieldValue.serverTimestamp(),
+      createdAt: existing.empty ? FieldValue.serverTimestamp() : existing.docs[0].data().createdAt || FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    await deleteToken(pending.accountId, pending.data.tokenReference);
+    await pending.ref.delete();
+    res.json({ instagram: account });
+  } catch (error) { next(error); }
+});
+
+app.get("/facebook/pages", requireUser, async (req: AuthedRequest, res) => {
+  try {
+    const pending = await pendingFacebookConnection(req.userId!);
+    const pages = await fetchPages(pending.userToken);
+    res.json({ pages: pages.map(({ id, name }) => ({ id, name })) });
+  } catch (error) {
+    console.error("facebook_pages_failed", error);
+    sendFacebookError(res, error, "Failed to load Facebook Pages");
+  }
+});
+
+app.post("/facebook/page/select", requireUser, async (req: AuthedRequest, res) => {
+  try {
+    const pageId = typeof req.body?.pageId === "string" ? req.body.pageId : "";
+    if (!pageId) return res.status(400).json({ error: "A Facebook Page must be selected" });
+    const pending = await pendingFacebookConnection(req.userId!);
+    const pages = await fetchPages(pending.userToken);
+    const page = pages.find((candidate) => candidate.id === pageId);
+    if (!page) return res.status(404).json({ error: "The selected Facebook Page was not found" });
+    await pending.ref.set(
+      { selectedPageId: page.id, selectedPageName: page.name, updatedAt: FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+    res.json({ page: { id: page.id, name: page.name } });
+  } catch (error) {
+    console.error("facebook_page_selection_failed", error);
+    sendFacebookError(res, error, "Failed to select the Facebook Page");
+  }
+});
+
+app.get("/facebook/page/content", requireUser, async (req: AuthedRequest, res) => {
+  try {
+    const pending = await pendingFacebookConnection(req.userId!);
+    if (typeof pending.data.selectedPageId !== "string") {
+      return res.status(400).json({ error: "Select a Facebook Page before loading content" });
+    }
+    const pages = await fetchPages(pending.userToken);
+    const page = pages.find((candidate) => candidate.id === pending.data.selectedPageId);
+    if (!page) return res.status(404).json({ error: "The selected Facebook Page was not found" });
+    res.json({
+      page: { id: page.id, name: page.name },
+      content: await fetchPageContent(page),
+      graphApiVersion: config.apiVersion,
+    });
+  } catch (error) {
+    console.error("facebook_page_content_failed", error);
+    sendFacebookError(res, error, "Failed to load Facebook Page content");
+  }
+});
+
+app.post("/facebook/connect-instagram", requireUser, async (req: AuthedRequest, res) => {
+  try {
+    const userId = req.userId!;
+    const pending = await pendingFacebookConnection(userId);
+    if (typeof pending.data.selectedPageId !== "string") {
+      return res.status(400).json({ error: "Select a Facebook Page before continuing" });
+    }
+    const { account, pageId, pageName, pageAccessToken } = await fetchAccount(
+      pending.userToken,
+      pending.data.selectedPageId,
     );
     const socialAccountId = `${userId}--${account.id}`;
     const tokenReference = await saveToken(socialAccountId, pageAccessToken);
@@ -99,12 +284,16 @@ app.get("/oauth/callback", async (req, res, next) => {
           userId,
           platform: "instagram",
           platformAccountId: account.id,
+          loginMethod: "facebook",
+          tokenType: "page",
+          clientBusinessId: null,
           facebookPageId: pageId,
+          facebookPageName: pageName,
           username: account.username,
           accountType: account.account_type || "BUSINESS",
           connectionStatus: "connected",
           tokenReference,
-          tokenExpiresAt: Date.now() + token.expiresIn * 1000,
+          tokenExpiresAt: pending.data.tokenExpiresAt,
           connectedAt: FieldValue.serverTimestamp(),
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
@@ -112,9 +301,19 @@ app.get("/oauth/callback", async (req, res, next) => {
         },
         { merge: true },
       );
-    res.redirect(`${config.appUrl}/settings/instagram?connected=1`);
-  } catch (e) {
-    next(e);
+    await deleteToken(pending.accountId, pending.data.tokenReference);
+    await pending.ref.delete();
+    res.json({
+      page: { id: pageId, name: pageName },
+      instagram: { id: account.id, username: account.username },
+    });
+  } catch (error) {
+    console.error("instagram_connection_failed", error);
+    sendFacebookError(
+      res,
+      error,
+      "Failed to connect the Instagram professional account for this Facebook Page",
+    );
   }
 });
 app.post("/sync", requireUser, async (req: AuthedRequest, res, next) => {
@@ -140,7 +339,7 @@ app.post("/publish", requireUser, async (req: AuthedRequest, res, next) => {
       caption?: string;
     };
     if (!storagePath)
-      return res.status(400).json({ error: "投稿画像が必要です" });
+      return res.status(400).json({ error: "A post image is required" });
     assertOwnedStoragePath(req.userId!, storagePath);
     const doc = await accountForUser(req.userId!);
     const account = doc.data();
@@ -168,11 +367,11 @@ app.post("/scheduled", requireUser, async (req: AuthedRequest, res, next) => {
       scheduledAt?: string;
     };
     if (!storagePath || !scheduledAt || Number.isNaN(Date.parse(scheduledAt)))
-      return res.status(400).json({ error: "画像と有効な公開日時が必要です" });
+      return res.status(400).json({ error: "An image and a valid publish date are required" });
     if (Date.parse(scheduledAt) <= Date.now())
       return res
         .status(400)
-        .json({ error: "公開日時は未来を指定してください" });
+        .json({ error: "The publish date must be in the future" });
     assertOwnedStoragePath(req.userId!, storagePath);
     const account = await accountForUser(req.userId!);
     const ref = await db.collection("scheduledPosts").add({
@@ -210,14 +409,27 @@ async function deleteOwnedDocuments(collectionName: string, userId: string) {
     if (snapshot.size < 400) return;
   }
 }
+async function deletePendingFacebookToken(userId: string) {
+  const snapshot = await db.collection("facebookConnections").doc(userId).get();
+  const reference = snapshot.data()?.tokenReference;
+  if (typeof reference === "string") {
+    await deleteToken(`${userId}--facebook-review`, reference);
+  }
+}
 app.post("/account/disconnect", requireUser, async (req: AuthedRequest, res, next) => {
   try {
-    if (!req.reviewer) {
-      return res.status(403).json({ error: "審査用アカウント専用の操作です。" });
-    }
     const userId = req.userId!;
+    const accounts = await db
+      .collection("socialAccounts")
+      .where("userId", "==", userId)
+      .get();
+    await deletePendingFacebookToken(userId);
+    for (const account of accounts.docs) {
+      const reference = account.data().tokenReference;
+      if (typeof reference === "string") await deleteToken(account.id, reference);
+    }
     await Promise.all(
-      ["socialInsights", "socialPosts", "scheduledPosts", "oauthStates", "socialAccounts"].map(
+      ["socialInsights", "socialPosts", "scheduledPosts", "oauthStates", "facebookConnections", "socialAccounts"].map(
         (name) => deleteOwnedDocuments(name, userId),
       ),
     );
@@ -229,19 +441,20 @@ app.post("/account/disconnect", requireUser, async (req: AuthedRequest, res, nex
 app.post("/account/delete", requireUser, async (req: AuthedRequest, res, next) => {
   try {
     if (req.reviewer || req.actorUserId !== req.userId) {
-      return res.status(403).json({ error: "審査用アカウントでは所有者データを削除できません。" });
+      return res.status(403).json({ error: "Reviewer accounts cannot delete owner data." });
     }
     const userId = req.userId!;
     const accounts = await db
       .collection("socialAccounts")
       .where("userId", "==", userId)
       .get();
+    await deletePendingFacebookToken(userId);
     for (const account of accounts.docs) {
       const reference = account.data().tokenReference;
       if (typeof reference === "string") await deleteToken(account.id, reference);
     }
     await Promise.all(
-      ["socialInsights", "socialPosts", "scheduledPosts", "oauthStates", "socialAccounts", "users"].map(
+      ["socialInsights", "socialPosts", "scheduledPosts", "oauthStates", "facebookConnections", "socialAccounts", "users"].map(
         (name) => deleteOwnedDocuments(name, userId),
       ),
     );
@@ -298,7 +511,7 @@ app.use(
       })
       .catch(() => undefined);
     res.status(500).json({
-      error: "Instagram処理に失敗しました。時間をおいて再度お試しください。",
+      error: "The Instagram request failed. Please try again later.",
       detail: process.env.NODE_ENV === "production" ? undefined : safeMessage,
     });
   },

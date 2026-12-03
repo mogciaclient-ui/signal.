@@ -42,3 +42,10 @@ yarn-error.log*
 /.wrangler/
 /outputs/
 /work/
+
+# Isolated Signal v2
+/v2/node_modules/
+/v2/.next/
+/v2/.local/
+
+/.local/

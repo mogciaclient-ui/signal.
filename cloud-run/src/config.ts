@@ -23,6 +23,9 @@ export const config = {
   get cloudRunUrl() {
     return required("CLOUD_RUN_URL");
   },
+  get unifiedConfigId() {
+    return process.env.INSTAGRAM_UNIFIED_CONFIG_ID || "";
+  },
   get expectedPageId() {
     return process.env.INSTAGRAM_PAGE_ID || "";
   },

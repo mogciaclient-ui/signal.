@@ -1,0 +1,20 @@
+import { readFile } from "node:fs/promises";
+import { database } from "../lib/store";
+const db = database();
+try {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    for (const name of ["001_core.sql", "002_private_api.sql"])
+      await client.query(await readFile(new URL(`../db/${name}`, import.meta.url), "utf8"));
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+  console.log("Signal v2 migration completed");
+} finally {
+  await db.end();
+}

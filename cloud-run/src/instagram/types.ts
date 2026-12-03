@@ -11,6 +11,12 @@ export type FacebookPage = {
   access_token: string;
   instagram_business_account?: { id: string };
 };
+export type FacebookPageContent = {
+  id: string;
+  message?: string;
+  created_time: string;
+  permalink_url?: string;
+};
 export type InstagramMedia = {
   id: string;
   media_type: "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM";

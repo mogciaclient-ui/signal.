@@ -1,29 +1,39 @@
 {
-  "name": "signal-instagram",
+  "name": "signal",
   "version": "0.1.0",
   "private": true,
   "engines": {
     "node": "22.x"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "test": "node --test tests/environment.test.mjs",
-    "verify": "npm test && npm run build",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next"
+    "dev": "next dev --hostname 127.0.0.1 -p 3100",
+    "build": "next build --webpack && node scripts/clean-standalone.mjs",
+    "start": "next start -p 8080",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "verify": "npm run check && npm test && npm run build",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "check": "tsc --noEmit",
+    "migrate": "node --import tsx scripts/migrate.ts",
+    "test:environment": "node --test tests/environment.test.mjs"
   },
   "dependencies": {
     "firebase": "^12.18.0",
-    "next": "^16.2.6",
+    "next": "16.2.6",
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "@google-cloud/kms": "^5.3.0",
+    "@google-cloud/storage": "^7.16.0",
+    "@google-cloud/tasks": "^6.2.1",
+    "firebase-admin": "^13.4.0",
+    "google-auth-library": "^10.3.0",
+    "pg": "^8.16.3",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
     "@next/eslint-plugin-next": "16.2.6",
     "@tailwindcss/postcss": "4.2.1",
-    "@types/node": "22.19.19",
+    "@types/node": "^22.19.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "eslint": "9.39.4",
@@ -32,8 +42,11 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "16.4.0",
     "tailwindcss": "4.2.1",
-    "typescript": "5.9.3",
-    "typescript-eslint": "8.59.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "8.59.3",
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/pg": "^8.15.5",
+    "tsx": "^4.21.0"
   },
   "type": "module"
 }

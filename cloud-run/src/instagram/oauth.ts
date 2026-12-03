@@ -1,9 +1,14 @@
 import crypto from "node:crypto";
 import { config, permissions } from "../config.js";
 import { db } from "../firebase.js";
-import type { ApiList, FacebookPage, InstagramAccount } from "./types.js";
+import type {
+  ApiList,
+  FacebookPage,
+  FacebookPageContent,
+  InstagramAccount,
+} from "./types.js";
 
-export async function createOAuthState(userId: string) {
+export async function createOAuthState(userId: string, mode: "facebook" | "unified" = "facebook") {
   const state = crypto.randomBytes(32).toString("base64url");
   const digest = crypto.createHash("sha256").update(state).digest("hex");
   await db
@@ -11,6 +16,7 @@ export async function createOAuthState(userId: string) {
     .doc(digest)
     .set({
       userId,
+      mode,
       expiresAt: Date.now() + 10 * 60_000,
       createdAt: Date.now(),
     });
@@ -42,7 +48,7 @@ export async function consumeOAuthState(state: string) {
       throw new Error("Invalid or expired OAuth state");
     }
     tx.delete(ref);
-    return value.userId as string;
+    return { userId: value.userId as string, mode: value.mode === "unified" ? "unified" as const : "facebook" as const };
   });
 }
 
@@ -53,6 +59,17 @@ type MetaError = {
   error_subcode?: number;
   fbtrace_id?: string;
 };
+
+export class MetaGraphError extends Error {
+  constructor(
+    message: string,
+    public code?: number,
+    public subcode?: number,
+  ) {
+    super(message);
+    this.name = "MetaGraphError";
+  }
+}
 
 function redactMetaPayload(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactMetaPayload);
@@ -96,7 +113,11 @@ async function graphJson<T>(url: URL, operation: string): Promise<T> {
     }),
   );
   if (!response.ok || payload.error) {
-    throw new Error(payload.error?.message || "Facebook OAuth request failed");
+    throw new MetaGraphError(
+      payload.error?.message || "Facebook OAuth request failed",
+      payload.error?.code,
+      payload.error?.error_subcode,
+    );
   }
   return payload;
 }
@@ -140,41 +161,33 @@ type PermissionStatus = {
   status: string;
 };
 
-export async function logGrantedPermissions(userToken: string) {
+export async function grantedPermissions(userToken: string) {
   const permissionsUrl = new URL(
     `https://graph.facebook.com/${config.apiVersion}/me/permissions`,
   );
   permissionsUrl.searchParams.set("access_token", userToken);
-  try {
-    const result = await graphJson<ApiList<PermissionStatus>>(
-      permissionsUrl,
-      "granted_permissions_lookup",
-    );
-    const statusByPermission = new Map(
-      result.data.map((item) => [item.permission, item.status]),
-    );
-    console.log(
-      JSON.stringify({
-        event: "oauth_permission_summary",
-        requested: permissions,
-        granted: permissions.filter(
-          (permission) => statusByPermission.get(permission) === "granted",
-        ),
-        missingOrDeclined: permissions.filter(
-          (permission) => statusByPermission.get(permission) !== "granted",
-        ),
-      }),
-    );
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        event: "oauth_permission_diagnostics_failed",
-        errorName: error instanceof Error ? error.name : "UNKNOWN",
-        message:
-          error instanceof Error ? error.message : "Unexpected diagnostics error",
-      }),
-    );
-  }
+  const result = await graphJson<ApiList<PermissionStatus>>(
+    permissionsUrl,
+    "granted_permissions_lookup",
+  );
+  const statusByPermission = new Map(
+    result.data.map((item) => [item.permission, item.status]),
+  );
+  const granted = permissions.filter(
+    (permission) => statusByPermission.get(permission) === "granted",
+  );
+  const missing = permissions.filter(
+    (permission) => statusByPermission.get(permission) !== "granted",
+  );
+  console.log(
+    JSON.stringify({
+      event: "oauth_permission_summary",
+      requested: permissions,
+      granted,
+      missingOrDeclined: missing,
+    }),
+  );
+  return { granted, missing };
 }
 
 type TokenDebugData = {
@@ -214,6 +227,7 @@ export async function logTokenDiagnostics(userToken: string) {
         granularScopes: result.data.granular_scopes || [],
       }),
     );
+    return result.data;
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -223,6 +237,7 @@ export async function logTokenDiagnostics(userToken: string) {
           error instanceof Error ? error.message : "Unexpected diagnostics error",
       }),
     );
+    return null;
   }
 }
 
@@ -251,11 +266,7 @@ export async function logExpectedPageDiagnostics(userToken: string) {
   }
 }
 
-export async function fetchAccount(userToken: string): Promise<{
-  account: InstagramAccount;
-  pageId: string;
-  pageAccessToken: string;
-}> {
+export async function fetchPages(userToken: string): Promise<FacebookPage[]> {
   const pagesUrl = new URL(
     `https://graph.facebook.com/${config.apiVersion}/me/accounts`,
   );
@@ -268,42 +279,85 @@ export async function fetchAccount(userToken: string): Promise<{
     pagesUrl,
     "managed_pages_lookup",
   );
-  let page = pages.data.find(
-    (candidate) =>
-      candidate.instagram_business_account?.id && candidate.access_token,
+  if (pages.data.length > 0 || !config.expectedPageId) return pages.data;
+
+  const expectedPageUrl = new URL(
+    `https://graph.facebook.com/${config.apiVersion}/${config.expectedPageId}`,
   );
-  if (!page && config.expectedPageId) {
-    const expectedPageUrl = new URL(
-      `https://graph.facebook.com/${config.apiVersion}/${config.expectedPageId}`,
-    );
-    expectedPageUrl.searchParams.set(
-      "fields",
-      "id,name,access_token,instagram_business_account",
-    );
-    expectedPageUrl.searchParams.set("access_token", userToken);
+  expectedPageUrl.searchParams.set(
+    "fields",
+    "id,name,access_token,instagram_business_account",
+  );
+  expectedPageUrl.searchParams.set("access_token", userToken);
+  try {
     const expectedPage = await graphJson<FacebookPage>(
       expectedPageUrl,
       "expected_page_fallback",
     );
-    if (
-      expectedPage.instagram_business_account?.id &&
-      expectedPage.access_token
-    ) {
-      page = expectedPage;
-    }
+    console.log(
+      JSON.stringify({
+        event: "managed_pages_fallback_used",
+        pageId: expectedPage.id,
+      }),
+    );
+    return [expectedPage];
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "managed_pages_fallback_failed",
+        pageId: config.expectedPageId,
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+        message:
+          error instanceof Error ? error.message : "Unexpected fallback error",
+      }),
+    );
+    return pages.data;
   }
+}
+
+export async function fetchPageContent(
+  page: FacebookPage,
+): Promise<FacebookPageContent[]> {
+  const contentUrl = new URL(
+    `https://graph.facebook.com/${config.apiVersion}/${page.id}/posts`,
+  );
+  contentUrl.searchParams.set(
+    "fields",
+    "id,message,created_time,permalink_url",
+  );
+  contentUrl.searchParams.set("limit", "5");
+  contentUrl.searchParams.set("access_token", page.access_token);
+  const content = await graphJson<ApiList<FacebookPageContent>>(
+    contentUrl,
+    "facebook_page_content_lookup",
+  );
+  return content.data;
+}
+
+export async function fetchAccount(
+  userToken: string,
+  selectedPageId: string,
+): Promise<{
+  account: InstagramAccount;
+  pageId: string;
+  pageName: string;
+  pageAccessToken: string;
+}> {
+  const pages = await fetchPages(userToken);
+  const page = pages.find((candidate) => candidate.id === selectedPageId);
+  if (!page) throw new Error("The selected Facebook Page is no longer available");
   if (!page?.instagram_business_account?.id) {
     console.error(
       JSON.stringify({
         event: "instagram_account_selection_failed",
-        pageCount: pages.data.length,
-        pagesWithInstagram: pages.data.filter(
+        pageCount: pages.length,
+        pagesWithInstagram: pages.filter(
           (candidate) => candidate.instagram_business_account?.id,
         ).length,
       }),
     );
     throw new Error(
-      "Facebookページに接続されたInstagramプロアカウントが見つかりません",
+      "No Instagram professional account is connected to the selected Facebook Page",
     );
   }
 
@@ -319,6 +373,7 @@ export async function fetchAccount(userToken: string): Promise<{
   return {
     account,
     pageId: page.id,
+    pageName: page.name,
     pageAccessToken: page.access_token,
   };
 }

@@ -1,0 +1,11 @@
+node_modules
+.next
+.local
+.env*
+config.example.env
+
+cloud-run
+worker
+.vercel
+.openai
+dist

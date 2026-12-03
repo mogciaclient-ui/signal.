@@ -1,1 +1,13 @@
-import {Legal} from '../public-pages';export default function Page(){return <Legal title="Terms of Service（利用規約）"><p>These terms govern the use of Signal. Users must comply with these terms and the Instagram Platform terms.<br/>本規約はSignal.の利用条件を定めます。利用者は本規約およびInstagramプラットフォーム規約を遵守します。</p><h2>Prohibited Conduct（禁止事項）</h2><p>Unauthorized access, infringement of third-party rights, and interference with service operations are prohibited.<br/>不正アクセス、第三者の権利侵害、サービス運営を妨げる行為を禁止します。</p><h2>Disclaimer（免責）</h2><p>Features may become temporarily unavailable due to changes or outages in external services.<br/>外部サービスの仕様変更や障害により、一時的に機能を利用できない場合があります。</p></Legal>}
+import { Legal } from "../public-pages";
+
+export default function Page() {
+  return (
+    <Legal title="Terms of Service">
+      <p>These terms govern the use of Signal. Users must comply with these terms and the Instagram Platform terms.</p>
+      <h2>Prohibited Conduct</h2>
+      <p>Unauthorized access, infringement of third-party rights, and interference with service operations are prohibited.</p>
+      <h2>Disclaimer</h2>
+      <p>Features may become temporarily unavailable due to changes or outages in external services.</p>
+    </Legal>
+  );
+}
