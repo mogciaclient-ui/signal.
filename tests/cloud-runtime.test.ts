@@ -48,3 +48,10 @@ test("Cloud Run keeps its ADC settings and Vercel uses short-lived OIDC instead 
     else process.env.GCP_SERVICE_ACCOUNT_EMAIL = oldAccount;
   }
 });
+
+test('runtime diagnostics classify cloud failures without returning provider messages',async()=>{
+ const {runtimeFailure}=await import('../lib/runtime-errors');
+ assert.equal(runtimeFailure(new Error('VERCEL_OIDC_TOKEN is missing: fake-private-value')),'oidc_token_missing');
+ assert.equal(runtimeFailure(new Error('Permission iam.serviceAccounts.signBlob denied')),'service_account_signing_denied');
+ assert.equal(runtimeFailure(new Error('fake-private-value')),'unclassified');
+});

@@ -1,3 +1,4 @@
+import { runtimeFailure } from "../../../lib/runtime-errors";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { writeFile, readFile, mkdir } from "node:fs/promises";
@@ -312,6 +313,9 @@ async function handler(req: Request, context: Context) {
         endpoint: new URL(req.url).pathname,
         status,
         errorName: error instanceof Error ? error.name : "Unknown",
+        category: runtimeFailure(error),
+        oidcHeaderPresent: !!req.headers.get("x-vercel-oidc-token"),
+        oidcEnvironmentPresent: !!process.env.VERCEL_OIDC_TOKEN,
       }),
     );
     return NextResponse.json(
