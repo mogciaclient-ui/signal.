@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 -p 3100",
-    "build": "next build --webpack && node scripts/clean-standalone.mjs",
+    "build": "next build --webpack && node scripts/clean-standalone.mjs && node scripts/verify-runtime-files.mjs",
     "start": "next start -p 8080",
     "test": "node --import tsx --test tests/*.test.ts",
     "verify": "npm run check && npm test && npm run build",
