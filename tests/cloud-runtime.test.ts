@@ -30,6 +30,7 @@ test("Cloud Run keeps its ADC settings and Vercel uses short-lived OIDC instead 
       "runtime@example.iam.gserviceaccount.com";
     const options = googleAuthOptions();
     assert.equal(options.credentials?.type, "external_account");
+    assert.equal(options.credentials?.audience, "//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/signal/providers/production");
     assert.equal(
       options.credentials?.subject_token_type,
       "urn:ietf:params:oauth:token-type:jwt",

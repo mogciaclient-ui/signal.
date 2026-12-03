@@ -10,7 +10,8 @@ export function googleAuthOptions() {
   const account = process.env.GCP_SERVICE_ACCOUNT_EMAIL;
   if (!account)
     throw new AppError(503, "Google Cloudの接続設定が不足しています。");
-  const audience = `https://iam.googleapis.com/${provider}`;
+  const audience = `//iam.googleapis.com/${provider}`;
+  const tokenAudience = `https://iam.googleapis.com/${provider}`;
   const credentials = {
     type: "external_account",
     audience,
@@ -18,7 +19,7 @@ export function googleAuthOptions() {
     token_url: "https://sts.googleapis.com/v1/token",
     service_account_impersonation_url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${account}:generateAccessToken`,
     subject_token_supplier: {
-      getSubjectToken: () => getVercelOidcToken({ audience }),
+      getSubjectToken: () => getVercelOidcToken({ audience: tokenAudience }),
     },
   };
   return {
