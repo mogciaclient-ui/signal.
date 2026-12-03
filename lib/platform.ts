@@ -1,4 +1,5 @@
 import { KeyManagementServiceClient } from "@google-cloud/kms";
+import { googleAuthOptions } from "./google-auth";
 import { Storage } from "@google-cloud/storage";
 import { Account, AppError, Post } from "./model";
 export const requiredScopes = [
@@ -38,21 +39,25 @@ export async function graph<T>(
   return data;
 }
 export async function protect(token: string) {
-  const [result] = await new KeyManagementServiceClient().encrypt({
+  const [result] = await new KeyManagementServiceClient(
+    googleAuthOptions(),
+  ).encrypt({
     name: env("TOKEN_KMS_KEY"),
     plaintext: Buffer.from(token),
   });
   return Buffer.from(result.ciphertext!).toString("base64");
 }
 export async function reveal(cipher: string) {
-  const [result] = await new KeyManagementServiceClient().decrypt({
+  const [result] = await new KeyManagementServiceClient(
+    googleAuthOptions(),
+  ).decrypt({
     name: env("TOKEN_KMS_KEY"),
     ciphertext: Buffer.from(cipher, "base64"),
   });
   return Buffer.from(result.plaintext!).toString();
 }
 export function storage() {
-  return new Storage().bucket(env("MEDIA_BUCKET"));
+  return new Storage(googleAuthOptions()).bucket(env("MEDIA_BUCKET"));
 }
 export async function signedMedia(path: string) {
   const [url] = await storage()

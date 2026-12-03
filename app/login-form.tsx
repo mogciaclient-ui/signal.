@@ -16,13 +16,51 @@ async function api(path: string, body?: unknown) {
   if (!r.ok) throw Object.assign(new Error(data.error), { status: r.status });
   return data;
 }
-export default function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
+export default function Login({
+  onSuccess,
+}: {
+  onSuccess: () => Promise<void>;
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [demo, setDemo] = useState(false);
-  useEffect(() => { api("public-config").then(c => setDemo(c.demo === true)).catch(() => {}); }, []);
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    api("public-config")
+      .then(async (config) => {
+        if (!active) return;
+        setDemo(config.demo === true);
+        if (config.demo || !config.firebase?.apiKey) return;
+        const [{ getApps, initializeApp }, { getAuth, onAuthStateChanged }] =
+          await Promise.all([import("firebase/app"), import("firebase/auth")]);
+        if (!active) return;
+        const app = getApps()[0] || initializeApp(config.firebase);
+        unsubscribe = onAuthStateChanged(getAuth(app), async (user) => {
+          unsubscribe?.();
+          if (!active || !user) return;
+          setBusy(true);
+          try {
+            await api("session", { idToken: await user.getIdToken() });
+            if (active) await onSuccess();
+          } catch {
+            if (active)
+              setError(
+                "保存されたセッションを復元できませんでした。改めてログインしてください。",
+              );
+          } finally {
+            if (active) setBusy(false);
+          }
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [onSuccess]);
   return (
     <main className="login-page">
       <Link className="brand" href="/">
@@ -90,7 +128,11 @@ export default function Login({ onSuccess }: { onSuccess: () => Promise<void> })
             {busy ? "ログイン中…" : "ログイン"}
           </button>
         </form>
-        {demo && <Link className="button" href="/dashboard">プレビューを開く</Link>}
+        {demo && (
+          <Link className="button" href="/dashboard">
+            プレビューを開く
+          </Link>
+        )}
         <p className="note">利用するワークスペースへの招待が必要です。</p>
       </section>
     </main>

@@ -1,3 +1,4 @@
+import { googleAuthOptions } from "./google-auth";
 import { CloudTasksClient } from "@google-cloud/tasks";
 import {
   Actor,
@@ -24,13 +25,13 @@ export async function enqueue(
   at: string,
 ) {
   if (demo()) return;
-  const client = new CloudTasksClient();
+  const client = new CloudTasksClient(googleAuthOptions());
   const parent = client.queuePath(
     env("GOOGLE_CLOUD_PROJECT"),
     env("TASKS_LOCATION"),
     env("TASKS_QUEUE"),
   );
-  const url = `${env("APP_URL")}/api/jobs/publish/${id}?workspace=${workspace}`;
+  const url = `${process.env.JOB_BASE_URL || env("APP_URL")}/api/jobs/publish/${id}?workspace=${workspace}`;
   try {
     await client.createTask({
       parent,

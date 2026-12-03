@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { Pool, PoolClient } from "pg";
 import { Actor, AppError, State, demo } from "./model";
+import { databaseOptions } from "./database-options";
 import { seed } from "./seed";
 let pool: Pool | undefined;
 export function database() {
@@ -9,8 +10,11 @@ export function database() {
     throw new AppError(503, "データベースが未設定です。");
   if (!pool) {
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      max: 4,
+      ...databaseOptions(
+        process.env.DATABASE_URL,
+        process.env.DATABASE_CA_CERT,
+      ),
+      max: process.env.VERCEL ? 2 : 4,
       min: 0,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 30_000,
@@ -19,7 +23,9 @@ export function database() {
     // A suspended database can close idle sockets. pg removes the affected
     // client; listen here so that an idle disconnect cannot crash the process.
     pool.on("error", () => {
-      console.error(JSON.stringify({ event: "database_idle_connection_closed" }));
+      console.error(
+        JSON.stringify({ event: "database_idle_connection_closed" }),
+      );
     });
   }
   return pool;
@@ -113,8 +119,14 @@ export async function withState<T>(
   }
 }
 async function persist(c: PoolClient, w: string, old: State, state: State) {
-  if (JSON.stringify(old.workspace.strategies || []) !== JSON.stringify(state.workspace.strategies || []))
-    await c.query("UPDATE workspaces SET strategies=$1 WHERE id=$2", [JSON.stringify(state.workspace.strategies || []), w]);
+  if (
+    JSON.stringify(old.workspace.strategies || []) !==
+    JSON.stringify(state.workspace.strategies || [])
+  )
+    await c.query("UPDATE workspaces SET strategies=$1 WHERE id=$2", [
+      JSON.stringify(state.workspace.strategies || []),
+      w,
+    ]);
   if (old.workspace.approvalRequired !== state.workspace.approvalRequired)
     await c.query("UPDATE workspaces SET approval_required=$1 WHERE id=$2", [
       state.workspace.approvalRequired,

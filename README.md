@@ -152,3 +152,11 @@ Evidence snapshots are kept under ignored .local/verification-*.json and in the 
 Strategy・Reviewは`gpt-6.2-sol`、Studioの文章調整は`gpt-6-luna`、Strategyで明示的に選んだ深掘りは`gpt-6.2-astra`を使います。月20回・最大$3、深掘りは月3回まで。`SIGNAL_AI_MONTHLY_BUDGET_USD`で上限を下げられます。これはワークスペース単位のアプリ内上限で、OpenAIアカウント全体の請求上限ではありません。失敗時に利用量が不明な場合は、保守的な予約額を残します。
 
 同じ入力・同じデータの結果は再利用します。Strategy案を採用すると投稿計画が更新されますが、公開予約はStudioで別途設定します。実績不足時に数値予測は出しません。比較可能な観測が蓄積した場合だけ、過去の参考範囲を表示します。Reviewは対象月の実投稿（最大20件）と取得済み指標を使い、デモでは実績分析しません。
+
+## Vercel本番とGCPの接続
+
+Vercel Productionは専用のサービスアカウントとOIDC Workload Identity FederationでGCPへ接続します。Googleの秘密鍵は保存しません。信頼条件はSignalのチームID・プロジェクトID・Productionに限定しています。Cloud Runは従来のADCを使います。
+
+Vercelの`DATABASE_URL`は制限付きロールの東京transaction pooler（6543）、`DATABASE_CA_CERT`は証明書検証に使用します。両方をProductionのSecretへ登録します。`APP_URL`は公開ドメイン、`JOB_BASE_URL`と`JOB_AUDIENCE`は既存の非公開Cloud Runです。既存の予約キューと日次ジョブはGCPで動き続けます。Metaアプリ秘密情報はこの接続設定ではVercelへ移していません。
+
+`configure-vercel-gcp.py`と`configure-vercel-env.mjs`は対象プロジェクトを固定した運営者向け設定スクリプトです。通常のアプリ起動では実行しません。

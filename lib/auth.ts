@@ -1,5 +1,6 @@
+import { googleAuth } from "./google-auth";
 import { cookies } from "next/headers";
-import { getApps, initializeApp, applicationDefault } from "firebase-admin/app";
+import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { OAuth2Client } from "google-auth-library";
 import { Actor, AppError, demo } from "./model";
@@ -7,7 +8,25 @@ import { DEMO_WORKSPACE } from "./seed";
 export function adminAuth() {
   if (!getApps().length)
     initializeApp({
-      credential: applicationDefault(),
+      credential: {
+        getAccessToken: async () => {
+          const client = await googleAuth().getClient();
+          const { token } = await client.getAccessToken();
+          if (!token)
+            throw new AppError(503, "Google Cloudの認証に失敗しました。");
+          return {
+            access_token: token,
+            expires_in: Math.max(
+              60,
+              Math.floor(
+                ((client.credentials.expiry_date || Date.now() + 3600000) -
+                  Date.now()) /
+                  1000,
+              ),
+            ),
+          };
+        },
+      },
       projectId: process.env.GOOGLE_CLOUD_PROJECT,
     });
   return getAuth();
@@ -35,10 +54,12 @@ export async function actor(): Promise<Actor> {
 }
 export function originCheck(req: Request) {
   const origin = req.headers.get("origin");
-  const localDemo = demo() && ["127.0.0.1", "localhost"].includes(new URL(req.url).hostname);
-  const expected = !localDemo && process.env.APP_URL
-    ? new URL(process.env.APP_URL).origin
-    : `${new URL(req.url).protocol}//${req.headers.get("host") || new URL(req.url).host}`;
+  const localDemo =
+    demo() && ["127.0.0.1", "localhost"].includes(new URL(req.url).hostname);
+  const expected =
+    !localDemo && process.env.APP_URL
+      ? new URL(process.env.APP_URL).origin
+      : `${new URL(req.url).protocol}//${req.headers.get("host") || new URL(req.url).host}`;
   if (!origin || origin !== expected)
     throw new AppError(403, "このリクエストは許可されていません。");
 }
