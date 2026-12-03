@@ -25,6 +25,7 @@ export function reviewEvidence(
     .map((p) => ({
       title: p.title.slice(0, 200),
       caption: p.caption.slice(0, 400),
+      captionTruncated: p.caption.length > 400,
       publishedAt: p.publishedAt,
       metrics: metricKeys.flatMap((key) => {
         const m = state.metrics

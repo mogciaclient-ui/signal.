@@ -192,11 +192,14 @@ export async function generateAI(
         spanDays: 0,
         reference: null,
       };
-    const brief = JSON.parse(strategyBrief(p));
+    const brief =
+      input.operation === "review" && !p.updatedAt
+        ? null
+        : JSON.parse(strategyBrief(p));
     const context = {
       operation: input.operation,
       brief,
-      evidence,
+      evidence: input.operation === "review" ? undefined : evidence,
       review,
       text: input.text || "",
       instruction: input.instruction || "",
@@ -205,7 +208,7 @@ export async function generateAI(
           ? `認知・信頼・相談の3案を作成。各案に${p.monthlyPosts}件の投稿を用意し、各投稿の役割・要点・CTAを具体化。案ごとに異なる狙いと流れにし、同じタイトルを使い回さない。期待する変化は数字を含めず仮説として表現。実績が不足する場合は検証前と明記。根拠は入力された商材・相手・強みのどれと関係するかを説明。`
           : input.operation === "rewrite"
             ? "元の事実・条件を変えず、指定に沿って自然な投稿文へ整える。実績・料金・事例を追加しない。"
-            : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。",
+            : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。briefがnullなら保存済みの計画・目標は未設定。投稿数の初期値を目標として比較しない。提案する投稿数は今後の仮案と明記。captionTruncatedがtrueの投稿は末尾やCTAの有無を判断しない。",
     };
     const prompt = JSON.stringify(context),
       schema =

@@ -55,7 +55,9 @@ function value() {
 }
 function services(
   s: State,
-  complete: NonNullable<Parameters<typeof generateAI>[2]>["complete"] = async () => ({
+  complete: NonNullable<
+    Parameters<typeof generateAI>[2]
+  >["complete"] = async () => ({
     value: value(),
     inputTokens: 500,
     outputTokens: 1000,
@@ -279,16 +281,42 @@ test("invalid provider usage still closes the request and retains its conservati
   assert.ok(aiUsage(s).spentOrReservedUsd > 0);
 });
 
-test("a bounded old-month review sends only that month's summarized data and saves account scope",async()=>{
- const s=fixture();const account=s.accounts[0];account.tokenEncrypted='SECRET_SENTINEL';
- const p=s.posts.find(p=>p.status==='published')!;p.accountId=account.id;p.title='旧月の投稿';p.publishedAt='2020-01-15T00:00:00.000Z';
- let context='';
- await generateAI(actor,{operation:'review',month:'2020-01',accountId:account.id},services(s,async(_op,_deep,prompt)=>{context=prompt;return {value:{text:'観測件数が少ないため、まず投稿内容と保存の反応を継続して確認します。'},inputTokens:100,outputTokens:100};}));
- assert.ok(context.includes('旧月の投稿'));assert.ok(!context.includes('SECRET_SENTINEL'));
- const result=s.workspace.strategies!.find(p=>p.month==='2020-01')!.aiResults![0];assert.equal(result.accountId,account.id);assert.equal(result.evidence.observedPosts,1);
+test("a bounded old-month review sends only that month's summarized data and saves account scope", async () => {
+  const s = fixture();
+  const account = s.accounts[0];
+  account.tokenEncrypted = "SECRET_SENTINEL";
+  const p = s.posts.find((p) => p.status === "published")!;
+  p.accountId = account.id;
+  p.title = "旧月の投稿";
+  p.publishedAt = "2020-01-15T00:00:00.000Z";
+  let context = "";
+  await generateAI(
+    actor,
+    { operation: "review", month: "2020-01", accountId: account.id },
+    services(s, async (_op, _deep, prompt) => {
+      context = prompt;
+      return {
+        value: {
+          text: "観測件数が少ないため、まず投稿内容と保存の反応を継続して確認します。",
+        },
+        inputTokens: 100,
+        outputTokens: 100,
+      };
+    }),
+  );
+  assert.ok(context.includes("旧月の投稿"));
+  assert.ok(!context.includes("SECRET_SENTINEL"));
+  const result = s.workspace.strategies!.find((p) => p.month === "2020-01")!
+    .aiResults![0];
+  assert.equal(result.accountId, account.id);
+  assert.equal(result.evidence.observedPosts, 1);
 });
 
-test("expired requests release the generation lock while retaining their budget reservation",()=>{
- const s=fixture();const old=reserveAI(s,actor,month,'old','strategy',false,.2);old.at=new Date(Date.now()-181000).toISOString();
- reserveAI(s,actor,month,'new','strategy',false,.2);assert.equal(old.status,'failed');assert.ok(aiUsage(s).spentOrReservedUsd>=.4);
+test("expired requests release the generation lock while retaining their budget reservation", () => {
+  const s = fixture();
+  const old = reserveAI(s, actor, month, "old", "strategy", false, 0.2);
+  old.at = new Date(Date.now() - 181000).toISOString();
+  reserveAI(s, actor, month, "new", "strategy", false, 0.2);
+  assert.equal(old.status, "failed");
+  assert.ok(aiUsage(s).spentOrReservedUsd >= 0.4);
 });
