@@ -1,3 +1,4 @@
+import { findAccountPlan, platformName } from "./accounts";
 import { createHash } from "node:crypto";
 import {
   AppError,
@@ -26,6 +27,8 @@ import {
   strategySchema,
   writingSchema,
   reviewSchema,
+  draftSchema,
+  parseDraft,
 } from "./ai-schema";
 const billingMonth = () => jstDay().slice(0, 7);
 export function aiUsage(state: State) {
@@ -50,6 +53,7 @@ export function reserveAI(
   operation: AIOperation,
   deep: boolean,
   reservedUsd: number,
+  accountId?: string,
 ) {
   assertRole(actor, ["owner", "editor"]);
   const plans = state.workspace.strategies || [];
@@ -83,9 +87,9 @@ export function reserveAI(
     ).length >= 3
   )
     throw new AppError(429, "今月の深掘りは3回までです。");
-  let plan = plans.find((p) => p.month === month);
+  let plan = findAccountPlan(state, month, accountId);
   if (!plan) {
-    plan = blankStrategy(month);
+    plan = { ...blankStrategy(month), ...(accountId ? { accountId } : {}) };
     plans.push(plan);
     state.workspace.strategies = plans;
   }
@@ -102,7 +106,7 @@ export function reserveAI(
   return request;
 }
 type Input = {
-  operation: AIOperation;
+  operation: Exclude<AIOperation, "image">;
   month: string;
   revision?: number;
   accountId?: string;
@@ -110,6 +114,8 @@ type Input = {
   text?: string;
   instruction?: string;
   force?: boolean;
+  slotId?: string;
+  format?: "image" | "carousel";
 };
 type Services = {
   store: typeof withState;
@@ -126,7 +132,7 @@ export async function generateAI(
   },
 ) {
   if (
-    !["strategy", "rewrite", "review"].includes(input.operation) ||
+    !["strategy", "rewrite", "review", "draft"].includes(input.operation) ||
     !/^20\d{2}-(0[1-9]|1[0-2])$/.test(input.month) ||
     ![undefined, "standard", "deep"].includes(input.depth)
   )
@@ -149,7 +155,7 @@ export async function generateAI(
     if (input.accountId && !s.accounts.some((a) => a.id === input.accountId))
       throw new AppError(403, "このアカウントにはアクセスできません。");
     const p =
-      s.workspace.strategies?.find((p) => p.month === input.month) ||
+      findAccountPlan(s, input.month, input.accountId) ||
       blankStrategy(input.month);
     if (input.operation === "strategy") {
       if (!p.objective || !p.audience || !p.offer || !p.pillars.length)
@@ -168,6 +174,21 @@ export async function generateAI(
           "計画が更新されています。再読み込みしてください。",
         );
     }
+    const slot = input.slotId
+      ? p.slots.find((s) => s.id === input.slotId)
+      : undefined;
+    if (input.operation === "draft" && input.slotId && !slot)
+      throw new AppError(
+        409,
+        "投稿案が更新されています。Strategyから開き直してください。",
+      );
+    if (input.operation === "draft" && !slot && !input.text?.trim())
+      throw new AppError(400, "投稿のテーマを入力してください。");
+    if (
+      input.operation === "draft" &&
+      !["image", "carousel"].includes(input.format || "")
+    )
+      throw new AppError(400, "投稿形式を選択してください。");
     let evidence = strategyEvidence(
       s,
       input.accountId || null,
@@ -198,6 +219,9 @@ export async function generateAI(
         : JSON.parse(strategyBrief(p));
     const context = {
       operation: input.operation,
+      platform: platformName(s.accounts.find((a) => a.id === input.accountId)),
+      slot: input.operation === "draft" ? slot : undefined,
+      format: input.operation === "draft" ? input.format : undefined,
       brief,
       evidence: input.operation === "review" ? undefined : evidence,
       review,
@@ -206,17 +230,21 @@ export async function generateAI(
       task:
         input.operation === "strategy"
           ? `認知・信頼・相談の3案を作成。各案に${p.monthlyPosts}件の投稿を用意し、各投稿の役割・要点・CTAを具体化。案ごとに異なる狙いと流れにし、同じタイトルを使い回さない。期待する変化は数字を含めず仮説として表現。実績が不足する場合は検証前と明記。根拠は入力された商材・相手・強みのどれと関係するかを説明。`
-          : input.operation === "rewrite"
-            ? "元の事実・条件を変えず、指定に沿って自然な投稿文へ整える。実績・料金・事例を追加しない。"
-            : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。briefがnullなら保存済みの計画・目標は未設定。投稿数の初期値を目標として比較しない。提案する投稿数は今後の仮案と明記。captionTruncatedがtrueの投稿は末尾やCTAの有無を判断しない。",
+          : input.operation === "draft"
+            ? `投稿案のタイトル・狙い・要点・CTAと月の方針から、投稿キャプションと各ページの見出し・本文・画像制作指示を作成。${input.format === "carousel" ? "2〜5ページのカルーセル" : "1ページのフィード"}。見出しは短く読みやすく。画像指示は文字・ロゴを含まない背景やイラストを具体的に記述。入力にない商品仕様・料金・実績は追加しない。`
+            : input.operation === "rewrite"
+              ? "元の事実・条件を変えず、指定に沿って自然な投稿文へ整える。実績・料金・事例を追加しない。"
+              : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。briefがnullなら保存済みの計画・目標は未設定。投稿数の初期値を目標として比較しない。提案する投稿数は今後の仮案と明記。captionTruncatedがtrueの投稿は末尾やCTAの有無を判断しない。",
     };
     const prompt = JSON.stringify(context),
       schema =
         input.operation === "strategy"
           ? strategySchema
-          : input.operation === "review"
-            ? reviewSchema
-            : writingSchema;
+          : input.operation === "draft"
+            ? draftSchema
+            : input.operation === "review"
+              ? reviewSchema
+              : writingSchema;
     const key = createHash("sha256")
       .update(
         JSON.stringify({
@@ -267,6 +295,7 @@ export async function generateAI(
       input.operation,
       deep,
       costUsd(model, inputUpper, input.operation === "rewrite" ? 3000 : 12000),
+      input.accountId,
     );
     return {
       request,
@@ -308,16 +337,18 @@ export async function generateAI(
       evidence: claim.evidence,
       ...(input.operation === "strategy"
         ? { variants: parseVariants(completion.value, claim.count) }
-        : {
-            text: parseWriting(
-              completion.value,
-              input.operation === "review" ? 6000 : 2200,
-            ),
-          }),
+        : input.operation === "draft"
+          ? { draft: parseDraft(completion.value, input.format === "carousel") }
+          : {
+              text: parseWriting(
+                completion.value,
+                input.operation === "review" ? 6000 : 2200,
+              ),
+            }),
     };
     return await services.store(actor, true, (s) => {
       assertRole(actor, ["owner", "editor"]);
-      const p = s.workspace.strategies!.find((p) => p.month === input.month)!;
+      const p = findAccountPlan(s, input.month, input.accountId)!;
       const request = p.aiRequests!.find((r) => r.id === claim.request.id)!;
       Object.assign(request, {
         status: "success",
@@ -354,9 +385,11 @@ export async function generateAI(
     });
   } catch (error) {
     await services.store(actor, true, (s) => {
-      const r = s.workspace.strategies
-        ?.find((p) => p.month === input.month)
-        ?.aiRequests?.find((r) => r.id === claim.request.id);
+      const r = findAccountPlan(
+        s,
+        input.month,
+        input.accountId,
+      )?.aiRequests?.find((r) => r.id === claim.request.id);
       if (r) {
         r.status = "failed";
         if (
@@ -386,10 +419,18 @@ export async function generateAI(
 export function selectAI(
   s: State,
   a: Actor,
-  input: { month: string; revision: number; aiId: string; kind: string },
+  input: {
+    month: string;
+    revision: number;
+    aiId: string;
+    kind: string;
+    accountId?: string;
+  },
 ) {
   assertRole(a, ["owner", "editor"]);
-  const p = s.workspace.strategies?.find((p) => p.month === input.month);
+  if (input.accountId && !s.accounts.some((a) => a.id === input.accountId))
+    throw new AppError(403, "このアカウントにはアクセスできません。");
+  const p = findAccountPlan(s, input.month, input.accountId);
   if (!p?.ai || p.ai.id !== input.aiId || p.revision !== input.revision)
     throw new AppError(
       409,

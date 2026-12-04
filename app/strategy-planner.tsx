@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import StrategyAI from "./strategy-ai";
 import Link from "next/link";
 import type { StrategyPlan, StrategySlot } from "../lib/model";
@@ -12,7 +12,9 @@ export default function StrategyPlanner({
   canEdit,
   connected,
   onSave,
+  onDirtyChange,
 }: {
+  onDirtyChange?: (dirty: boolean) => void;
   plans: StrategyPlan[];
   accountId?: string;
   onRefresh: () => Promise<void>;
@@ -25,6 +27,10 @@ export default function StrategyPlanner({
       plans.find((p) => p.month === blankStrategy().month) || blankStrategy(),
   );
   const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -99,7 +105,7 @@ export default function StrategyPlanner({
             投稿や分析データがなくても大丈夫。誰に、何を届けるかを決めて、今月の計画をつくりましょう。
           </p>
           <small className="muted">
-            ワークスペース共通の計画です。Instagramを接続する前から保存できます。
+            選択したSNSアカウントごとに計画を保存します。未接続でも計画を立てられます。
           </small>
         </div>
         <div className="strategy-save">
@@ -374,7 +380,7 @@ export default function StrategyPlanner({
                           ) : (
                             <small className="muted">
                               {!connected
-                                ? "Instagram接続後に投稿を作成できます"
+                                ? "SNS接続後に投稿を作成できます"
                                 : dirty
                                   ? "保存するとStudioに引き継げます"
                                   : "計画を閲覧中"}

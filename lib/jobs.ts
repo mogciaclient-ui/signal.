@@ -1,3 +1,6 @@
+import { runZernioPublish } from "./zernio-publish";
+import { runZernioSync } from "./zernio-sync";
+import { zernioAccount, directInstagram } from "./accounts";
 import { googleAuthOptions } from "./google-auth";
 import { CloudTasksClient } from "@google-cloud/tasks";
 import {
@@ -80,9 +83,15 @@ export async function runPublish(
   id: string,
   services: PublishingServices = publishingServices,
 ) {
+  const target = await services.store(actor, false, (s) =>
+    s.accounts.find((a) => a.id === getPost(s, id).accountId),
+  );
+  if (zernioAccount(target)) return runZernioPublish(actor, id);
   const claim = await services.store(actor, true, (state) => {
     const p = getPost(state, id);
     if (p.status === "published") return null;
+    if (!directInstagram(state.accounts.find((a) => a.id === p.accountId)))
+      throw new AppError(409, "このSNSの投稿連携は準備中です。");
     if (!["scheduled", "publishing"].includes(p.status)) return null;
     if (p.scheduledAt && Date.parse(p.scheduledAt) > Date.now())
       throw new AppError(503, "予約日時まで待機します。");
@@ -186,6 +195,9 @@ export async function runSync(actor: Actor, accountId: string) {
     s.accounts.find((a) => a.id === accountId),
   );
   if (!account) throw new AppError(404, "接続が見つかりません。");
+  if (zernioAccount(account)) return runZernioSync(actor, account);
+  if (!directInstagram(account))
+    throw new AppError(409, "このSNSのデータ同期は利用できません。");
   const runId = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   await withState(actor, true, (s) => {

@@ -1,0 +1,289 @@
+import {
+  AppError,
+  jstDay,
+  upsertMetric,
+  type Actor,
+  type Account,
+  type State,
+} from "./model";
+import { accountPlatform } from "./accounts";
+import { withState } from "./store";
+import { zernioRequest } from "./zernio";
+import type { ZernioRequest } from "./zernio-publish";
+type Metrics = Record<string, unknown>;
+type AnalyticsRow = {
+  postId: string;
+  latePostId?: string;
+  status: string;
+  content?: string;
+  publishedAt?: string;
+  platform?: string;
+  accountId?: string;
+  syncStatus?: string;
+  platformPostUrl?: string;
+  mediaType?: string;
+  mediaItems?: { url?: string; type?: string; thumbnail?: string }[];
+  thumbnailUrl?: string;
+  analytics?: Metrics;
+  platformAnalytics?: {
+    accountId: string;
+    platform: string;
+    status: string;
+    platformPostId?: string;
+    platformPostUrl?: string;
+    syncStatus?: string;
+    analytics?: Metrics;
+  }[];
+};
+type AnalyticsPage = {
+  posts: AnalyticsRow[];
+  pagination: { page: number; pages: number };
+  hasAnalyticsAccess?: boolean;
+};
+type Daily = { dailyData: { date: string; metrics: Metrics }[] };
+const metricNames: Record<string, string> = {
+  reach: "reach",
+  views: "views",
+  impressions: "impressions",
+  likes: "likes",
+  comments: "comments",
+  shares: "shares",
+};
+function metricsFor(account: Account, m: Metrics) {
+  const allowed =
+    accountPlatform(account) === "tiktok"
+      ? ["views", "likes", "comments", "shares"]
+      : Object.keys(metricNames);
+  return allowed
+    .filter(
+      (k) =>
+        typeof m[k] === "number" && Number.isFinite(m[k]) && Number(m[k]) >= 0,
+    )
+    .map((k) => ({ key: metricNames[k], value: Number(m[k]) }));
+}
+export function mergeZernioAnalytics(
+  s: State,
+  account: Account,
+  rows: AnalyticsRow[],
+  daily: Daily | undefined,
+  capturedAt = new Date().toISOString(),
+) {
+  let imported = 0,
+    count = 0;
+  const measuredOn = jstDay(new Date(capturedAt));
+  for (const row of rows) {
+    const target = row.platformAnalytics?.find(
+      (p) =>
+        p.accountId === account.zernio!.accountId &&
+        p.platform === accountPlatform(account),
+    );
+    if (
+      !target &&
+      !(
+        row.accountId === account.zernio!.accountId &&
+        row.platform === accountPlatform(account)
+      )
+    )
+      continue;
+    if (
+      (target?.status || row.status) !== "published" ||
+      !row.publishedAt ||
+      !Number.isFinite(Date.parse(row.publishedAt))
+    )
+      continue;
+    const nativeId = target?.platformPostId || row.postId;
+    if (typeof nativeId !== "string" || nativeId.length > 200) continue;
+    const providerId = row.latePostId || undefined;
+    let post = s.posts.find(
+      (p) =>
+        p.accountId === account.id &&
+        (p.externalId === nativeId ||
+          (!!providerId && p.zernioPostId === providerId)),
+    );
+    if (!post) {
+      const caption = String(row.content || "").slice(0, 2200);
+      const urls = row.mediaItems?.length
+        ? row.mediaItems
+        : row.thumbnailUrl
+          ? [{ url: row.thumbnailUrl, type: "image" }]
+          : [];
+      post = {
+        id: crypto.randomUUID(),
+        accountId: account.id,
+        title: caption.slice(0, 80) || "SNSから取り込んだ投稿",
+        caption,
+        format:
+          row.mediaType === "video"
+            ? "video"
+            : row.mediaType === "carousel"
+              ? "carousel"
+              : "image",
+        media: urls
+          .slice(0, 10)
+          .filter((m) => m.url?.startsWith("https://"))
+          .map((m, i) => ({
+            id: crypto.randomUUID(),
+            path: `external/${account.id}/${encodeURIComponent(nativeId)}/${i}`,
+            url: m.url,
+            mime: m.type === "video" ? "video/mp4" : "image/jpeg",
+            width: 1080,
+            height: 1080,
+          })),
+        status: "published",
+        scheduledAt: null,
+        publishedAt: row.publishedAt,
+        externalId: nativeId,
+        permalink: target?.platformPostUrl || row.platformPostUrl || null,
+        version: 1,
+        approvedVersion: null,
+        attempts: 0,
+        containerId: null,
+        publishRequestedAt: null,
+        lastError: null,
+        updatedAt: capturedAt,
+        source: "external",
+        leaseUntil: null,
+        ...(providerId ? { zernioPostId: providerId } : {}),
+      };
+      s.posts.push(post);
+      imported++;
+    }
+    if (post.status !== "published") continue;
+    const values = target?.analytics || row.analytics;
+    const syncStatus = target?.syncStatus || row.syncStatus;
+    if (values && syncStatus === "synced")
+      for (const m of metricsFor(account, values)) {
+        upsertMetric(s, {
+          accountId: account.id,
+          postId: post.id,
+          ...m,
+          period: "lifetime",
+          measuredOn,
+          capturedAt,
+        });
+        count++;
+      }
+  }
+  for (const day of daily?.dailyData || []) {
+    if (!/^20\d{2}-\d{2}-\d{2}$/.test(day.date)) continue;
+    if (
+      !rows.length &&
+      !Object.values(day.metrics || {}).some(
+        (v) => typeof v === "number" && v > 0,
+      )
+    )
+      continue;
+    for (const m of metricsFor(account, day.metrics || {})) {
+      upsertMetric(s, {
+        accountId: account.id,
+        postId: null,
+        ...m,
+        period: "day",
+        measuredOn: day.date,
+        capturedAt,
+      });
+      count++;
+    }
+  }
+  return { imported, metrics: count };
+}
+export async function runZernioSync(
+  actor: Actor,
+  account: Account,
+  svc = { store: withState, request: zernioRequest as ZernioRequest },
+) {
+  const id = crypto.randomUUID(),
+    at = new Date().toISOString();
+  await svc.store(actor, true, (s) => {
+    s.runs.push({
+      id,
+      job: "daily_insights",
+      accountId: account.id,
+      status: "running",
+      startedAt: at,
+      finishedAt: null,
+      error: null,
+    });
+  });
+  const rows: AnalyticsRow[] = [],
+    failures: string[] = [];
+  let daily: Daily | undefined;
+  try {
+    const fromDate = jstDay(new Date(Date.now() - 90 * 86400000)),
+      toDate = jstDay();
+    const query = new URLSearchParams({
+      profileId: account.zernio!.profileId,
+      accountId: account.zernio!.accountId,
+      platform: accountPlatform(account),
+      fromDate,
+      toDate,
+      source: "all",
+      limit: "50",
+    });
+    for (let page = 1; page <= 5; page++) {
+      const result = await svc.request<AnalyticsPage>(
+        actor,
+        account,
+        `analytics?${query}&page=${page}`,
+      );
+      if (result.hasAnalyticsAccess === false)
+        throw new AppError(
+          402,
+          "Zernioの分析機能を利用できません。契約内容を確認してください。",
+        );
+      if (!Array.isArray(result.posts))
+        throw new AppError(502, "分析データを読み取れませんでした。");
+      rows.push(...result.posts);
+      if (page >= (result.pagination?.pages || 1)) break;
+      if (page === 5)
+        failures.push(
+          "最新250件まで保存しました。取得期間を絞って過去分を確認してください。",
+        );
+    }
+    try {
+      daily = await svc.request<Daily>(
+        actor,
+        account,
+        `analytics/daily-metrics?${query}&attribution=received`,
+      );
+      if (!Array.isArray(daily.dailyData))
+        throw new AppError(502, "日次データを読み取れませんでした。");
+    } catch {
+      failures.push(
+        "日次データは未取得です。投稿別の取得済みデータを保存しました。",
+      );
+    }
+    return await svc.store(actor, true, (s) => {
+      const result = mergeZernioAnalytics(s, account, rows, daily, at),
+        run = s.runs.find((r) => r.id === id)!;
+      run.status = failures.length ? "partial" : "success";
+      run.finishedAt = new Date().toISOString();
+      run.error = failures.join(" ") || null;
+      const a = s.accounts.find((a) => a.id === account.id)!;
+      a.lastSyncedAt = run.finishedAt;
+      return {
+        ...result,
+        message:
+          failures[0] ||
+          (rows.length
+            ? `投稿${result.imported}件・指標${result.metrics}件を同期しました。`
+            : "接続先への同期は完了しました。Zernio側で取得できる投稿データはまだありません。"),
+      };
+    });
+  } catch (error) {
+    await svc.store(actor, true, (s) => {
+      const run = s.runs.find((r) => r.id === id)!;
+      run.status = "failed";
+      run.finishedAt = new Date().toISOString();
+      run.error =
+        error instanceof AppError
+          ? error.message
+          : "分析データの同期に失敗しました。時間をおいて再試行してください。";
+    });
+    if (error instanceof AppError) throw error;
+    throw new AppError(
+      502,
+      "分析データの同期に失敗しました。時間をおいて再試行してください。",
+    );
+  }
+}

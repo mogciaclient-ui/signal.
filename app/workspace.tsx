@@ -2,15 +2,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import type { Media, Post, State, Role, StrategySlot } from "../lib/model";
+import type {
+  Media,
+  Post,
+  State,
+  Role,
+  StrategySlot,
+  StudioDraft,
+  TikTokOptions,
+} from "../lib/model";
 import Login from "./login-form";
 import { operatorAnnouncement } from "../lib/announcements";
+import TikTokSettings, {
+  blankTikTok,
+  tiktokPrivacyLabels,
+  tiktokCommercialLabels,
+} from "./tiktok-settings";
+import { uploadVideo } from "./video-upload";
+import AccountSettings from "./account-settings";
+import {
+  accountPlatform,
+  directInstagram,
+  publishingAvailable,
+  platformName,
+  plansForAccount,
+  storedAccount,
+} from "../lib/accounts";
+import AIStudio from "./ai-studio";
 import AIWriting from "./ai-writing";
 import AIReview from "./ai-review";
 import StrategyPlanner from "./strategy-planner";
 import { dailyTotal, latestPostMetric, saveRate } from "../lib/analytics";
 
-type View = State & { role: Role; demo: boolean };
+type View = State & { role: Role; demo: boolean; zernioReady?: boolean };
 const labels: Record<string, string> = {
   draft: "下書き",
   pending_approval: "承認待ち",
@@ -75,6 +99,7 @@ export default function Workspace() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [login, setLogin] = useState(false);
   const [menu, setMenu] = useState(false);
   const [range, setRange] = useState(30);
@@ -91,11 +116,17 @@ export default function Workspace() {
       const result: View = await api("state");
       setData(result);
       setLogin(false);
-      setAccountId((old) =>
-        result.accounts.some((a) => a.id === old)
-          ? old
-          : result.accounts[0]?.id || "",
-      );
+      setAccountId((old) => {
+        let preferred: string | null = null;
+        try {
+          preferred = localStorage.getItem(
+            `signal.account.${result.workspace.id}`,
+          );
+        } catch {
+          /* Storage may be unavailable; use an accessible account. */
+        }
+        return storedAccount(result.accounts, preferred, old);
+      });
     } catch (e) {
       if ((e as { status?: number }).status === 401) setLogin(true);
       else setError((e as Error).message);
@@ -111,6 +142,68 @@ export default function Workspace() {
         .catch((e) => setError(e.message));
   }, [query]);
   const account = data?.accounts.find((a) => a.id === accountId);
+  const socialName = platformName(account);
+  const metricKeys =
+    accountPlatform(account) === "tiktok"
+      ? ["views", "likes", "comments", "shares"]
+      : accountPlatform(account) === "facebook"
+        ? ["reach", "views", "likes", "shares"]
+        : ["reach", "views", "saved", "shares"];
+  const metricLabels: Record<string, string> = {
+    reach: "リーチ",
+    views: "閲覧数",
+    likes: "いいね",
+    comments: "コメント",
+    saved: "保存",
+    shares: "シェア",
+  };
+  const native = directInstagram(account);
+  const supported = publishingAvailable(account);
+  const accountPlans = data
+    ? plansForAccount(data, accountId || undefined)
+    : [];
+  async function importConnections() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api("integrations/zernio", {});
+      await load();
+      setNotice(`${result.imported}件のSNS接続を反映しました。`);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function switchAccount(next: string) {
+    if (next === accountId) return;
+    if (
+      dirty &&
+      !window.confirm(
+        "未保存の変更があります。変更を破棄してSNSアカウントを切り替えますか？",
+      )
+    )
+      return;
+    setDirty(false);
+    if (!data?.accounts.some((a) => a.id === next)) return;
+    try {
+      localStorage.setItem(`signal.account.${data.workspace.id}`, next);
+    } catch {
+      /* Keep the in-memory selection when storage is unavailable. */
+    }
+    setAccountId(next);
+    setSelected("");
+    setFilter("all");
+    setSearch("");
+    setMessage("");
+    setError("");
+    setNotice("");
+    setPages([]);
+    const clean = new URLSearchParams(query.toString());
+    for (const key of ["edit", "post", "planMonth", "planSlot", "selectPage"])
+      clean.delete(key);
+    router.replace(`${pathname}${clean.size ? `?${clean}` : ""}`);
+  }
   const posts = data?.posts.filter((p) => p.accountId === accountId) || [];
   const metrics = data?.metrics.filter((m) => m.accountId === accountId) || [];
   const edit = data?.role === "owner" || data?.role === "editor";
@@ -168,7 +261,9 @@ export default function Workspace() {
       ? "new"
       : "posts";
   const currentEdit = posts.find((p) => p.id === query.get("edit"));
-  const plannedSlot = data?.workspace.strategies?.find(p => p.month === query.get("planMonth"))?.slots.find(s => s.id === query.get("planSlot"));
+  const plannedSlot = accountPlans
+    .find((p) => p.month === query.get("planMonth"))
+    ?.slots.find((s) => s.id === query.get("planSlot"));
   const chosen =
     posts.find((p) => p.id === selected) ||
     posts.find((p) => ["pending_approval", "rejected"].includes(p.status));
@@ -211,22 +306,26 @@ export default function Workspace() {
         <div className="sidebar-body">
           <label className="account-switch">
             <span className="avatar">
-              {data?.workspace.name.slice(0, 1) || "S"}
+              {accountPlatform(account) === "facebook"
+                ? "FB"
+                : accountPlatform(account) === "tiktok"
+                  ? "TT"
+                  : "IG"}
             </span>
             <span>
               <b>{data?.workspace.name || "ワークスペース"}</b>
               <select
                 aria-label="SNSアカウント"
                 value={accountId}
-                onChange={(e) => {
-                  setAccountId(e.target.value);
-                  setSelected("");
-                }}
+                disabled={busy}
+                onChange={(e) => switchAccount(e.target.value)}
               >
                 {data?.accounts.length ? (
                   data.accounts.map((a) => (
                     <option key={a.id} value={a.id}>
-                      @{a.username}
+                      {platformName(a)} ·{" "}
+                      {accountPlatform(a) === "facebook" ? "" : "@"}
+                      {a.username}
                     </option>
                   ))
                 ) : (
@@ -249,7 +348,6 @@ export default function Workspace() {
                   <b>{en}</b>
                   <small>{ja}</small>
                 </span>
-
               </Link>
             ))}
           </nav>
@@ -268,32 +366,44 @@ export default function Workspace() {
               <i
                 className={account?.status === "connected" ? "green" : "grey"}
               />
-              Instagram {account?.status === "connected" ? "接続中" : "未接続"}
+              {socialName}{" "}
+              {account?.status === "connected" ? "接続中" : "未接続"}
             </div>
-            <span className="version">{data?.demo ? "サンプル環境 · Instagramには公開されません" : "SIGNAL. WORKSPACE"}</span>
+            <span className="version">
+              {data?.demo
+                ? "サンプル環境 · SNSには公開されません"
+                : "SIGNAL. WORKSPACE"}
+            </span>
           </div>
         </div>
       </aside>
       <main className="main">
         <aside className="notice-banner" aria-label="運営からのお知らせ">
           <b>運営からのお知らせ</b>
-          <p>{operatorAnnouncement?.message || "現在、お知らせはありません。"}</p>
+          <p>
+            {operatorAnnouncement?.message || "現在、お知らせはありません。"}
+          </p>
         </aside>
         <header className="page-header">
           <div>
-            <div className="overline">{data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}</div>
+            <div className="overline">{`${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
             <h1>
-              {pathname.startsWith("/studio")
-                ? "Studio"
-                : pathname === "/insight"
-                  ? "Insight"
-                  : pathname === "/settings"
-                    ? "Settings"
-                    : pathname === "/strategy"
-                      ? "Strategy"
-                      : pathname === "/review"
-                        ? "Review"
-                        : "Today"}
+              <b className="page-title-name">
+                {pathname.startsWith("/studio")
+                  ? "Studio"
+                  : pathname === "/insight"
+                    ? "Insight"
+                    : pathname === "/settings"
+                      ? "Settings"
+                      : pathname === "/strategy"
+                        ? "Strategy"
+                        : pathname === "/review"
+                          ? "Review"
+                          : "Today"}
+                <span className="page-title-dot" aria-hidden="true">
+                  .
+                </span>
+              </b>
               <span>
                 {pathname.startsWith("/studio")
                   ? currentTab === "approvals"
@@ -374,6 +484,14 @@ export default function Workspace() {
           </div>
         ) : (
           <>
+            {account && !supported && pathname !== "/settings" && (
+              <div className="notice-banner platform-notice">
+                <b>{socialName}</b>
+                <p>
+                  計画・制作・下書き保存が利用できます。実投稿・分析データの同期は連携準備中です。
+                </p>
+              </div>
+            )}
             {pathname === "/dashboard" && (
               <>
                 <section className="attention">
@@ -391,7 +509,7 @@ export default function Workspace() {
                   {account?.status !== "connected" && (
                     <div className="attention-row">
                       <span className="alert-icon">!</span>
-                      <span>Instagramアカウントの接続が必要です。</span>
+                      <span>{socialName}アカウントの接続が必要です。</span>
                       <Link className="button small" href="/settings">
                         接続する
                       </Link>
@@ -443,7 +561,13 @@ export default function Workspace() {
                       [
                         "01",
                         "Strategy",
-                        data.workspace.strategies?.some(p => p.month === day(new Date()).slice(0, 7)) ? "計画を保存済み" : "計画から始める",
+                        accountPlans.some(
+                          (p) =>
+                            p.month === day(new Date()).slice(0, 7) &&
+                            !!p.updatedAt,
+                        )
+                          ? "計画を保存済み"
+                          : "計画から始める",
                         "データがなくても、月間計画をつくれます",
                         "/strategy",
                       ],
@@ -485,7 +609,12 @@ export default function Workspace() {
                     ))}
                   </div>
                 </section>
-                <Summary metrics={metrics} accountId={accountId} range={30} />
+                <Summary
+                  metrics={metrics}
+                  accountId={accountId}
+                  range={30}
+                  keys={metricKeys}
+                />
                 <div className="two-column">
                   <section className="panel">
                     <div className="section-title">
@@ -518,9 +647,11 @@ export default function Workspace() {
                             </span>
                             <span>
                               <small>
-                                {p.format === "carousel"
-                                  ? "カルーセル"
-                                  : "フィード"}
+                                {p.format === "video"
+                                  ? "動画"
+                                  : p.format === "carousel"
+                                    ? "カルーセル"
+                                    : "フィード"}
                               </small>
                               <b>{p.title || "タイトル未設定"}</b>
                             </span>
@@ -543,9 +674,11 @@ export default function Workspace() {
                         <h3>投稿前に、ひと呼吸。</h3>
                         <p>
                           画像とキャプションをプレビューで確認。
-                          {data.workspace.approvalRequired
-                            ? "担当者の承認後に、自動で公開されます。"
-                            : "公開日時を設定して予約できます。"}
+                          {!supported
+                            ? `${socialName}の原稿・画像を下書きに保存して準備できます。`
+                            : data.workspace.approvalRequired
+                              ? "担当者の承認後に、自動で公開されます。"
+                              : "公開日時を設定して予約できます。"}
                         </p>
                         <Link className="button small" href="/studio/new">
                           投稿をつくる
@@ -557,7 +690,9 @@ export default function Workspace() {
                       <div>
                         <h3>数字は、毎日の積み重ねから。</h3>
                         <p>
-                          日次でデータを保存し、投稿ごとの反応を見比べます。まだ取得できない数値は「—」で表示します。
+                          {supported
+                            ? "日次でデータを保存し、投稿ごとの反応を見比べます。まだ取得できない数値は「—」で表示します。"
+                            : `${socialName}のデータ同期は連携準備中です。取得前の数値は「—」で表示します。`}
                         </p>
                         <Link className="button small" href="/insight">
                           分析を見る
@@ -575,8 +710,13 @@ export default function Workspace() {
                   key={`${accountId}-${currentEdit?.id || plannedSlot?.id || "new"}`}
                   accountId={accountId}
                   accountName={account?.username || ""}
+                  socialName={socialName}
+                  publishingEnabled={supported}
+                  platform={accountPlatform(account)}
+                  onDirtyChange={setDirty}
                   initial={currentEdit}
                   plannedSlot={plannedSlot}
+                  planMonth={query.get("planMonth") || undefined}
                   approvalRequired={data.workspace.approvalRequired}
                   busy={busy}
                   onSave={async (input, action) => {
@@ -663,8 +803,12 @@ export default function Workspace() {
                           <th>タイプ</th>
                           <th>ステータス</th>
                           <th>公開日時（日本時間）</th>
-                          <th>リーチ</th>
-                          <th>保存</th>
+                          <th>
+                            {accountPlatform(account) === "tiktok"
+                              ? "閲覧数"
+                              : "リーチ"}
+                          </th>
+                          <th>{native ? "保存" : "いいね"}</th>
                           <th>操作</th>
                         </tr>
                       </thead>
@@ -687,10 +831,19 @@ export default function Workspace() {
                             >
                               <td>
                                 <div className="post-title">
-                                  <img
-                                    src={p.media[0]?.url || "/sample-0.svg"}
-                                    alt=""
-                                  />
+                                  {p.format === "video" ? (
+                                    <video
+                                      src={p.media[0]?.url}
+                                      muted
+                                      preload="metadata"
+                                      aria-label="動画サムネイル"
+                                    />
+                                  ) : (
+                                    <img
+                                      src={p.media[0]?.url || "/sample-0.svg"}
+                                      alt=""
+                                    />
+                                  )}
                                   <div>
                                     <b>{p.title || "タイトル未設定"}</b>
                                     <small>
@@ -701,19 +854,35 @@ export default function Workspace() {
                                 </div>
                               </td>
                               <td>
-                                {p.format === "carousel"
-                                  ? "カルーセル"
-                                  : "フィード"}
+                                {p.format === "video"
+                                  ? "動画"
+                                  : p.format === "carousel"
+                                    ? "カルーセル"
+                                    : "フィード"}
                               </td>
                               <td>
                                 <Badge status={p.status} />
                               </td>
                               <td>{date(p.publishedAt || p.scheduledAt)}</td>
                               <td>
-                                {fmt(latestPostMetric(metrics, p.id, "reach"))}
+                                {fmt(
+                                  latestPostMetric(
+                                    metrics,
+                                    p.id,
+                                    accountPlatform(account) === "tiktok"
+                                      ? "views"
+                                      : "reach",
+                                  ),
+                                )}
                               </td>
                               <td>
-                                {fmt(latestPostMetric(metrics, p.id, "saved"))}
+                                {fmt(
+                                  latestPostMetric(
+                                    metrics,
+                                    p.id,
+                                    native ? "saved" : "likes",
+                                  ),
+                                )}
                               </td>
                               <td>
                                 <div className="row-actions">
@@ -779,7 +948,7 @@ export default function Workspace() {
                 )}
                 <footer className="table-footer">
                   {posts.length} 件の投稿
-                  <span>保存・リーチは取得済みの最新累計です。</span>
+                  <span>指標は取得済みの最新累計です。</span>
                 </footer>
               </section>
             )}
@@ -808,7 +977,11 @@ export default function Workspace() {
                         <Badge status={p.status} />
                         <small>
                           {date(p.scheduledAt)} ·{" "}
-                          {p.format === "carousel" ? "カルーセル" : "フィード"}
+                          {p.format === "video"
+                            ? "動画"
+                            : p.format === "carousel"
+                              ? "カルーセル"
+                              : "フィード"}
                         </small>
                       </button>
                     ))}
@@ -827,8 +1000,29 @@ export default function Workspace() {
                       <Badge status={chosen.status} />
                     </div>
                     <div className="approval-preview">
-                      <img src={chosen.media[0]?.url} alt="投稿プレビュー" />
+                      {chosen.format === "video" ? (
+                        <video
+                          src={chosen.media[0]?.url}
+                          controls
+                          preload="metadata"
+                          aria-label="動画プレビュー"
+                        />
+                      ) : (
+                        <img src={chosen.media[0]?.url} alt="投稿プレビュー" />
+                      )}
                       <p className="caption-text">{chosen.caption}</p>
+                      {chosen.tiktok && (
+                        <p className="note">
+                          TikTok公開範囲：
+                          {tiktokPrivacyLabels[chosen.tiktok.privacy] ||
+                            chosen.tiktok.privacy}{" "}
+                          · 商用区分：
+                          {tiktokCommercialLabels[chosen.tiktok.commercial] ||
+                            chosen.tiktok.commercial}{" "}
+                          · AI生成：
+                          {chosen.tiktok.aiGenerated ? "あり" : "なし"}
+                        </p>
+                      )}
                     </div>
                     <h3 className="divider-heading">やりとり</h3>
                     <div className="event-list">
@@ -916,7 +1110,7 @@ export default function Workspace() {
                     <button
                       className="button small"
                       onClick={sync}
-                      disabled={busy || !accountId}
+                      disabled={busy || !accountId || !supported}
                     >
                       {busy ? "同期中…" : "データを同期"}
                     </button>
@@ -926,8 +1120,16 @@ export default function Workspace() {
                   metrics={metrics}
                   accountId={accountId}
                   range={range}
+                  keys={metricKeys}
                 />
-                <Chart metrics={metrics} range={range} />
+                <Chart
+                  key={accountId}
+                  metrics={metrics}
+                  range={range}
+                  defaultMetric={
+                    accountPlatform(account) === "tiktok" ? "views" : "reach"
+                  }
+                />
                 <section className="panel">
                   <div className="section-title">
                     <h2>投稿別の成績</h2>
@@ -940,11 +1142,10 @@ export default function Workspace() {
                       <thead>
                         <tr>
                           <th>投稿</th>
-                          <th>リーチ</th>
-                          <th>閲覧数</th>
-                          <th>保存</th>
-                          <th>シェア</th>
-                          <th>保存率</th>
+                          {metricKeys.map((key) => (
+                            <th key={key}>{metricLabels[key]}</th>
+                          ))}
+                          {native && <th>保存率</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -979,27 +1180,32 @@ export default function Workspace() {
                                   </div>
                                 </div>
                               </td>
-                              {["reach", "views", "saved", "shares"].map(
-                                (key) => (
-                                  <td key={key}>
-                                    {fmt(latestPostMetric(metrics, p.id, key))}
-                                  </td>
-                                ),
+                              {metricKeys.map((key) => (
+                                <td key={key}>
+                                  {fmt(latestPostMetric(metrics, p.id, key))}
+                                </td>
+                              ))}
+                              {native && (
+                                <td>
+                                  <b>
+                                    {fmt(saveRate(metrics, p.id), 1)}
+                                    {saveRate(metrics, p.id) !== null
+                                      ? "%"
+                                      : ""}
+                                  </b>
+                                </td>
                               )}
-                              <td>
-                                <b>
-                                  {fmt(saveRate(metrics, p.id), 1)}
-                                  {saveRate(metrics, p.id) !== null ? "%" : ""}
-                                </b>
-                              </td>
                             </tr>
                           ))}
                       </tbody>
                     </table>
                   </div>
                   <p className="note">
-                    保存率＝保存数 ÷
-                    リーチ。未取得の数値は「—」です。公開日時は日本時間、アカウントの日次集計はMetaのUTC日境界で保存します。
+                    {native ? "保存率＝保存数 ÷ リーチ。" : ""}
+                    未取得の数値は「—」です。公開日時は日本時間、
+                    {native
+                      ? "アカウントの日次集計はMetaのUTC日境界で保存します。"
+                      : "Zernioの投稿別指標と、受け取った日ごとの増分を保存しています。SNSが提供しない指標は「—」で表示します。"}
                   </p>
                 </section>
                 <section className="panel">
@@ -1026,7 +1232,7 @@ export default function Workspace() {
                         <span>{r.error}</span>
                       </div>
                     ))}
-                  {!data.runs.length && (
+                  {!data.runs.some((r) => r.accountId === accountId) && (
                     <p className="muted">
                       {data.demo
                         ? "デモ環境では日次ジョブを実行しません。"
@@ -1038,140 +1244,31 @@ export default function Workspace() {
             )}
             {pathname === "/settings" && (
               <>
-                <section className="panel">
-                  <div className="section-title">
-                    <h2>SNSの接続</h2>
-                    <span className="eyebrow-label">CONNECTED ACCOUNTS</span>
-                  </div>
-                  <div className="settings-grid">
-                    <div className="account-card">
-                      <div className="section-title">
-                        <div className="social-name">
-                          <span className="social-icon">IG</span>
-                          <div>
-                            <h3>Instagram</h3>
-                            <p>@{account?.username || "未接続"}</p>
-                          </div>
-                        </div>
-                        <span className="badge published">
-                          {account?.status === "connected"
-                            ? "接続中"
-                            : "未接続"}
-                        </span>
-                      </div>
-                      <div className="connection-facts">
-                        <div>
-                          <small>Facebookページ</small>
-                          <b>{account?.pageName || "—"}</b>
-                        </div>
-                        <div>
-                          <small>接続の有効期限</small>
-                          <b>
-                            {account?.tokenExpiresAt
-                              ? date(account.tokenExpiresAt)
-                              : "未取得・次回接続時に確認"}
-                          </b>
-                        </div>
-                        <div>
-                          <small>最終同期</small>
-                          <b>{date(account?.lastSyncedAt || null)}</b>
-                        </div>
-                      </div>
-                      <h3 className="divider-heading">使える機能</h3>
-                      {[
-                        ["投稿・予約投稿", true],
-                        ["投稿一覧とプロフィールの取得", true],
-                        ["アカウント・投稿の分析", true],
-                        ["コメントの確認・返信", false],
-                        ["広告の成果レポート", false],
-                      ].map(([label, enabled]) => (
-                        <div className="capability" key={String(label)}>
-                          <span>{label}</span>
-                          <span
-                            className={`badge ${enabled && account?.status === "connected" ? "published" : "draft"}`}
-                          >
-                            {enabled && account?.status === "connected"
-                              ? "利用中"
-                              : enabled
-                                ? "接続が必要"
-                                : "追加予定"}
-                          </span>
-                        </div>
-                      ))}
-                      {data.role === "owner" && (
-                        <div className="settings-actions">
-                          <a
-                            className="button primary"
-                            href={data.demo ? "#" : "/api/oauth/start"}
-                            onClick={(e) => {
-                              if (data.demo) {
-                                e.preventDefault();
-                                setNotice(
-                                  "デモ環境ではFacebookに接続しません。",
-                                );
-                              }
-                            }}
-                          >
-                            {account ? "Facebookに再接続" : "Facebookで接続"}
-                          </a>
-                          {account && (
-                            <button
-                              className="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                if (
-                                  !confirm(
-                                    "Instagramの接続を解除しますか？保存済みデータは保持し、予約投稿を下書きに戻します。",
-                                  )
-                                )
-                                  return;
-                                try {
-                                  await api("disconnect", { accountId });
-                                  await load();
-                                  setNotice("接続を解除しました。");
-                                } catch (e) {
-                                  setError((e as Error).message);
-                                }
-                              }}
-                            >
-                              接続を解除
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="settings-side">
-                      <div className="coming-card">
-                        <span className="social-icon subtle">TT</span>
-                        <h3>TikTok</h3>
-                        <p>対応を準備しています。</p>
-                        <span className="badge draft">準備中</span>
-                      </div>
-                      <div className="coming-card">
-                        <h3>アカウントを追加</h3>
-                        <p>
-                          店舗や事業ごとにInstagramアカウントを切り替えて管理できます。
-                        </p>
-                        {data.role === "owner" && (
-                          <a
-                            className="button"
-                            href={data.demo ? "#" : "/api/oauth/start"}
-                            onClick={(e) => {
-                              if (data.demo) {
-                                e.preventDefault();
-                                setNotice(
-                                  "アカウント追加は本番接続設定後に利用できます。",
-                                );
-                              }
-                            }}
-                          >
-                            Instagramを接続する
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </section>
+                <AccountSettings
+                  account={account}
+                  accounts={data.accounts}
+                  demo={data.demo}
+                  owner={data.role === "owner"}
+                  busy={busy}
+                  zernioReady={!!data.zernioReady}
+                  onImport={() => void importConnections()}
+                  onSync={() => void sync()}
+                  onDisconnect={async () => {
+                    if (
+                      !confirm(
+                        "Instagramの接続を解除しますか？保存済みデータは保持し、予約投稿を下書きに戻します。",
+                      )
+                    )
+                      return;
+                    try {
+                      await api("disconnect", { accountId });
+                      await load();
+                      setNotice("接続を解除しました。");
+                    } catch (error) {
+                      setError((error as Error).message);
+                    }
+                  }}
+                />
                 {pages.length > 0 && (
                   <section className="panel">
                     <h2>Facebookページを選択</h2>
@@ -1234,17 +1331,34 @@ export default function Workspace() {
                 </section>
               </>
             )}
-            {pathname === "/strategy" && <StrategyPlanner
-              key={data.workspace.id}
-              accountId={account?.id}
-              onRefresh={load}
-              plans={data.workspace.strategies || []}
-              canEdit={edit}
-              connected={!!account && account.status === "connected"}
-              onSave={async plan => { const result = await api("strategy", plan); await load(); return result.plan; }}
-            />}
+            {pathname === "/strategy" && (
+              <StrategyPlanner
+                key={`${data.workspace.id}-${accountId}`}
+                accountId={account?.id}
+                onDirtyChange={setDirty}
+                onRefresh={load}
+                plans={accountPlans}
+                canEdit={edit}
+                connected={!!account && account.status === "connected"}
+                onSave={async (plan) => {
+                  const result = await api("strategy", {
+                    ...plan,
+                    accountId: accountId || undefined,
+                  });
+                  await load();
+                  return result.plan;
+                }}
+              />
+            )}
             {pathname === "/review" && (
-              <AIReview sampleData={data.demo} plans={data.workspace.strategies || []} accountId={account?.id} canEdit={edit} onRefresh={load}/>
+              <AIReview
+                key={accountId}
+                sampleData={data.demo}
+                plans={accountPlans}
+                accountId={account?.id}
+                canEdit={edit}
+                onRefresh={load}
+              />
             )}
           </>
         )}
@@ -1264,10 +1378,12 @@ function Summary({
   metrics,
   accountId,
   range,
+  keys,
 }: {
   metrics: State["metrics"];
   accountId: string;
   range: number;
+  keys: string[];
 }) {
   const end = day(new Date());
   const start = day(new Date(Date.now() - (range - 1) * 86400000));
@@ -1282,38 +1398,48 @@ function Summary({
   };
   return (
     <div className="summary-grid">
-      {[
-        [
-          "リーチ",
-          dailyTotal(metrics, accountId, "reach", start, end),
-          "日別合計・重複あり",
-        ],
-        [
-          "閲覧数",
-          dailyTotal(metrics, accountId, "views", start, end),
-          `直近${range}日`,
-        ],
-        ["保存", latestTotal("saved"), "取得済み投稿の最新累計"],
-        ["シェア", latestTotal("shares"), "取得済み投稿の最新累計"],
-      ].map(([label, value, note]) => (
-        <article className="summary-card" key={String(label)}>
-          <small>{label}</small>
-          <strong>{fmt(value as number | null)}</strong>
-          <div className="metric-rule" />
-          <span>{note}</span>
-        </article>
-      ))}
+      {keys
+        .map((key) => [
+          (
+            {
+              reach: "リーチ",
+              views: "閲覧数",
+              likes: "いいね",
+              comments: "コメント",
+              saved: "保存",
+              shares: "シェア",
+            } as Record<string, string>
+          )[key],
+          key === "saved" || key === "shares"
+            ? latestTotal(key)
+            : dailyTotal(metrics, accountId, key, start, end),
+          key === "saved" || key === "shares"
+            ? "取得済み投稿の最新累計"
+            : key === "reach"
+              ? "日別合計・重複あり"
+              : `直近${range}日`,
+        ])
+        .map(([label, value, note]) => (
+          <article className="summary-card" key={String(label)}>
+            <small>{label}</small>
+            <strong>{fmt(value as number | null)}</strong>
+            <div className="metric-rule" />
+            <span>{note}</span>
+          </article>
+        ))}
     </div>
   );
 }
 function Chart({
   metrics,
   range,
+  defaultMetric,
 }: {
   metrics: State["metrics"];
   range: number;
+  defaultMetric: string;
 }) {
-  const [key, setKey] = useState("reach");
+  const [key, setKey] = useState(defaultMetric);
   const values = metrics
     .filter(
       (m) =>
@@ -1344,7 +1470,7 @@ function Chart({
             value={key}
             onChange={(e) => setKey(e.target.value)}
           >
-            <option value="reach">リーチ</option>
+            {defaultMetric !== "views" && <option value="reach">リーチ</option>}
             <option value="views">閲覧数</option>
           </select>
         </div>
@@ -1429,30 +1555,68 @@ function Chart({
 function Composer({
   accountId,
   accountName,
+  socialName,
+  publishingEnabled,
+  platform,
+  onDirtyChange,
   initial,
   plannedSlot,
+  planMonth,
   approvalRequired,
   busy,
   onSave,
 }: {
   accountId: string;
   accountName: string;
+  socialName: string;
+  publishingEnabled: boolean;
+  platform: "instagram" | "facebook" | "tiktok";
+  onDirtyChange: (dirty: boolean) => void;
   initial?: Post;
   plannedSlot?: StrategySlot;
+  planMonth?: string;
   approvalRequired: boolean;
   busy: boolean;
   onSave: (p: Partial<Post>, action?: string) => Promise<void>;
 }) {
-  const [title, setTitle] = useState(initial?.title || plannedSlot?.title || "");
+  const [title, setTitle] = useState(
+    initial?.title || plannedSlot?.title || "",
+  );
   const [caption, setCaption] = useState(initial?.caption || "");
-  const [format, setFormat] = useState<"image" | "carousel">(
+  const [studioDraft, setStudioDraft] = useState<StudioDraft | undefined>(
+    initial?.studioDraft,
+  );
+  const [aiBusy, setAIBusy] = useState(false);
+  const [format, setFormat] = useState<Post["format"]>(
     initial?.format || plannedSlot?.format || "image",
   );
   const [media, setMedia] = useState<Media[]>(initial?.media || []);
+  const [tiktok, setTikTok] = useState<TikTokOptions>(() => ({
+    ...blankTikTok,
+    ...initial?.tiktok,
+    previewConfirmed: false,
+    consentGiven: false,
+  }));
+  const [tiktokValid, setTikTokValid] = useState(false);
   const [at, setAt] = useState(
     initial?.scheduledAt ? localInput(initial.scheduledAt) : "",
   );
   const [when, setWhen] = useState<"now" | "later">("later");
+  const designSnapshot = JSON.stringify({
+    title,
+    caption,
+    format,
+    media,
+    at,
+    when,
+    studioDraft,
+    tiktok,
+  });
+  const initialSnapshot = useRef(designSnapshot);
+  useEffect(() => {
+    onDirtyChange(designSnapshot !== initialSnapshot.current);
+  }, [designSnapshot, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [slide, setSlide] = useState(0);
@@ -1470,6 +1634,8 @@ function Composer({
       accountId,
       title,
       caption,
+      studioDraft,
+      ...(platform === "tiktok" ? { tiktok } : {}),
       format,
       media,
       scheduledAt:
@@ -1490,6 +1656,14 @@ function Composer({
     try {
       const additions: Media[] = [];
       for (const file of Array.from(files)) {
+        if (format === "video") {
+          if (file.type !== "video/mp4")
+            throw new Error("MP4動画を選択してください。");
+          additions.push(await uploadVideo(file, accountId));
+          continue;
+        }
+        if (!["image/jpeg", "image/png"].includes(file.type))
+          throw new Error("JPEGまたはPNGを選択してください。");
         const form = new FormData();
         form.set("file", file);
         const response = await fetch("/api/upload", {
@@ -1531,7 +1705,7 @@ function Composer({
     <div className="composer-layout">
       <section className="panel composer">
         <label className="field-label" htmlFor="post-title">
-          管理用タイトル <span>Instagramには表示されません</span>
+          管理用タイトル <span>{socialName}には表示されません</span>
         </label>
         <input
           id="post-title"
@@ -1540,12 +1714,55 @@ function Composer({
           placeholder="例：冬限定メニューの紹介"
           maxLength={100}
         />
+        {format !== "video" && (
+          <AIStudio
+            accountId={accountId}
+            accountName={accountName}
+            title={title}
+            format={format}
+            planMonth={planMonth}
+            plannedSlot={plannedSlot}
+            draft={studioDraft}
+            onDraft={setStudioDraft}
+            disabled={busy || uploading}
+            onBusy={setAIBusy}
+            onCaption={setCaption}
+            onMedia={(m) => {
+              if (format === "image") {
+                setMedia([m]);
+                return;
+              }
+              const index = media.findIndex(
+                (old) => m.studioPage && old.studioPage === m.studioPage,
+              );
+              if (index < 0 && media.length >= 10)
+                throw new Error(
+                  "画像は10枚までです。不要な画像を削除してください。",
+                );
+              setMedia(
+                index < 0
+                  ? [...media, m]
+                  : media.map((old, i) => (i === index ? m : old)),
+              );
+            }}
+          />
+        )}
+        {!publishingEnabled && (
+          <p className="note">
+            {socialName}
+            の投稿連携は準備中です。原稿・画像を制作し、下書きとして保存できます。
+          </p>
+        )}
         <div className="field-label">投稿タイプ</div>
         <div className="format-tabs">
           <button
             type="button"
             className={format === "image" ? "on" : ""}
             onClick={() => {
+              if (media.some((m) => m.mime.startsWith("video/"))) {
+                setError("動画を削除してから画像に切り替えてください。");
+                return;
+              }
               if (media.length > 1) {
                 setError("フィードに変更する前に画像を1枚にしてください。");
                 return;
@@ -1558,13 +1775,35 @@ function Composer({
           <button
             type="button"
             className={format === "carousel" ? "on" : ""}
-            onClick={() => setFormat("carousel")}
+            onClick={() => {
+              if (media.some((m) => m.mime.startsWith("video/"))) {
+                setError("動画を削除してから画像に切り替えてください。");
+                return;
+              }
+              setFormat("carousel");
+            }}
           >
             カルーセル
           </button>
-          <span>
-            リール <small>準備中</small>
-          </span>
+          {platform !== "instagram" ? (
+            <button
+              type="button"
+              className={format === "video" ? "on" : ""}
+              onClick={() => {
+                if (media.length) {
+                  setError("メディアを削除してから動画に切り替えてください。");
+                  return;
+                }
+                setFormat("video");
+              }}
+            >
+              動画
+            </button>
+          ) : (
+            <span>
+              リール <small>準備中</small>
+            </span>
+          )}
           <span>
             ストーリーズ <small>準備中</small>
           </span>
@@ -1572,8 +1811,11 @@ function Composer({
         <div className="field-label">
           メディア{" "}
           <span>
-            {format === "carousel" ? "画像2〜10枚" : "画像1枚"} · JPEG / PNG ·
-            8MBまで
+            {format === "video"
+              ? "MP4 · 1本 · 3秒〜10分 · 100MBまで"
+              : format === "carousel"
+                ? "JPEG / PNG · 画像2〜10枚 · 8MBまで"
+                : "JPEG / PNG · 画像1枚 · 8MBまで"}
           </span>
         </div>
         <div className="media-tray" onDragOver={(e) => e.preventDefault()}>
@@ -1600,7 +1842,16 @@ function Composer({
                 onClick={() => setSlide(i)}
                 aria-label={`画像${i + 1}をプレビュー`}
               >
-                <img src={m.url} alt={`画像${i + 1}`} />
+                {m.mime.startsWith("video/") ? (
+                  <video
+                    src={m.url}
+                    muted
+                    preload="metadata"
+                    aria-label="動画"
+                  />
+                ) : (
+                  <img src={m.url} alt={`画像${i + 1}`} />
+                )}
                 <span>{i + 1}</span>
               </button>
               <div className="media-controls">
@@ -1649,20 +1900,26 @@ function Composer({
               onClick={() => input.current?.click()}
             >
               <span>＋</span>
-              {uploading ? "変換中…" : "画像を追加"}
+              {uploading
+                ? "アップロード中…"
+                : format === "video"
+                  ? "動画を追加"
+                  : "画像を追加"}
             </button>
           )}
           <input
             ref={input}
             hidden
             type="file"
-            accept="image/jpeg,image/png"
+            accept={format === "video" ? "video/mp4" : "image/jpeg,image/png"}
             multiple={format === "carousel"}
             onChange={(e) => void upload(e.target.files)}
           />
         </div>
         <p className="note">
-          ドラッグまたは画像下のボタンで並べ替え。アップロード時にJPEGへ変換します。
+          {format === "video"
+            ? "動画はMP4で保存します。プレビューで確認してから投稿してください。"
+            : "ドラッグまたは画像下のボタンで並べ替え。アップロード時にJPEGへ変換します。"}
         </p>
         <div className="field-label">
           <label htmlFor="caption">キャプション</label>
@@ -1682,7 +1939,30 @@ function Composer({
             {[...caption].length.toLocaleString()} / 2,200
           </span>
         </div>
-        <AIWriting text={caption} accountId={accountId} disabled={busy} onApply={setCaption}/>
+        <AIWriting
+          text={caption}
+          accountId={accountId}
+          disabled={busy}
+          onApply={setCaption}
+        />
+        {platform === "tiktok" && (
+          <TikTokSettings
+            key={`${accountId}-${format}`}
+            accountId={accountId}
+            video={format === "video"}
+            value={tiktok}
+            onChange={setTikTok}
+            onValid={setTikTokValid}
+            contentKey={JSON.stringify({
+              title,
+              caption,
+              media,
+              format,
+              studioDraft,
+            })}
+            aiGenerated={!!studioDraft?.slides.some((s) => s.background)}
+          />
+        )}
         <div className="field-label">公開日時</div>
         <div className="schedule-row">
           {!approvalRequired && (
@@ -1731,23 +2011,33 @@ function Composer({
         <div className="composer-actions">
           <button
             className="button"
-            disabled={busy || uploading || !accountId}
+            disabled={busy || uploading || aiBusy || !accountId}
             onClick={() => save()}
           >
             下書き保存
           </button>
           <button
             className="button primary"
-            disabled={busy || uploading || !accountId || !valid}
+            disabled={
+              busy ||
+              uploading ||
+              aiBusy ||
+              !accountId ||
+              !valid ||
+              !publishingEnabled ||
+              (platform === "tiktok" && !tiktokValid)
+            }
             onClick={() => save(approvalRequired ? "submit" : "schedule")}
           >
             {busy
               ? "保存中…"
-              : approvalRequired
-                ? "承認を依頼する"
-                : when === "now"
-                  ? "公開を予約する"
-                  : "予約する"}
+              : !publishingEnabled
+                ? "投稿連携を準備中"
+                : approvalRequired
+                  ? "承認を依頼する"
+                  : when === "now"
+                    ? "公開を予約する"
+                    : "予約する"}
           </button>
         </div>
       </section>
@@ -1758,16 +2048,25 @@ function Composer({
             <span className="avatar">
               {accountName.slice(0, 1).toUpperCase() || "S"}
             </span>
-            <b>{accountName || "Instagram"}</b>
+            <b>{accountName || socialName}</b>
             <span>•••</span>
           </div>
           <div className="preview-image">
             {media.length ? (
               <>
-                <img
-                  src={media[Math.min(slide, media.length - 1)]?.url}
-                  alt="Instagram投稿プレビュー"
-                />
+                {media[0]?.mime.startsWith("video/") ? (
+                  <video
+                    src={media[0].url}
+                    controls
+                    preload="metadata"
+                    aria-label={`${socialName}動画プレビュー`}
+                  />
+                ) : (
+                  <img
+                    src={media[Math.min(slide, media.length - 1)]?.url}
+                    alt={`${socialName}投稿プレビュー`}
+                  />
+                )}
                 {media.length > 1 && (
                   <button
                     className="slide-count"
@@ -1791,7 +2090,7 @@ function Composer({
             <span>♧</span>
           </div>
           <div className="preview-caption">
-            <b>{accountName || "Instagram"}</b>{" "}
+            <b>{accountName || socialName}</b>{" "}
             {caption || "キャプションのプレビュー"}
           </div>
         </div>
@@ -1810,10 +2109,14 @@ function Composer({
               {label}
             </div>
           ))}
-          <p>API投稿上限は公開処理の直前にMetaへ確認します。</p>
+          <p>
+            {publishingEnabled
+              ? "投稿先SNSの上限・公開設定を確認してから公開します。"
+              : `${socialName}への公開・予約は連携準備中です。`}
+          </p>
         </section>
         <p className="preview-note">
-          表示はイメージです。Instagramアプリの表示とは異なる場合があります。
+          表示はイメージです。{socialName}アプリの表示とは異なる場合があります。
         </p>
       </aside>
     </div>

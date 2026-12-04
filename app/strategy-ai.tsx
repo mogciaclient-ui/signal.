@@ -179,6 +179,7 @@ export default function StrategyAI({
                         );
                       const r = await aiApi("select", {
                         month: saved.month,
+                        accountId,
                         revision: saved.revision,
                         aiId: saved.ai.id,
                         kind: v.kind,

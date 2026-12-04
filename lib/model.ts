@@ -14,6 +14,9 @@ export type Actor = {
   system?: boolean;
 };
 export type Account = {
+  platform?: "instagram" | "facebook" | "tiktok";
+  provider?: "meta" | "zernio";
+  zernio?: { accountId: string; profileId: string };
   id: string;
   username: string;
   externalId: string;
@@ -26,19 +29,28 @@ export type Account = {
   lastSyncedAt: string | null;
 };
 export type Media = {
+  studioPage?: string;
   id: string;
   path: string;
   url?: string;
   mime: string;
   width: number;
   height: number;
+  duration?: number;
+  size?: number;
 };
 export type Post = {
   id: string;
   accountId: string;
   title: string;
   caption: string;
-  format: "image" | "carousel";
+  studioDraft?: StudioDraft;
+  format: "image" | "carousel" | "video";
+  tiktok?: TikTokOptions;
+  zernioPostId?: string;
+  zernioKey?: string;
+  zernioNextCheckAt?: string;
+  zernioChecks?: number;
   status: Status;
   media: Media[];
   scheduledAt: string | null;
@@ -54,6 +66,22 @@ export type Post = {
   updatedAt: string;
   source: "signal" | "external";
   leaseUntil: string | null;
+};
+export type TikTokOptions = {
+  privacy: string;
+  allowComment: boolean;
+  allowDuet: boolean;
+  allowStitch: boolean;
+  commercial: "" | "none" | "brand_organic" | "brand_content";
+  aiGenerated: boolean;
+  previewConfirmed: boolean;
+  consentGiven: boolean;
+};
+export type TikTokCreator = {
+  creator: {nickname:string;canPostMore:boolean};
+  privacyLevels: {value:string;label:string}[];
+  commercialContentTypes: {value:string;label:string}[];
+  postingLimits: {maxVideoDurationSec:number;interactionSettings:Record<string,{enabled:boolean;required:boolean;default:boolean;label:string}|null>};
 };
 export type Event = {
   id: string;
@@ -98,6 +126,7 @@ export type StrategySlot = {
   note: string;
 };
 export type StrategyPlan = {
+  accountId?: string;
   month: string;
   revision: number;
   objective: string;
@@ -113,9 +142,23 @@ export type StrategyPlan = {
   aiRequests?: AIRequest[];
   aiResults?: AIResult[];
 };
-export type AIOperation = "strategy" | "rewrite" | "review";
+export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image";
 export type AIRequest = { id: string; key: string; at: string; status: "running" | "success" | "failed"; operation: AIOperation; model: string; reservedUsd: number; actualUsd?: number; inputTokens?: number; outputTokens?: number };
-export type AIResult = { accountId?: string | null; id: string; key: string; operation: AIOperation; model: string; generatedAt: string; variants?: StrategyVariant[]; text?: string; evidence: StrategyEvidence };
+export type StudioDraft = {
+  id?: string;
+  signature?: string;
+  logo?: Media;
+  sourceMonth?: string;
+  sourceSlotId?: string;
+  caption: string;
+  slides: {
+    headline: string;
+    body: string;
+    imagePrompt: string;
+    background?: Media;
+  }[];
+};
+export type AIResult = { accountId?: string | null; id: string; key: string; operation: AIOperation; model: string; generatedAt: string; variants?: StrategyVariant[]; text?: string; draft?: StudioDraft; media?: Media; evidence: StrategyEvidence };
 export type StrategyKind = "awareness" | "trust" | "inquiry";
 export type StrategyIdea = {
   theme: string; title: string; purpose: string; points: string[];

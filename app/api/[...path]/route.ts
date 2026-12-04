@@ -1,9 +1,22 @@
+import { tiktokCreator } from "../../../lib/zernio";
+import { publishingAvailable, zernioAccount } from "../../../lib/accounts";
+import {
+  importZernioAccounts,
+  listZernioAccounts,
+  zernioConfigured,
+} from "../../../lib/zernio";
 import { runtimeFailure } from "../../../lib/runtime-errors";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { writeFile, readFile, mkdir } from "node:fs/promises";
-import path from "node:path";
-import sharp from "sharp";
+import {
+  saveMedia,
+  mediaBytes,
+  videoUploadStart,
+  completeVideo,
+  saveLocalVideo,
+  maxVideoBytes,
+} from "../../../lib/media";
+import { generateImage } from "../../../lib/ai-image";
 import { actor, adminAuth, jobActor, originCheck } from "../../../lib/auth";
 import { AppError, assertRole, demo, getPost } from "../../../lib/model";
 import { database, withState } from "../../../lib/store";
@@ -37,7 +50,10 @@ async function handler(req: Request, context: Context) {
         },
       });
     if (process.env.SIGNAL_MAINTENANCE === "1")
-      throw new AppError(503, "データ移行中です。しばらくしてから再度お試しください。");
+      throw new AppError(
+        503,
+        "データ移行中です。しばらくしてから再度お試しください。",
+      );
     if (route === "session" && req.method === "POST") {
       originCheck(req);
       const body = await req.json();
@@ -74,21 +90,45 @@ async function handler(req: Request, context: Context) {
         return NextResponse.json(await runPublish(a, parts[2]));
       if (parts[1] === "sync") {
         const accounts = await withState(a, false, (s) =>
-          s.accounts.filter((x) => x.status === "connected").map((x) => x.id),
+          s.accounts
+            .filter((x) => x.status === "connected" && publishingAvailable(x))
+            .map((x) => x.id),
         );
-        return NextResponse.json({
-          results: await Promise.allSettled(
-            accounts.map((id) => runSync(a, id)),
-          ),
-        });
+        const results = [];
+        for (const id of accounts) {
+          try {
+            results.push({ status: "fulfilled", value: await runSync(a, id) });
+          } catch {
+            results.push({ status: "rejected", accountId: id });
+          }
+        }
+        return NextResponse.json({ results });
       }
       if (parts[1] === "dispatch") {
         const posts = await withState(a, false, (s) =>
-          s.posts.filter((p) => p.status === "scheduled"),
+          s.posts
+            .filter(
+              (p) =>
+                p.status === "scheduled" ||
+                (p.status === "publishing" &&
+                  zernioAccount(s.accounts.find((a) => a.id === p.accountId))),
+            )
+            .filter(
+              (p) =>
+                !p.zernioNextCheckAt ||
+                Date.parse(p.zernioNextCheckAt) <= Date.now(),
+            ),
         );
         const results = await Promise.allSettled(
           posts.map((p) =>
-            enqueue(a.workspaceId, p.id, p.version, p.scheduledAt!),
+            enqueue(
+              a.workspaceId,
+              p.id,
+              p.version,
+              Date.parse(p.scheduledAt || "") > Date.now()
+                ? p.scheduledAt!
+                : new Date(Date.now() + 1000).toISOString(),
+            ),
           ),
         );
         return NextResponse.json({
@@ -100,16 +140,58 @@ async function handler(req: Request, context: Context) {
     }
     const a = await actor();
     if (req.method === "POST") originCheck(req);
-    if(route==="ai/config")return NextResponse.json(await withState(a,false,s=>({...aiConfiguration(),usage:aiUsage(s)})));
-    if(route==="ai/generate"&&req.method==="POST"){
-      const b=await req.json();if(!b||typeof b!=="object"||Array.isArray(b))throw new AppError(400,"入力形式が正しくありません。");
-      const result=await generateAI(a,b);
-      if("stale"in result&&result.stale)return NextResponse.json({error:"生成中に計画が変更されました。再読み込みしてください。"},{status:409});
+    if (route === "tiktok/creator" && req.method === "POST") {
+      const b = await req.json();
+      const account = await withState(a, false, (s) => {
+        assertRole(a, ["owner", "editor", "approver"]);
+        const found = s.accounts.find((x) => x.id === b.accountId);
+        if (!found || found.platform !== "tiktok")
+          throw new AppError(404, "TikTokの接続がありません。");
+        return found;
+      });
+      return NextResponse.json(
+        await tiktokCreator(a, account, b.video === true),
+      );
+    }
+    if (route === "integrations/zernio" && req.method === "POST") {
+      await withState(a, false, () => assertRole(a, ["owner"]));
+      const accounts = await listZernioAccounts(a);
+      return NextResponse.json(
+        await withState(a, true, (s) => importZernioAccounts(s, a, accounts)),
+      );
+    }
+    if (route === "ai/config")
+      return NextResponse.json(
+        await withState(a, false, (s) => ({
+          ...aiConfiguration(),
+          usage: aiUsage(s),
+        })),
+      );
+    if (route === "ai/generate" && req.method === "POST") {
+      const b = await req.json();
+      if (!b || typeof b !== "object" || Array.isArray(b))
+        throw new AppError(400, "入力形式が正しくありません。");
+      const result = await generateAI(a, b);
+      if ("stale" in result && result.stale)
+        return NextResponse.json(
+          { error: "生成中に計画が変更されました。再読み込みしてください。" },
+          { status: 409 },
+        );
       return NextResponse.json(result);
     }
-    if(route==="ai/select"&&req.method==="POST"){
-      const b=await req.json();if(!b||typeof b!=="object")throw new AppError(400,"入力形式が正しくありません。");
-      return NextResponse.json({plan:await withState(a,true,s=>selectAI(s,a,b))});
+    if (route === "ai/image" && req.method === "POST") {
+      const b = await req.json();
+      if (!b || typeof b !== "object" || Array.isArray(b))
+        throw new AppError(400, "入力形式が正しくありません。");
+      return NextResponse.json(await generateImage(a, b));
+    }
+    if (route === "ai/select" && req.method === "POST") {
+      const b = await req.json();
+      if (!b || typeof b !== "object")
+        throw new AppError(400, "入力形式が正しくありません。");
+      return NextResponse.json({
+        plan: await withState(a, true, (s) => selectAI(s, a, b)),
+      });
     }
     if (route === "oauth/start") {
       if (demo()) throw new AppError(400, "デモではFacebookに接続しません。");
@@ -144,14 +226,52 @@ async function handler(req: Request, context: Context) {
           void tokenEncrypted;
           return safe;
         }),
+        zernioReady: a.role === "owner" && zernioConfigured(a),
         role: a.role,
         demo: demo(),
       });
+    }
+    if (
+      (route === "upload/start" || route === "upload/complete") &&
+      req.method === "POST"
+    ) {
+      const body = await req.json();
+      await withState(a, false, (s) => {
+        assertRole(a, ["owner", "editor"]);
+        if (!zernioAccount(s.accounts.find((x) => x.id === body.accountId)))
+          throw new AppError(400, "動画の投稿先を選択してください。");
+      });
+      return NextResponse.json(
+        route === "upload/start"
+          ? await videoUploadStart(a, body.size)
+          : await completeVideo(a, body.id, body),
+      );
     }
     if (route === "upload" && req.method === "POST") {
       await withState(a, false, () => assertRole(a, ["owner", "editor"]));
       const form = await req.formData();
       const file = form.get("file");
+      if (
+        file instanceof File &&
+        file.type === "video/mp4" &&
+        file.size <= maxVideoBytes
+      ) {
+        await withState(a, false, (s) => {
+          if (
+            !zernioAccount(
+              s.accounts.find((x) => x.id === form.get("accountId")),
+            )
+          )
+            throw new AppError(400, "動画の投稿先を選択してください。");
+        });
+        return NextResponse.json(
+          await saveLocalVideo(a, Buffer.from(await file.arrayBuffer()), {
+            width: form.get("width"),
+            height: form.get("height"),
+            duration: form.get("duration"),
+          }),
+        );
+      }
       if (
         !(file instanceof File) ||
         file.size > 8 * 1024 * 1024 ||
@@ -161,55 +281,28 @@ async function handler(req: Request, context: Context) {
           400,
           "8MB以内のJPEGまたはPNG画像を選択してください。",
         );
-      const data = Buffer.from(await file.arrayBuffer());
-      const image = sharp(data, { limitInputPixels: 40_000_000 }).rotate();
-      const meta = await image.metadata();
-      if (!meta.width || !meta.height)
-        throw new AppError(400, "画像を読み込めません。");
-      const ratio = meta.width / meta.height;
-      if (ratio < 0.8 || ratio > 1.91)
-        throw new AppError(400, "画像の縦横比は4:5〜1.91:1にしてください。");
-      const result = await image
-        .resize({ width: 1080, withoutEnlargement: true })
-        .jpeg({ quality: 90 })
-        .toBuffer({ resolveWithObject: true });
-      const id = crypto.randomUUID();
-      const storagePath = `workspaces/${a.workspaceId}/${id}.jpg`;
-      if (demo()) {
-        await mkdir(path.join(process.cwd(), ".local", "uploads"), {
-          recursive: true,
-        });
-        await writeFile(
-          path.join(process.cwd(), ".local", "uploads", `${id}.jpg`),
-          result.data,
-        );
-      } else
-        await storage()
-          .file(storagePath)
-          .save(result.data, { contentType: "image/jpeg", resumable: false });
-      return NextResponse.json({
-        id,
-        path: storagePath,
-        url: demo() ? `/api/media/${id}` : await signedMedia(storagePath),
-        mime: "image/jpeg",
-        width: result.info.width,
-        height: result.info.height,
-      });
-    }
-    if (
-      parts[0] === "media" &&
-      demo() &&
-      /^[-a-f0-9]{36}$/i.test(parts[1] || "")
-    ) {
-      const bytes = await readFile(
-        path.join(process.cwd(), ".local", "uploads", `${parts[1]}.jpg`),
+      return NextResponse.json(
+        await saveMedia(a, Buffer.from(await file.arrayBuffer())),
       );
-      return new Response(new Uint8Array(bytes), {
-        headers: {
-          "Content-Type": "image/jpeg",
-          "Cache-Control": "private, max-age=3600",
+    }
+    if (parts[0] === "media" && req.method === "GET") {
+      await withState(a, false, () => undefined);
+      if (!/^[a-f\d-]{36}$/i.test(parts[1] || ""))
+        throw new AppError(400, "メディアIDが正しくありません。");
+      const video = url.searchParams.get("type") === "video";
+      if (video && !demo())
+        return NextResponse.redirect(
+          await signedMedia(`workspaces/${a.workspaceId}/${parts[1]}.mp4`),
+        );
+      return new Response(
+        new Uint8Array(await mediaBytes(a, parts[1] || "", video)),
+        {
+          headers: {
+            "Content-Type": video ? "video/mp4" : "image/jpeg",
+            "Cache-Control": "private, no-store",
+          },
         },
-      });
+      );
     }
     if (route === "posts" && req.method === "POST") {
       const b = await req.json();
@@ -265,17 +358,21 @@ async function handler(req: Request, context: Context) {
     }
     if (route === "sync" && req.method === "POST") {
       await withState(a, false, () => assertRole(a, ["owner", "editor"]));
-      if (demo())
-        return NextResponse.json({
-          message: "デモデータです。実際のInstagramには接続しません。",
-        });
       const id = (await req.json()).accountId;
+      const account = await withState(a, false, (s) =>
+        s.accounts.find((x) => x.id === id),
+      );
+      if (demo() && !zernioAccount(account))
+        return NextResponse.json({
+          message: "サンプルデータです。実際のInstagramには接続しません。",
+        });
       return NextResponse.json(await runSync(a, id));
     }
     if (route === "strategy" && req.method === "POST") {
       const body = await req.json();
-      if (!body || typeof body !== "object" || Array.isArray(body)) throw new AppError(400, "計画の形式が正しくありません。");
-      const plan = await withState(a, true, s => saveStrategy(s, a, body));
+      if (!body || typeof body !== "object" || Array.isArray(body))
+        throw new AppError(400, "計画の形式が正しくありません。");
+      const plan = await withState(a, true, (s) => saveStrategy(s, a, body));
       return NextResponse.json({ plan });
     }
     if (route === "workspace" && req.method === "POST") {

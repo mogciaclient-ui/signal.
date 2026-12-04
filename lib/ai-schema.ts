@@ -1,4 +1,4 @@
-import { AppError, type StrategyVariant } from "./model";
+import { AppError, type StudioDraft, type StrategyVariant } from "./model";
 const str = (maxLength: number) => ({
   type: "string",
   minLength: 1,
@@ -148,4 +148,33 @@ export function parseVariants(
 }
 export function parseWriting(value: unknown, max = 2200) {
   return text((value as { text?: unknown })?.text, max);
+}
+
+export const draftSchema = object({
+  caption: str(2200),
+  slides: list(
+    object({ headline: str(60), body: str(240), imagePrompt: str(800) }),
+    1,
+    5,
+  ),
+});
+export function parseDraft(value: unknown, carousel: boolean): StudioDraft {
+  const v = value as StudioDraft;
+  if (
+    !Array.isArray(v?.slides) ||
+    v.slides.length < (carousel ? 2 : 1) ||
+    v.slides.length > (carousel ? 5 : 1)
+  )
+    throw new AppError(502, "ページ構成を確認できませんでした。");
+  const caption = text(v.caption, 2200);
+  if ((caption.match(/#[^\s#]+/gu) || []).length > 30)
+    throw new AppError(502, "ハッシュタグが多すぎます。");
+  return {
+    caption,
+    slides: v.slides.map((p) => ({
+      headline: text(p.headline, 60),
+      body: text(p.body, 240),
+      imagePrompt: text(p.imagePrompt, 800),
+    })),
+  };
 }

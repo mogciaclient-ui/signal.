@@ -1,3 +1,4 @@
+import { findAccountPlan } from "./accounts";
 import {
   Actor,
   AppError,
@@ -7,8 +8,29 @@ import {
   jstDay,
 } from "./model";
 
-export function strategyBrief(plan: Pick<StrategyPlan, "month" | "objective" | "audience" | "offer" | "pillars" | "monthlyPosts" | "cta" | "notes">) {
-  return JSON.stringify({month:plan.month,objective:plan.objective,audience:plan.audience,offer:plan.offer,pillars:plan.pillars,monthlyPosts:plan.monthlyPosts,cta:plan.cta,notes:plan.notes});
+export function strategyBrief(
+  plan: Pick<
+    StrategyPlan,
+    | "month"
+    | "objective"
+    | "audience"
+    | "offer"
+    | "pillars"
+    | "monthlyPosts"
+    | "cta"
+    | "notes"
+  >,
+) {
+  return JSON.stringify({
+    month: plan.month,
+    objective: plan.objective,
+    audience: plan.audience,
+    offer: plan.offer,
+    pillars: plan.pillars,
+    monthlyPosts: plan.monthlyPosts,
+    cta: plan.cta,
+    notes: plan.notes,
+  });
 }
 
 export function blankStrategy(month = jstDay().slice(0, 7)): StrategyPlan {
@@ -44,7 +66,11 @@ export function saveStrategy(
   assertRole(actor, ["owner", "editor"]);
   const key = month(input.month);
   const plans = state.workspace.strategies || [];
-  const old = plans.find((p) => p.month === key);
+  const accountId =
+    typeof input.accountId === "string" ? input.accountId : undefined;
+  if (accountId && !state.accounts.some((a) => a.id === accountId))
+    throw new AppError(403, "このアカウントにはアクセスできません。");
+  const old = findAccountPlan(state, key, accountId);
   if (input.revision !== (old?.revision || 0))
     throw new AppError(
       409,
@@ -66,6 +92,7 @@ export function saveStrategy(
   const ids = new Set<string>();
   const plan: StrategyPlan = {
     month: key,
+    ...(accountId ? { accountId } : {}),
     revision: (old?.revision || 0) + 1,
     objective: text(input.objective, 500),
     audience: text(input.audience, 1000),
@@ -108,7 +135,7 @@ export function saveStrategy(
   if (old?.aiRequests) plan.aiRequests = old.aiRequests;
   if (old?.aiResults) plan.aiResults = old.aiResults;
   if (old?.ai && strategyBrief(old) === strategyBrief(plan)) plan.ai = old.ai;
-  state.workspace.strategies = [...plans.filter((p) => p.month !== key), plan];
+  state.workspace.strategies = [...plans.filter((p) => p !== old), plan];
   return plan;
 }
 export function planSlots(

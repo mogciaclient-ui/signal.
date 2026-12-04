@@ -1,3 +1,9 @@
+import { validateTikTok } from "./zernio-publish";
+import {
+  publishingAvailable,
+  directInstagram,
+  accountPlatform,
+} from "./accounts";
 import {
   Actor,
   AppError,
@@ -7,6 +13,7 @@ import {
   event,
   getPost,
 } from "./model";
+import { parseDraft } from "./ai-schema";
 export function saveDraft(
   state: State,
   actor: Actor,
@@ -38,8 +45,16 @@ export function saveDraft(
   if ((caption.match(/#[^\s#]+/gu) || []).length > 30)
     throw new AppError(400, "ハッシュタグは30個以内にしてください。");
   const media = input.media || [];
-  const format = input.format === "carousel" ? "carousel" : "image";
-  if (media.length > (format === "image" ? 1 : 10))
+  const account = state.accounts.find((a) => a.id === accountId)!;
+  const format =
+    input.format === "video"
+      ? "video"
+      : input.format === "carousel"
+        ? "carousel"
+        : "image";
+  if (format === "video" && directInstagram(account))
+    throw new AppError(400, "Instagramの動画投稿は準備中です。");
+  if (media.length > (format === "carousel" ? 10 : 1))
     throw new AppError(400, "選択した投稿タイプの画像枚数を超えています。");
   // Only media already owned by this workspace may be used. Uploaded media is
   // validated by the API; edits may retain previous/external media.
@@ -49,13 +64,84 @@ export function saveDraft(
       !old?.media.some((existing) => existing.path === m.path)
     )
       throw new AppError(400, "このワークスペースの画像を選択してください。");
+  let studioDraft = old?.studioDraft;
+  if (input.studioDraft) {
+    try {
+      studioDraft = parseDraft(
+        input.studioDraft,
+        input.studioDraft.slides.length > 1,
+      );
+    } catch {
+      throw new AppError(400, "制作原稿の形式が正しくありません。");
+    }
+    if (input.studioDraft.signature !== undefined) {
+      if (
+        typeof input.studioDraft.signature !== "string" ||
+        input.studioDraft.signature.length > 80
+      )
+        throw new AppError(400, "署名は80文字以内で入力してください。");
+      studioDraft.signature = input.studioDraft.signature;
+    }
+    if (input.studioDraft.id !== undefined) {
+      if (
+        typeof input.studioDraft.id !== "string" ||
+        !/^[a-f\d-]{36}$/i.test(input.studioDraft.id)
+      )
+        throw new AppError(400, "制作原稿のIDが正しくありません。");
+      studioDraft.id = input.studioDraft.id;
+    }
+    if (
+      input.studioDraft.sourceMonth !== undefined ||
+      input.studioDraft.sourceSlotId !== undefined
+    ) {
+      if (
+        typeof input.studioDraft.sourceMonth !== "string" ||
+        !/^20\d{2}-(0[1-9]|1[0-2])$/.test(input.studioDraft.sourceMonth) ||
+        typeof input.studioDraft.sourceSlotId !== "string" ||
+        !/^[a-f\d-]{36}$/i.test(input.studioDraft.sourceSlotId)
+      )
+        throw new AppError(400, "元の投稿計画を確認してください。");
+      studioDraft.sourceMonth = input.studioDraft.sourceMonth;
+      studioDraft.sourceSlotId = input.studioDraft.sourceSlotId;
+    }
+    const ownedMedia = (image: Post["media"][number]) => {
+      if (
+        typeof image.id !== "string" ||
+        !/^[a-f\d-]{36}$/i.test(image.id) ||
+        image.path !== `workspaces/${actor.workspaceId}/${image.id}.jpg`
+      )
+        throw new AppError(
+          400,
+          "このワークスペースの背景画像・ロゴを選択してください。",
+        );
+      return {
+        id: image.id,
+        path: image.path,
+        mime: "image/jpeg",
+        width: 1024,
+        height: 1024,
+      };
+    };
+    if (input.studioDraft.logo)
+      studioDraft.logo = ownedMedia(input.studioDraft.logo);
+    studioDraft.slides = studioDraft.slides.map((slide, i) => {
+      const background = input.studioDraft!.slides[i].background;
+      return background
+        ? { ...slide, background: ownedMedia(background) }
+        : slide;
+    });
+  }
   const post: Post = {
     id: old?.id || crypto.randomUUID(),
     accountId: accountId!,
     title: String(input.title || "").slice(0, 100),
     caption,
+    ...(studioDraft ? { studioDraft } : {}),
     format,
     media,
+    ...(accountPlatform(account) === "tiktok" && input.tiktok
+      ? { tiktok: parseTikTokOptions(input.tiktok) }
+      : {}),
     status: "draft",
     scheduledAt: input.scheduledAt || null,
     publishedAt: null,
@@ -100,11 +186,22 @@ export function transition(
       409,
       "投稿内容が更新されています。再読み込みしてください。",
     );
+  if (
+    ["submit", "approve", "schedule", "retry"].includes(action) &&
+    !publishingAvailable(state.accounts.find((a) => a.id === post.accountId))
+  )
+    throw new AppError(
+      409,
+      "このSNSの投稿連携は準備中です。下書き保存をご利用ください。",
+    );
   if (action === "submit") {
     assertRole(actor, ["owner", "editor"]);
     if (!["draft", "rejected"].includes(post.status))
       throw new AppError(409, "この投稿は承認依頼できません。");
-    validatePublish(post);
+    validatePublish(
+      post,
+      state.accounts.find((a) => a.id === post.accountId),
+    );
     post.status = "pending_approval";
   } else if (action === "reject") {
     assertRole(actor, ["owner", "approver"]);
@@ -119,7 +216,10 @@ export function transition(
     assertRole(actor, ["owner", "approver"]);
     if (post.status !== "pending_approval")
       throw new AppError(409, "承認待ちの投稿を選択してください。");
-    validatePublish(post);
+    validatePublish(
+      post,
+      state.accounts.find((a) => a.id === post.accountId),
+    );
     future(post);
     post.approvedVersion = post.version;
     post.status = "scheduled";
@@ -129,7 +229,10 @@ export function transition(
       throw new AppError(403, "このワークスペースは承認が必要です。");
     if (!["draft", "rejected"].includes(post.status))
       throw new AppError(409, "下書きの投稿を選択してください。");
-    validatePublish(post);
+    validatePublish(
+      post,
+      state.accounts.find((a) => a.id === post.accountId),
+    );
     future(post);
     post.status = "scheduled";
   } else if (action === "cancel") {
@@ -140,6 +243,11 @@ export function transition(
     post.approvedVersion = null;
   } else if (action === "retry") {
     assertRole(actor, ["owner", "editor"]);
+    if (post.zernioPostId)
+      throw new AppError(
+        409,
+        "公開に失敗した内容を編集して、再承認・再予約してください。",
+      );
     if (
       post.status !== "failed" ||
       post.attempts >= 3 ||
@@ -162,7 +270,21 @@ export function transition(
   event(state, post, actor, action, message);
   return post;
 }
-export function validatePublish(post: Post) {
+export function validatePublish(
+  post: Post,
+  account?: import("./model").Account,
+) {
+  if (account && accountPlatform(account) === "tiktok") validateTikTok(post);
+  if (
+    post.format === "video" &&
+    (post.media.length !== 1 || post.media[0]?.mime !== "video/mp4")
+  )
+    throw new AppError(400, "MP4動画を1本選択してください。");
+  if (
+    post.format !== "video" &&
+    post.media.some((m) => !m.mime.startsWith("image/"))
+  )
+    throw new AppError(400, "画像と動画は混在できません。");
   if (post.media.length < (post.format === "carousel" ? 2 : 1))
     throw new AppError(
       400,
@@ -174,4 +296,38 @@ export function validatePublish(post: Post) {
 function future(post: Post) {
   if (!post.scheduledAt || Date.parse(post.scheduledAt) <= Date.now())
     throw new AppError(400, "承認・予約には未来の公開日時を指定してください。");
+}
+
+function parseTikTokOptions(
+  value: import("./model").TikTokOptions,
+): import("./model").TikTokOptions {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    typeof value.privacy !== "string" ||
+    value.privacy.length > 80 ||
+    typeof value.commercial !== "string" ||
+    !["", "none", "brand_organic", "brand_content"].includes(value.commercial)
+  )
+    throw new AppError(400, "TikTokの公開設定を確認してください。");
+  for (const key of [
+    "allowComment",
+    "allowDuet",
+    "allowStitch",
+    "aiGenerated",
+    "previewConfirmed",
+    "consentGiven",
+  ] as const)
+    if (typeof value[key] !== "boolean")
+      throw new AppError(400, "TikTokの公開設定を確認してください。");
+  return {
+    privacy: value.privacy,
+    commercial: value.commercial,
+    allowComment: value.allowComment,
+    allowDuet: value.allowDuet,
+    allowStitch: value.allowStitch,
+    aiGenerated: value.aiGenerated,
+    previewConfirmed: value.previewConfirmed,
+    consentGiven: value.consentGiven,
+  };
 }

@@ -1,0 +1,8 @@
+[
+  {
+    "origin": ["https://signal-tool.com", "http://127.0.0.1:3100"],
+    "method": ["GET", "HEAD", "PUT"],
+    "responseHeader": ["Content-Type", "Content-Length", "ETag"],
+    "maxAgeSeconds": 3600
+  }
+]

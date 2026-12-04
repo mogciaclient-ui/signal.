@@ -147,11 +147,13 @@ Evidence snapshots are kept under ignored .local/verification-*.json and in the 
 
 ## AI機能
 
-ルートの`.env.local`の`OPENAI_API_KEY`を設定します。開発時は保存したキーをサーバー側で読み、生成ボタンを押した時だけOpenAI Responses APIへ送信します。本番は実行環境のシークレットから同じ変数名を設定してください。キーはブラウザに返しません。
+ルートの`.env.local`の`OPENAI_API_KEY`を設定します。開発時は保存したキーをサーバー側で読み、生成ボタンを押した時だけOpenAI Responses API（原稿）またはImages API（背景）へ送信します。本番は実行環境のシークレットから同じ変数名を設定してください。キーはブラウザに返しません。
 
-Strategy・Reviewは`gpt-6.2-sol`、Studioの文章調整は`gpt-6-luna`、Strategyで明示的に選んだ深掘りは`gpt-6.2-astra`を使います。月20回・最大$3、深掘りは月3回まで。`SIGNAL_AI_MONTHLY_BUDGET_USD`で上限を下げられます。これはワークスペース単位のアプリ内上限で、OpenAIアカウント全体の請求上限ではありません。失敗時に利用量が不明な場合は、保守的な予約額を残します。
+Strategy・Reviewは`gpt-6.2-sol`、Studioの原稿・文章調整は`gpt-6-luna`、Strategyで明示的に選んだ深掘りは`gpt-6.2-astra`を使います。背景画像は`gpt-image-2.6-flare`で、1回1枚・1024角・medium品質・low complexity固定です。原稿と画像の生成を合算して月20回・最大$3、深掘りは月3回まで。`SIGNAL_AI_MONTHLY_BUDGET_USD`で上限を下げられます。これはワークスペース単位のアプリ内上限で、OpenAIアカウント全体の請求上限ではありません。失敗時に利用量が不明な場合は、保守的な予約額を残します。
 
 同じ入力・同じデータの結果は再利用します。Strategy案を採用すると投稿計画が更新されますが、公開予約はStudioで別途設定します。実績不足時に数値予測は出しません。比較可能な観測が蓄積した場合だけ、過去の参考範囲を表示します。Reviewは対象月の実投稿（最大20件）と取得済み指標を使い、デモでは実績分析しません。
+
+Studioでは投稿案からキャプション・ページ構成・背景指示を提案し、採用してから編集します。画像生成はページごとの明示操作で、同じ指示は保存済み画像を再利用します。画像1回あたり$0.50を保守的に予約し、利用量取得後に精算します。背景は非公開の既存メディア領域へ保存し、同一ワークスペースの認証付き画像ルートから読み込みます。見出し・本文・署名・任意のロゴはブラウザのCanvasで合成するため、文字編集によるOpenAI再課金はありません。制作原稿と背景・ロゴの参照は下書きに保存し、採用済みの同じページを更新すると投稿画像を差し替えます。承認・予約は既存フローで別途操作します。
 
 ## Vercel本番とGCPの接続
 
@@ -160,3 +162,19 @@ Vercel Productionは専用のサービスアカウントとOIDC Workload Identit
 Vercelの`DATABASE_URL`は制限付きロールの東京transaction pooler（6543）、`DATABASE_CA_CERT`は証明書検証に使用します。両方をProductionのSecretへ登録します。`APP_URL`は公開ドメイン、`JOB_BASE_URL`と`JOB_AUDIENCE`は既存の非公開Cloud Runです。既存の予約キューと日次ジョブはGCPで動き続けます。Metaアプリ秘密情報はこの接続設定ではVercelへ移していません。
 
 `configure-vercel-gcp.py`と`configure-vercel-env.mjs`は対象プロジェクトを固定した運営者向け設定スクリプトです。通常のアプリ起動では実行しません。
+
+## SNSアカウントの切り替え
+
+左上の選択はSNS名とアカウント名を表示し、同じワークスペース内で選択を保存します。Today・Strategy・Studio・Insight・Review・Settingsで同じアカウントを使い、未保存の編集がある場合は切り替え前に確認します。投稿・指標・保存履歴・月間計画・AI結果をアカウントごとに分けます。従来の共通計画は既存のMeta接続Instagramに引き継ぎ、AI予算は引き続きワークスペースで共有します。
+
+既存のZernio接続を取り込むには、サーバー限定の`ZERNIO_API_KEY`、対象のSignalワークスペース`ZERNIO_WORKSPACE_ID`、対応する`ZERNIO_PROFILE_ID`を設定し、オーナーがSettingsの「Zernioの接続を反映」を押します。公式APIから設定済みprofileIdだけを取得して照合し、トークンやAPIキーはアカウントのpayloadにもブラウザにも渡しません。既存のInstagramはアカウントIDとMeta資格情報を保ったままZernioの参照を追加します。
+
+Facebook・TikTokも画像1枚・カルーセル（最大10枚）・MP4動画（3秒〜10分、100MBまで）の承認・予約・公開に対応します。TikTokはcreator-infoの公開範囲・交流設定を取得し、プレビュー確認と明示的な同意を保存します。編集すると再承認が必要です。動画は10分の署名付きGCS PUT URLへ直接送り、サーバーで形式と実サイズを確認します。`config/media-cors.json`の許可先は本番ドメインと127.0.0.1:3100だけです。
+
+予約時刻まではSignalのDBとCloud Tasksで管理し、時刻が来たらZernioへpublishNowで送信します。Zernio側へ未来予約を二重登録しないため、予約取消・編集は従来のSignalフローで完結します。永続化したIdempotency-KeyとexternalIdで二重作成を防ぎ、応答喪失時には同じexternalIdを先に照合します。不明な結果を23時間後に再送しません。TikTokのuploading等は公開済みと扱わず、最大1時間まで間隔を広げてジョブで照合します。新たな投稿は明示的な失敗確認後に編集・再承認して送ります。
+
+分析同期はprofileIdとaccountIdを必ず指定し、最新90日・最大250投稿の日次増分と投稿別累計を保存します。TikTokは閲覧・いいね・コメント・シェア、Facebookはリーチ・閲覧・いいね・コメント・シェア・インプレッションを扱い、未提供指標は捏造しません。毎日のジョブはInstagram/MetaとFacebook・TikTok/Zernioを接続別に振り分けます。サンプル環境でも読み取り同期は確認できますが、Zernioへの公開はサーバーで禁止しています。
+
+本番反映にはVercelとジョブ用Cloud Runへ同じバージョンを配備し、両方へZernioの3つの設定値を登録してください。APIキーはVercel SecretとGCP Secret Managerで扱い、ソース・DBのpayload・ブラウザへ渡さないでください。TikTokビジネス接続の動画は公開範囲が全員に限定される場合があります。ビジネス接続のAI写真はAPIでAIラベルを付けられないため、Zernioが直接公開を拒否することがあります。その場合はTikTokアプリで公開してください。顧客のセルフ接続OAuthと顧客ごとのprofile対応付けは別途実装が必要で、運営用Default profileを全顧客で共有しません。
+
+検証: サンプル内でFacebook/TikTokの動画プレビュー・承認・予約・取消・分析同期を確認し、公開部分はモックで重複配信・応答喪失・処理中の照合を検証します。公式APIでisDraft:trueのZernio内部下書きを作成・読み取り・削除しても、SNS公開は行いません。
