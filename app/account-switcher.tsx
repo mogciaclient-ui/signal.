@@ -1,0 +1,55 @@
+"use client";
+import { useEffect, useId, useRef } from "react";
+import type { Account } from "../lib/model";
+import { accountPlatform, platformName } from "../lib/accounts";
+
+function AccountLabel({ account }: { account?: Account }) {
+  const platform = accountPlatform(account);
+  return <>
+    <span className={`avatar social-logo social-logo-${platform}`} aria-hidden="true"><img src={`/social/${platform}.png`} alt="" width="32" height="32" /></span>
+    <span className="account-switch-copy">
+      <small>{platformName(account)}</small>
+      <b title={account?.username}>{account ? `${platform === "facebook" ? "" : "@"}${account.username}` : "未接続"}</b>
+    </span>
+  </>;
+}
+
+export default function AccountSwitcher({ accounts, value, busy, onChange }: {
+  accounts: Account[]; value: string; busy: boolean; onChange: (id: string) => void;
+}) {
+  const root = useRef<HTMLDetailsElement>(null);
+  const id = useId();
+  const selected = accounts.find(a => a.id === value);
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !root.current?.contains(event.target) && root.current) root.current.open = false;
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape" && root.current?.open && event.target instanceof Node && root.current.contains(event.target)) {
+        root.current.open = false;
+        root.current.querySelector("summary")?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
+  return <details className="account-switch" ref={root}>
+    <summary aria-label={`SNSアカウント: ${platformName(selected)} ${selected?.username || "未接続"}`} aria-controls={id}>
+      <AccountLabel account={selected} />
+      <svg className="account-switch-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="m7 10 5 5 5-5" stroke="currentColor" strokeWidth="1.5" /></svg>
+    </summary>
+    <div className="account-switch-menu" id={id} aria-label="接続したSNS">
+      {accounts.length ? accounts.map(account => <button type="button" key={account.id} disabled={busy} aria-pressed={account.id === value} onClick={() => {
+        onChange(account.id);
+        if (root.current) { root.current.open = false; root.current.querySelector("summary")?.focus(); }
+      }}>
+        <AccountLabel account={account} />
+        {account.id === value && <span className="account-switch-check" aria-hidden="true">✓</span>}
+      </button>) : <p>接続したアカウントはありません。</p>}
+    </div>
+  </details>;
+}

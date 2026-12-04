@@ -20,6 +20,7 @@ import TikTokSettings, {
 } from "./tiktok-settings";
 import { uploadVideo } from "./video-upload";
 import AccountSettings from "./account-settings";
+import AccountSwitcher from "./account-switcher";
 import {
   accountPlatform,
   directInstagram,
@@ -304,37 +305,7 @@ export default function Workspace() {
           ☰
         </button>
         <div className="sidebar-body">
-          <label className="account-switch">
-            <span className="avatar">
-              {accountPlatform(account) === "facebook"
-                ? "FB"
-                : accountPlatform(account) === "tiktok"
-                  ? "TT"
-                  : "IG"}
-            </span>
-            <span>
-              <b>{data?.workspace.name || "ワークスペース"}</b>
-              <select
-                aria-label="SNSアカウント"
-                value={accountId}
-                disabled={busy}
-                onChange={(e) => switchAccount(e.target.value)}
-              >
-                {data?.accounts.length ? (
-                  data.accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {platformName(a)} ·{" "}
-                      {accountPlatform(a) === "facebook" ? "" : "@"}
-                      {a.username}
-                    </option>
-                  ))
-                ) : (
-                  <option>未接続</option>
-                )}
-              </select>
-            </span>
-            <span>⌄</span>
-          </label>
+          <AccountSwitcher accounts={data?.accounts || []} value={accountId} busy={busy} onChange={switchAccount} />
           <nav aria-label="メインナビゲーション">
             {nav.map(([href, icon, en, ja]) => (
               <Link
