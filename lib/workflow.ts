@@ -1,3 +1,4 @@
+import { assertContentEditor } from "./model";
 import { validateTikTok } from "./zernio-publish";
 import {
   publishingAvailable,
@@ -20,8 +21,17 @@ export function saveDraft(
   input: Partial<Post> & { id?: string },
   expectedVersion?: number,
 ) {
-  assertRole(actor, ["owner", "editor"]);
+  assertContentEditor(actor);
   const old = input.id ? getPost(state, input.id) : null;
+  if (
+    actor.role === "operator" &&
+    old &&
+    !["draft", "rejected", "pending_approval"].includes(old.status)
+  )
+    throw new AppError(
+      403,
+      "運営担当は下書き・承認待ち・修正依頼の投稿だけ編集できます。",
+    );
   if (
     old &&
     !["draft", "rejected", "pending_approval", "scheduled", "failed"].includes(
@@ -147,6 +157,9 @@ export function saveDraft(
     caption,
     ...(videoScript !== undefined ? { videoScript } : {}),
     ...(studioDraft ? { studioDraft } : {}),
+    ...(actor.role === "operator" || old?.operatorApprovalRequired
+      ? { operatorApprovalRequired: true }
+      : {}),
     ...(old?.campaignId ? { campaignId: old.campaignId } : {}),
     format,
     media,
@@ -192,6 +205,11 @@ export function transition(
   message = "",
 ) {
   const post = getPost(state, id);
+  if (actor.role === "operator" && action !== "submit")
+    throw new AppError(
+      403,
+      "運営担当は承認依頼まで行えます。承認・予約・公開はお客さん側で操作してください。",
+    );
   if (post.version !== version)
     throw new AppError(
       409,
@@ -206,7 +224,7 @@ export function transition(
       "このSNSの投稿連携は準備中です。下書き保存をご利用ください。",
     );
   if (action === "submit") {
-    assertRole(actor, ["owner", "editor"]);
+    assertContentEditor(actor);
     if (!["draft", "rejected"].includes(post.status))
       throw new AppError(409, "この投稿は承認依頼できません。");
     validatePublish(
@@ -235,8 +253,8 @@ export function transition(
     post.approvedVersion = post.version;
     post.status = "scheduled";
   } else if (action === "schedule") {
-    assertRole(actor, ["owner", "editor"]);
-    if (state.workspace.approvalRequired)
+    assertContentEditor(actor);
+    if (state.workspace.approvalRequired || post.operatorApprovalRequired)
       throw new AppError(403, "このワークスペースは承認が必要です。");
     if (!["draft", "rejected"].includes(post.status))
       throw new AppError(409, "下書きの投稿を選択してください。");
@@ -247,13 +265,13 @@ export function transition(
     future(post);
     post.status = "scheduled";
   } else if (action === "cancel") {
-    assertRole(actor, ["owner", "editor"]);
+    assertContentEditor(actor);
     if (post.status !== "scheduled")
       throw new AppError(409, "予約済みの投稿だけ取り消せます。");
     post.status = "draft";
     post.approvedVersion = null;
   } else if (action === "retry") {
-    assertRole(actor, ["owner", "editor"]);
+    assertContentEditor(actor);
     if (post.zernioPostId)
       throw new AppError(
         409,
@@ -269,7 +287,7 @@ export function transition(
         "再試行できません。公開結果の確認または投稿の修正が必要です。",
       );
     if (
-      state.workspace.approvalRequired &&
+      (state.workspace.approvalRequired || post.operatorApprovalRequired) &&
       post.approvedVersion !== post.version
     )
       throw new AppError(403, "再承認が必要です。");

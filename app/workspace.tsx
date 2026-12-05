@@ -18,7 +18,8 @@ import type {
   TikTokOptions,
 } from "../lib/model";
 import Login from "./login-form";
-import { operatorAnnouncement } from "../lib/announcements";
+import OperatorConsole, { OperatorAssignments } from "./operator-console";
+import type { Access, Notice } from "../lib/operators";
 import TikTokSettings, {
   blankTikTok,
   tiktokPrivacyLabels,
@@ -42,7 +43,13 @@ import AIReview from "./ai-review";
 import StrategyPlanner from "./strategy-planner";
 import { dailyTotal, latestPostMetric, saveRate } from "../lib/analytics";
 
-type View = State & { role: Role; demo: boolean; zernioReady?: boolean };
+type View = State & {
+  role: Role;
+  demo: boolean;
+  zernioReady?: boolean;
+  access?: Access;
+  announcement?: Notice | null;
+};
 const labels: Record<string, string> = {
   draft: "下書き",
   pending_approval: "承認待ち",
@@ -124,7 +131,31 @@ export default function Workspace() {
   >([]);
   const load = useCallback(async () => {
     try {
-      const result: View = await api("state");
+      const access = (await api("access")) as Access & {
+        selectedWorkspaceId: string | null;
+        needsWorkspaceSelection: boolean;
+      };
+      if (access.needsWorkspaceSelection && access.selectedWorkspaceId)
+        await api("workspaces/select", {
+          workspaceId: access.selectedWorkspaceId,
+        });
+      const result: View = access.selectedWorkspaceId
+        ? { ...(await api("state")), access }
+        : {
+            workspace: {
+              id: "",
+              name: "運営コンソール",
+              approvalRequired: true,
+            },
+            accounts: [],
+            posts: [],
+            events: [],
+            metrics: [],
+            runs: [],
+            role: "operator",
+            demo: false,
+            access,
+          };
       setData(result);
       setLogin(false);
       setAccountId((old) => {
@@ -190,6 +221,14 @@ export default function Workspace() {
     scopedAccount,
     router,
   ]);
+  useEffect(() => {
+    if (
+      data?.access?.operator &&
+      !data.workspace.id &&
+      pathname !== "/operator"
+    )
+      router.replace("/operator");
+  }, [data, pathname, router]);
   const content = contentFor(platform);
   const metricKeys = content.metrics;
   const metricLabels: Record<string, string> = {
@@ -261,7 +300,10 @@ export default function Workspace() {
   }
   const posts = data?.posts.filter((p) => p.accountId === accountId) || [];
   const metrics = data?.metrics.filter((m) => m.accountId === accountId) || [];
-  const edit = data?.role === "owner" || data?.role === "editor";
+  const edit =
+    data?.role === "owner" ||
+    data?.role === "editor" ||
+    data?.role === "operator";
   const approve = data?.role === "owner" || data?.role === "approver";
   async function act(id: string, action: string, version: number, text = "") {
     setBusy(true);
@@ -375,6 +417,51 @@ export default function Workspace() {
             ☰
           </button>
           <div className="sidebar-body">
+            {data?.access &&
+              (data.access.operator || data.access.workspaces.length > 1) && (
+                <label className="workspace-switch">
+                  ワークスペース
+                  <select
+                    value={data.workspace.id}
+                    disabled={busy || !data.access.workspaces.length}
+                    onChange={async (e) => {
+                      if (
+                        dirty &&
+                        !window.confirm(
+                          "未保存の変更を破棄して担当先を切り替えますか？",
+                        )
+                      )
+                        return;
+                      setBusy(true);
+                      setError("");
+                      try {
+                        await api("workspaces/select", {
+                          workspaceId: e.target.value,
+                        });
+                        setData(null);
+                        setDirty(false);
+                        setAccountId("");
+                        setSelected("");
+                        router.push("/instagram/dashboard");
+                        await load();
+                      } catch (error) {
+                        setError((error as Error).message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    {!data.workspace.id && (
+                      <option value="">担当先を追加してください</option>
+                    )}
+                    {data.access.workspaces.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             <AccountSwitcher
               platform={platform}
               accounts={data?.accounts || []}
@@ -398,6 +485,18 @@ export default function Workspace() {
                 </Link>
               ))}
             </nav>
+            {data?.access?.operator && (
+              <Link
+                href="/operator"
+                className={`nav-link ${pathname === "/operator" ? "active" : ""}`}
+              >
+                <span className="nav-icon">▣</span>
+                <span>
+                  <b>運営管理</b>
+                  <small>お知らせ・担当先</small>
+                </span>
+              </Link>
+            )}
             <div className="sidebar-bottom">
               <Link
                 href="/settings"
@@ -428,7 +527,7 @@ export default function Workspace() {
           <aside className="notice-banner" aria-label="運営からのお知らせ">
             <b>運営からのお知らせ</b>
             <p>
-              {operatorAnnouncement?.message || "現在、お知らせはありません。"}
+              {data?.announcement?.message || "現在、お知らせはありません。"}
             </p>
           </aside>
           <header className="page-header">
@@ -436,43 +535,47 @@ export default function Workspace() {
               <div className="overline">{`${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
               <h1>
                 <b className="page-title-name">
-                  {pathname.startsWith("/studio")
-                    ? "Studio"
-                    : pathname === "/inbox"
-                      ? "Inbox"
-                      : pathname.startsWith("/insight")
-                        ? "Insight"
-                        : pathname === "/settings"
-                          ? "Settings"
-                          : pathname === "/strategy"
-                            ? "Strategy"
-                            : pathname === "/review"
-                              ? "Review"
-                              : "Today"}
+                  {pathname === "/operator"
+                    ? "運営管理"
+                    : pathname.startsWith("/studio")
+                      ? "Studio"
+                      : pathname === "/inbox"
+                        ? "Inbox"
+                        : pathname.startsWith("/insight")
+                          ? "Insight"
+                          : pathname === "/settings"
+                            ? "Settings"
+                            : pathname === "/strategy"
+                              ? "Strategy"
+                              : pathname === "/review"
+                                ? "Review"
+                                : "Today"}
                   <span className="page-title-dot" aria-hidden="true">
                     .
                   </span>
                 </b>
                 <span>
-                  {pathname.startsWith("/studio")
-                    ? currentTab === "approvals"
-                      ? "承認待ち"
-                      : currentTab === "posts"
-                        ? "投稿一覧"
-                        : "投稿をつくる"
-                    : pathname === "/inbox"
-                      ? "コメントを読む・返信する"
-                      : pathname.startsWith("/insight")
-                        ? pathname === "/insight/ads"
-                          ? "広告の成果を読む"
-                          : "数字を読む"
-                        : pathname === "/settings"
-                          ? "設定・アカウント接続"
-                          : pathname === "/strategy"
-                            ? "戦略を立てる"
-                            : pathname === "/review"
-                              ? "振り返り・改善"
-                              : "今日やること"}
+                  {pathname === "/operator"
+                    ? "お知らせ・担当先"
+                    : pathname.startsWith("/studio")
+                      ? currentTab === "approvals"
+                        ? "承認待ち"
+                        : currentTab === "posts"
+                          ? "投稿一覧"
+                          : "投稿をつくる"
+                      : pathname === "/inbox"
+                        ? "コメントを読む・返信する"
+                        : pathname.startsWith("/insight")
+                          ? pathname === "/insight/ads"
+                            ? "広告の成果を読む"
+                            : "数字を読む"
+                          : pathname === "/settings"
+                            ? "設定・アカウント接続"
+                            : pathname === "/strategy"
+                              ? "戦略を立てる"
+                              : pathname === "/review"
+                                ? "振り返り・改善"
+                                : "今日やること"}
                 </span>
               </h1>
             </div>
@@ -557,9 +660,9 @@ export default function Workspace() {
                 <>
                   {instagramContext && account ? (
                     <InstagramComments
-                      key={accountId}
+                      key={`${data.workspace.id}-${accountId}`}
                       accountId={accountId}
-                      canReply={edit || !!approve}
+                      canReply={data.role !== "operator" && (edit || !!approve)}
                       demo={!!data.demo}
                     />
                   ) : (
@@ -571,7 +674,10 @@ export default function Workspace() {
               )}
               {pathname === "/insight/ads" &&
                 (instagramContext && account ? (
-                  <InstagramAds key={accountId} accountId={accountId} />
+                  <InstagramAds
+                    key={`${data.workspace.id}-${accountId}`}
+                    accountId={accountId}
+                  />
                 ) : (
                   <Empty
                     text={`${socialName}の広告レポートは準備中です。現在はInstagram配信分のレポートに対応しています。`}
@@ -830,7 +936,11 @@ export default function Workspace() {
                     initial={currentEdit}
                     plannedSlot={plannedSlot}
                     planMonth={query.get("planMonth") || undefined}
-                    approvalRequired={data.workspace.approvalRequired}
+                    approvalRequired={
+                      data.workspace.approvalRequired ||
+                      data.role === "operator" ||
+                      !!currentEdit?.operatorApprovalRequired
+                    }
                     busy={busy}
                     onSave={async (input, action) => {
                       setBusy(true);
@@ -859,7 +969,7 @@ export default function Workspace() {
                 ))}
               {pathname === "/studio/campaigns" && (
                 <CampaignPlanner
-                  key={accountId}
+                  key={`${data.workspace.id}-${accountId}`}
                   state={data}
                   accountId={accountId}
                   canEdit={edit}
@@ -1018,7 +1128,14 @@ export default function Workspace() {
                                       >
                                         確認
                                       </Link>
-                                    ) : edit && p.status !== "publishing" ? (
+                                    ) : edit &&
+                                      p.status !== "publishing" &&
+                                      (data.role !== "operator" ||
+                                        [
+                                          "draft",
+                                          "rejected",
+                                          "pending_approval",
+                                        ].includes(p.status)) ? (
                                       <Link
                                         className="button small"
                                         href={`/studio/new?edit=${p.id}`}
@@ -1026,32 +1143,36 @@ export default function Workspace() {
                                         編集
                                       </Link>
                                     ) : null}
-                                    {p.status === "scheduled" && edit && (
-                                      <button
-                                        className="text-link"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          act(p.id, "cancel", p.version)
-                                        }
-                                      >
-                                        予約取消
-                                      </button>
-                                    )}
-                                    {p.status === "failed" && edit && (
-                                      <button
-                                        className="button small"
-                                        disabled={
-                                          busy ||
-                                          !!p.publishRequestedAt ||
-                                          p.attempts >= 3
-                                        }
-                                        onClick={() =>
-                                          act(p.id, "retry", p.version)
-                                        }
-                                      >
-                                        再試行
-                                      </button>
-                                    )}
+                                    {p.status === "scheduled" &&
+                                      edit &&
+                                      data.role !== "operator" && (
+                                        <button
+                                          className="text-link"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            act(p.id, "cancel", p.version)
+                                          }
+                                        >
+                                          予約取消
+                                        </button>
+                                      )}
+                                    {p.status === "failed" &&
+                                      edit &&
+                                      data.role !== "operator" && (
+                                        <button
+                                          className="button small"
+                                          disabled={
+                                            busy ||
+                                            !!p.publishRequestedAt ||
+                                            p.attempts >= 3
+                                          }
+                                          onClick={() =>
+                                            act(p.id, "retry", p.version)
+                                          }
+                                        >
+                                          再試行
+                                        </button>
+                                      )}
                                   </div>
                                 </td>
                               </tr>
@@ -1180,6 +1301,18 @@ export default function Workspace() {
                         onChange={(e) => setMessage(e.target.value)}
                         placeholder="確認した内容や修正してほしい点を記入"
                       />
+                      {data.role === "operator" &&
+                        edit &&
+                        ["pending_approval", "rejected"].includes(
+                          chosen.status,
+                        ) && (
+                          <Link
+                            className="button"
+                            href={`/studio/new?edit=${chosen.id}`}
+                          >
+                            修正して承認依頼する
+                          </Link>
+                        )}
                       {approve && chosen.status === "pending_approval" && (
                         <div className="approval-actions">
                           <button
@@ -1245,7 +1378,7 @@ export default function Workspace() {
                     <p>{content.insightGuide}</p>
                   </div>
                   <Chart
-                    key={accountId}
+                    key={`${data.workspace.id}-${accountId}`}
                     labels={metricLabels}
                     metrics={metrics}
                     range={range}
@@ -1384,6 +1517,9 @@ export default function Workspace() {
               )}
               {pathname === "/settings" && (
                 <>
+                  {data.role === "owner" && !data.demo && (
+                    <OperatorAssignments key={data.workspace.id} />
+                  )}
                   <AccountSettings
                     account={account}
                     accounts={data.accounts}
@@ -1493,11 +1629,18 @@ export default function Workspace() {
                   }}
                 />
               )}
+              {pathname === "/operator" && data.access?.operator && (
+                <OperatorConsole
+                  access={data.access}
+                  onSaved={load}
+                  onDirtyChange={setDirty}
+                />
+              )}
               {pathname === "/review" && (
                 <AIReview
                   onDirtyChange={setDirty}
                   platform={platform}
-                  key={accountId}
+                  key={`${data.workspace.id}-${accountId}`}
                   sampleData={data.demo}
                   plans={accountPlans}
                   accountId={account?.id}

@@ -15,6 +15,7 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/db ./db
+COPY --from=build /app/supabase/migrations ./supabase/migrations
 COPY --from=build /app/scripts/bootstrap.mjs ./scripts/bootstrap.mjs
 COPY --from=build /app/scripts/copy-postgres.mjs ./scripts/copy-postgres.mjs
 USER node

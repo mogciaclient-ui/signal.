@@ -1,4 +1,5 @@
-import { Actor, AppError, Campaign, State, assertRole } from "./model";
+import { assertContentEditor } from "./model";
+import { Actor, AppError, Campaign, State } from "./model";
 import { accountPlatform, findAccountPlan } from "./accounts";
 import { contentFor } from "./social-content";
 import { blankStrategy } from "./strategy";
@@ -23,7 +24,7 @@ export function saveCampaign(
   actor: Actor,
   input: Record<string, unknown>,
 ) {
-  assertRole(actor, ["owner", "editor"]);
+  assertContentEditor(actor);
   const old = campaigns(state).find((c) => c.id === input.id);
   if (input.id && !old) throw new AppError(404, "企画が見つかりません。");
   if (input.revision !== (old?.revision || 0))
@@ -101,7 +102,7 @@ export async function expandCampaign(
   services = { store: withState, generate: generateAI },
 ) {
   const claim = await services.store(actor, false, (s) => {
-    assertRole(actor, ["owner", "editor"]);
+    assertContentEditor(actor);
     const c = campaigns(s).find((c) => c.id === input.id);
     if (!c) throw new AppError(404, "企画が見つかりません。");
     if (c.revision !== input.revision)
@@ -138,7 +139,7 @@ export async function expandCampaign(
     throw new AppError(502, "原稿を取得できませんでした。");
   const draft = result.result.draft;
   return services.store(actor, true, (s) => {
-    assertRole(actor, ["owner", "editor"]);
+    assertContentEditor(actor);
     const current = campaigns(s).find((x) => x.id === c.id);
     if (!current || current.revision !== c.revision)
       throw new AppError(

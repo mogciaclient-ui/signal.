@@ -69,9 +69,16 @@ export async function withState<T>(
         "SELECT role FROM memberships WHERE workspace_id=$1 AND auth_subject=$2",
         [actor.workspaceId, actor.subject],
       );
-      if (!membership.rows[0])
-        throw new AppError(403, "ワークスペースにアクセスできません。");
-      actor.role = membership.rows[0].role;
+      if (membership.rows[0]) actor.role = membership.rows[0].role;
+      else {
+        const assignment = await client.query(
+          "SELECT a.auth_subject FROM signal_operator.operator_assignments a JOIN signal_operator.operators o ON o.auth_subject=a.auth_subject AND o.active WHERE a.workspace_id=$1 AND a.auth_subject=$2 AND a.active",
+          [actor.workspaceId, actor.subject],
+        );
+        if (!assignment.rowCount)
+          throw new AppError(403, "ワークスペースにアクセスできません。");
+        actor.role = "operator";
+      }
     }
     const workspace = await client.query(
       `SELECT id,name,approval_required,strategies FROM workspaces WHERE id=$1 ${mutate ? "FOR UPDATE" : ""}`,

@@ -1,3 +1,10 @@
+import {
+  accessFor,
+  noticeFor,
+  manageNotice,
+  workspaceOperators,
+  requireAssigned,
+} from "../../../lib/operators";
 import { saveMonthlyReview, handoffReview } from "../../../lib/review-handoff";
 import { saveCampaign, expandCampaign } from "../../../lib/campaigns";
 import {
@@ -26,15 +33,26 @@ import {
   maxVideoBytes,
 } from "../../../lib/media";
 import { generateImage } from "../../../lib/ai-image";
-import { actor, adminAuth, jobActor, originCheck } from "../../../lib/auth";
-import { AppError, assertRole, demo, getPost } from "../../../lib/model";
-import { database, withState } from "../../../lib/store";
+import {
+  actor,
+  adminAuth,
+  jobActor,
+  originCheck,
+  sessionSubject,
+} from "../../../lib/auth";
+import {
+  AppError,
+  assertRole,
+  assertContentEditor,
+  demo,
+} from "../../../lib/model";
+import { withState } from "../../../lib/store";
 import { saveDraft, transition } from "../../../lib/workflow";
 import { saveStrategy } from "../../../lib/strategy";
 import { generateAI, selectAI, aiUsage } from "../../../lib/ai";
 import { aiConfiguration } from "../../../lib/ai-provider";
 import { enqueue, runPublish, runSync } from "../../../lib/jobs";
-import { storage, signedMedia } from "../../../lib/platform";
+import { signedMedia } from "../../../lib/platform";
 import {
   startOAuth,
   finishOAuth,
@@ -67,11 +85,8 @@ async function handler(req: Request, context: Context) {
       originCheck(req);
       const body = await req.json();
       const decoded = await adminAuth().verifyIdToken(body.idToken);
-      const found = await database().query(
-        "SELECT workspace_id FROM memberships WHERE auth_subject=$1 ORDER BY workspace_id LIMIT 1",
-        [decoded.sub],
-      );
-      if (!found.rows[0])
+      const access = await accessFor(decoded.sub);
+      if (!access.workspaces.length && !access.operator)
         throw new AppError(403, "ワークスペースへの招待が必要です。");
       const jar = await cookies();
       jar.set("signal-session", body.idToken, {
@@ -84,12 +99,18 @@ async function handler(req: Request, context: Context) {
           Math.min(3600, decoded.exp - Math.floor(Date.now() / 1000)),
         ),
       });
-      jar.set("signal-workspace", found.rows[0].workspace_id, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
-      });
+      const preferred = jar.get("signal-workspace")?.value;
+      const workspace =
+        access.workspaces.find((w) => w.id === preferred) ||
+        access.workspaces[0];
+      if (workspace)
+        jar.set("signal-workspace", workspace.id, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+        });
+      else jar.delete("signal-workspace");
       return NextResponse.json({ ok: true });
     }
     if (parts[0] === "jobs") {
@@ -147,6 +168,44 @@ async function handler(req: Request, context: Context) {
       }
       throw new AppError(404, "ジョブが見つかりません。");
     }
+    if (route === "access") {
+      const subject = await sessionSubject(),
+        access = await accessFor(subject);
+      if (!access.workspaces.length && !access.operator)
+        throw new AppError(403, "ワークスペースへの招待が必要です。");
+      const current = (await cookies()).get("signal-workspace")?.value;
+      return NextResponse.json({
+        ...access,
+        selectedWorkspaceId:
+          access.workspaces.find((w) => w.id === current)?.id ||
+          access.workspaces[0]?.id ||
+          null,
+        needsWorkspaceSelection: !access.workspaces.some(
+          (w) => w.id === current,
+        ),
+      });
+    }
+    if (route === "workspaces/select" && req.method === "POST") {
+      originCheck(req);
+      const subject = await sessionSubject(),
+        access = await accessFor(subject);
+      const id = requireAssigned(access, (await req.json()).workspaceId);
+      (await cookies()).set("signal-workspace", id, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+      });
+      return NextResponse.json({ ok: true });
+    }
+    if (route === "operator/notice" && req.method === "POST") {
+      originCheck(req);
+      const subject = await sessionSubject(),
+        input = await req.json();
+      if (!input || typeof input !== "object" || Array.isArray(input))
+        throw new AppError(400, "お知らせの形式を確認してください。");
+      return NextResponse.json({ notice: await manageNotice(subject, input) });
+    }
     const a = await actor();
     if (req.method === "POST") originCheck(req);
     if (route.startsWith("instagram/") && req.method === "POST") {
@@ -167,7 +226,7 @@ async function handler(req: Request, context: Context) {
     if (route === "tiktok/creator" && req.method === "POST") {
       const b = await req.json();
       const account = await withState(a, false, (s) => {
-        assertRole(a, ["owner", "editor", "approver"]);
+        assertRole(a, ["owner", "editor", "approver", "operator"]);
         const found = s.accounts.find((x) => x.id === b.accountId);
         if (!found || found.platform !== "tiktok")
           throw new AppError(404, "TikTokの接続がありません。");
@@ -237,6 +296,17 @@ async function handler(req: Request, context: Context) {
       await connectPage(a, (await req.json()).pageId);
       return NextResponse.json({ ok: true });
     }
+    if (
+      route === "workspace/operators" &&
+      ["GET", "POST"].includes(req.method)
+    ) {
+      return NextResponse.json({
+        operators: await workspaceOperators(
+          a,
+          req.method === "POST" ? await req.json() : undefined,
+        ),
+      });
+    }
     if (route === "state") {
       const state = await withState(a, false, (s) => structuredClone(s));
       const media = state.posts.flatMap((p) => p.media);
@@ -246,6 +316,7 @@ async function handler(req: Request, context: Context) {
             m.url = await signedMedia(m.path);
       return NextResponse.json({
         ...state,
+        announcement: await noticeFor(a.workspaceId),
         accounts: state.accounts.map(({ tokenEncrypted, ...safe }) => {
           void tokenEncrypted;
           return safe;
@@ -261,7 +332,7 @@ async function handler(req: Request, context: Context) {
     ) {
       const body = await req.json();
       await withState(a, false, (s) => {
-        assertRole(a, ["owner", "editor"]);
+        assertContentEditor(a);
         if (!zernioAccount(s.accounts.find((x) => x.id === body.accountId)))
           throw new AppError(400, "動画の投稿先を選択してください。");
       });
@@ -272,7 +343,7 @@ async function handler(req: Request, context: Context) {
       );
     }
     if (route === "upload" && req.method === "POST") {
-      await withState(a, false, () => assertRole(a, ["owner", "editor"]));
+      await withState(a, false, () => assertContentEditor(a));
       const form = await req.formData();
       const file = form.get("file");
       if (
@@ -381,7 +452,7 @@ async function handler(req: Request, context: Context) {
       return NextResponse.json({ post });
     }
     if (route === "sync" && req.method === "POST") {
-      await withState(a, false, () => assertRole(a, ["owner", "editor"]));
+      await withState(a, false, () => assertContentEditor(a));
       const id = (await req.json()).accountId;
       const account = await withState(a, false, (s) =>
         s.accounts.find((x) => x.id === id),

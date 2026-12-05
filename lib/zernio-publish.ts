@@ -173,7 +173,10 @@ export async function runZernioPublish(
       throw new AppError(503, "投稿処理中です。");
     if (p.zernioNextCheckAt && Date.parse(p.zernioNextCheckAt) > Date.now())
       return null;
-    if (s.workspace.approvalRequired && p.approvedVersion !== p.version)
+    if (
+      (s.workspace.approvalRequired || p.operatorApprovalRequired) &&
+      p.approvedVersion !== p.version
+    )
       throw new AppError(409, "再承認が必要です。");
     if (!p.zernioKey) p.zernioKey = crypto.randomUUID();
     p.status = "publishing";

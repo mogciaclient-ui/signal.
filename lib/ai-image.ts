@@ -1,12 +1,7 @@
+import { assertContentEditor } from "./model";
 import { findAccountPlan } from "./accounts";
 import { createHash } from "node:crypto";
-import {
-  AppError,
-  assertRole,
-  jstDay,
-  type Actor,
-  type AIResult,
-} from "./model";
+import { AppError, jstDay, type Actor, type AIResult } from "./model";
 import { withState } from "./store";
 import { aiSettings } from "./ai-settings";
 import { aiConfiguration, aiModels } from "./ai-provider";
@@ -93,7 +88,7 @@ export async function generateImage(
       .digest("hex"),
     month = jstDay().slice(0, 7);
   const claim = await services.store(actor, true, (s) => {
-    assertRole(actor, ["owner", "editor"]);
+    assertContentEditor(actor);
     if (!input.accountId || !s.accounts.some((a) => a.id === input.accountId))
       throw new AppError(403, "接続アカウントを選択してください。");
     const cached = s.workspace.strategies

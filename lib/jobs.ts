@@ -97,7 +97,10 @@ export async function runPublish(
       throw new AppError(503, "予約日時まで待機します。");
     if (p.leaseUntil && Date.parse(p.leaseUntil) > Date.now())
       throw new AppError(503, "投稿処理中です。");
-    if (state.workspace.approvalRequired && p.approvedVersion !== p.version)
+    if (
+      (state.workspace.approvalRequired || p.operatorApprovalRequired) &&
+      p.approvedVersion !== p.version
+    )
       throw new AppError(409, "再承認が必要です。");
     if (p.attempts >= 3 && !p.publishRequestedAt) return null;
     p.status = "publishing";

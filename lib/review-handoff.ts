@@ -1,5 +1,6 @@
+import { assertContentEditor } from "./model";
 import { createHash } from "node:crypto";
-import { Actor, AppError, ReviewAction, State, assertRole } from "./model";
+import { Actor, AppError, ReviewAction, State } from "./model";
 import { accountPlatform, findAccountPlan } from "./accounts";
 import { blankStrategy } from "./strategy";
 import { hypothesisMetrics, newHypothesis } from "./strategy-hypotheses";
@@ -45,7 +46,7 @@ export function reviewActions(
   });
 }
 function scope(state: State, actor: Actor, input: Record<string, unknown>) {
-  assertRole(actor, ["owner", "editor"]);
+  assertContentEditor(actor);
   const month = text(input.month, 7);
   nextMonth(month);
   const accountId = text(input.accountId, 36);

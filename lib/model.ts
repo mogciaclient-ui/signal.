@@ -1,4 +1,4 @@
-export type Role = "owner" | "editor" | "approver" | "viewer";
+export type Role = "owner" | "editor" | "approver" | "viewer" | "operator";
 export type Status =
   | "draft"
   | "pending_approval"
@@ -44,6 +44,7 @@ export type Post = {
   accountId: string;
   title: string;
   caption: string;
+  operatorApprovalRequired?: boolean;
   campaignId?: string;
   studioDraft?: StudioDraft;
   videoScript?: string;
@@ -401,4 +402,8 @@ export function getPost(state: State, id: string) {
   const post = state.posts.find((p) => p.id === id);
   if (!post) throw new AppError(404, "投稿が見つかりません。");
   return post;
+}
+
+export function assertContentEditor(actor: Actor) {
+  assertRole(actor, ["owner", "editor", "operator"]);
 }

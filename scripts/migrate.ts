@@ -6,7 +6,18 @@ try {
   try {
     await client.query("BEGIN");
     for (const name of ["001_core.sql", "002_private_api.sql"])
-      await client.query(await readFile(new URL(`../db/${name}`, import.meta.url), "utf8"));
+      await client.query(
+        await readFile(new URL(`../db/${name}`, import.meta.url), "utf8"),
+      );
+    await client.query(
+      await readFile(
+        new URL(
+          "../supabase/migrations/20261205222141_operator_support.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");

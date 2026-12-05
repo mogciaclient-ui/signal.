@@ -1,3 +1,4 @@
+import { assertContentEditor } from "./model";
 import { validateSelections, selectionBrief } from "./strategy-selections";
 import { validateHypotheses } from "./strategy-hypotheses";
 import { contentFor } from "./social-content";
@@ -6,14 +7,7 @@ import {
   accountPlatform,
   type SocialPlatform,
 } from "./accounts";
-import {
-  Actor,
-  AppError,
-  State,
-  StrategyPlan,
-  assertRole,
-  jstDay,
-} from "./model";
+import { Actor, AppError, State, StrategyPlan, jstDay } from "./model";
 
 export function strategyBrief(
   plan: Pick<
@@ -74,7 +68,7 @@ export function saveStrategy(
   actor: Actor,
   input: Record<string, unknown>,
 ) {
-  assertRole(actor, ["owner", "editor"]);
+  assertContentEditor(actor);
   const key = month(input.month);
   const plans = state.workspace.strategies || [];
   const accountId =

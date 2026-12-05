@@ -31,6 +31,16 @@ export function adminAuth() {
     });
   return getAuth();
 }
+export async function sessionSubject(): Promise<string> {
+  if (demo()) return "demo-owner";
+  const token = (await cookies()).get("signal-session")?.value;
+  if (!token) throw new AppError(401, "Signalにログインしてください。");
+  try {
+    return (await adminAuth().verifyIdToken(token)).sub;
+  } catch {
+    throw new AppError(401, "ログインの有効期限が切れました。");
+  }
+}
 export async function actor(): Promise<Actor> {
   if (demo())
     return {

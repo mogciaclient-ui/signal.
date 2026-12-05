@@ -1,3 +1,4 @@
+import { assertContentEditor } from "./model";
 import { reviewActions } from "./review-handoff";
 import { selectionReady } from "./strategy-selections";
 import { hypothesisMetrics, newHypothesis } from "./strategy-hypotheses";
@@ -6,7 +7,6 @@ import { findAccountPlan, platformName, accountPlatform } from "./accounts";
 import { createHash } from "node:crypto";
 import {
   AppError,
-  assertRole,
   demo,
   jstDay,
   type Actor,
@@ -61,7 +61,7 @@ export function reserveAI(
   reservedUsd: number,
   accountId?: string,
 ) {
-  assertRole(actor, ["owner", "editor"]);
+  assertContentEditor(actor);
   const plans = state.workspace.strategies || [];
   const calls = plans.flatMap((p) => p.aiRequests || []);
   for (const request of calls) {
@@ -158,7 +158,7 @@ export async function generateAI(
   const deep = input.depth === "deep",
     model = deep ? aiModels.deep : aiModels[input.operation];
   const claim = await services.store(actor, true, (s) => {
-    assertRole(actor, ["owner", "editor"]);
+    assertContentEditor(actor);
     if (input.accountId && !s.accounts.some((a) => a.id === input.accountId))
       throw new AppError(403, "このアカウントにはアクセスできません。");
     const platform = accountPlatform(
@@ -467,7 +467,7 @@ export async function generateAI(
             }),
     };
     return await services.store(actor, true, (s) => {
-      assertRole(actor, ["owner", "editor"]);
+      assertContentEditor(actor);
       const p = findAccountPlan(s, input.month, input.accountId)!;
       const request = p.aiRequests!.find((r) => r.id === claim.request.id)!;
       Object.assign(request, {
@@ -547,7 +547,7 @@ export function selectAI(
     accountId?: string;
   },
 ) {
-  assertRole(a, ["owner", "editor"]);
+  assertContentEditor(a);
   if (input.accountId && !s.accounts.some((a) => a.id === input.accountId))
     throw new AppError(403, "このアカウントにはアクセスできません。");
   const p = findAccountPlan(s, input.month, input.accountId);
