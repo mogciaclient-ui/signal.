@@ -25,14 +25,15 @@ export default function Login({
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [demo, setDemo] = useState(false);
+  const [tab, setTab] = useState("email");
+  const [remember, setRemember] = useState(false);
+  const [message, setMessage] = useState("");
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
     api("public-config")
       .then(async (config) => {
         if (!active) return;
-        setDemo(config.demo === true);
         if (config.demo || !config.firebase?.apiKey) return;
         const [{ getApps, initializeApp }, { getAuth, onAuthStateChanged }] =
           await Promise.all([import("firebase/app"), import("firebase/auth")]);
@@ -48,7 +49,7 @@ export default function Login({
           } catch {
             if (active)
               setError(
-                "保存されたセッションを復元できませんでした。改めてログインしてください。",
+                "保存されたセッションを復元できませんでした改めてログインしてください",
               );
           } finally {
             if (active) setBusy(false);
@@ -63,28 +64,43 @@ export default function Login({
   }, [onSuccess]);
   return (
     <main className="login-page">
-      <Link className="brand" href="/">
-        <img src="/signal-mark.svg" alt="" />
-        Signal.
+      <Link className="brand login-brand" href="/" aria-label="Signal. ホーム">
+        <img src="/signal-login-mark.svg" alt="" />
+        <span>Signal<span className="login-dot">.</span></span>
       </Link>
-      <section className="login-card">
-        <span className="eyebrow-label">WELCOME BACK</span>
-        <h1>運用の、その先へ。</h1>
-        <p>Signal. ワークスペースにログイン</p>
+      <img className="login-wave" src="/signal-login-wave.svg" alt="" aria-hidden="true" />
+      <div className="login-layout">
+      <section className="login-intro" aria-label="Signalについて">
+        <h1>Today<span>.</span></h1>
+        <h2>今日やることから、はじめよう</h2>
+        <p>承認待ち、投稿の予定、伸び始めた投稿<br />ログインすると、まず今日の一手が見えます</p>
+      </section>
+      <section className="login-card" aria-label="ログイン">
+        <div className="login-tabs" role="tablist" aria-label="ログイン方法">
+          <button type="button" role="tab" id="email-tab" aria-selected={tab === "email"} aria-controls="login-panel" onClick={() => setTab("email")}>メールアドレス</button>
+          <button type="button" role="tab" id="qr-tab" aria-selected={tab === "qr"} aria-controls="login-panel" onClick={() => setTab("qr")}>QRコード</button>
+        </div>
+        <div className="login-panel" id="login-panel" role="tabpanel" aria-labelledby={tab === "email" ? "email-tab" : "qr-tab"}>
+        {tab === "email" ? <>
+        <h2>ログイン</h2>
+        <p className="login-description">登録したメールアドレスでログインしてください</p>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
+            setError("");
+            setMessage("");
             try {
               const config = await api("public-config");
               const [
                 { getApps, initializeApp },
-                { getAuth, signInWithEmailAndPassword },
+                { getAuth, signInWithEmailAndPassword, setPersistence, browserLocalPersistence, browserSessionPersistence },
               ] = await Promise.all([
                 import("firebase/app"),
                 import("firebase/auth"),
               ]);
               const app = getApps()[0] || initializeApp(config.firebase);
+              await setPersistence(getAuth(app), remember ? browserLocalPersistence : browserSessionPersistence);
               const user = await signInWithEmailAndPassword(
                 getAuth(app),
                 email,
@@ -94,7 +110,7 @@ export default function Login({
               await onSuccess();
             } catch {
               setError(
-                "ログインできませんでした。アカウントと接続設定をご確認ください。",
+                "ログインできませんでしたアカウントと接続設定をご確認ください",
               );
             } finally {
               setBusy(false);
@@ -104,21 +120,37 @@ export default function Login({
           <label htmlFor="email">メールアドレス</label>
           <input
             id="email"
+            placeholder="name@example.com"
             type="email"
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
           />
-          <label htmlFor="password">パスワード</label>
+          <div className="login-password-label"><label htmlFor="password">パスワード</label>
+          <button className="login-reset" type="button" disabled={busy} onClick={async () => {
+            if (!email.trim()) { setError("メールアドレスを入力してから、再設定をお試しください"); return; }
+            setBusy(true); setError(""); setMessage("");
+            try {
+              const config = await api("public-config");
+              const [{ getApps, initializeApp }, { getAuth, sendPasswordResetEmail }] = await Promise.all([import("firebase/app"), import("firebase/auth")]);
+              const app = getApps()[0] || initializeApp(config.firebase);
+              await sendPasswordResetEmail(getAuth(app), email.trim());
+              setMessage("該当するアカウントがある場合、再設定メールを送信しました");
+            } catch { setError("再設定メールを送信できませんでしたメールアドレスをご確認ください"); }
+            finally { setBusy(false); }
+          }}>パスワードを忘れた方</button></div>
           <input
             id="password"
+            placeholder="8文字以上"
             type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
+          <label className="login-remember"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />ログインしたままにする</label>
+          {message && <p role="status" className="login-message">{message}</p>}
           {error && (
             <p role="alert" className="invalid">
               {error}
@@ -128,13 +160,18 @@ export default function Login({
             {busy ? "ログイン中…" : "ログイン"}
           </button>
         </form>
-        {demo && (
-          <Link className="button" href="/dashboard">
-            プレビューを開く
-          </Link>
-        )}
-        <p className="note">利用するワークスペースへの招待が必要です。</p>
+        <p className="login-invitation">アカウントは招待制です招待メールのリンクから登録してください</p>
+        </> : <div className="login-qr-pending">
+          <h2>QRコードでログイン</h2>
+          <div className="login-qr-placeholder" aria-hidden="true"><img src="/signal-mark.svg" alt="" /></div>
+          <strong>準備中</strong>
+          <p>QRコードでのログインは、現在準備中です<br />メールアドレスでログインしてください</p>
+          <button type="button" className="button" onClick={() => setTab("email")}>メールアドレスでログイン</button>
+        </div>}
+        </div>
       </section>
+      </div>
+      <footer className="login-footer"><small>© Signal.</small></footer>
     </main>
   );
 }
