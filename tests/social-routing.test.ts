@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { socialRoute, socialUrl, routeAccount } from "../lib/social-routing";
+import type { Account } from "../lib/model";
+const accounts=[{id:"ig1",username:"one"},{id:"ig2",platform:"instagram",username:"two"},{id:"fb",platform:"facebook",username:"Page"},{id:"tt",platform:"tiktok",username:"TikTok"}] as Account[];
+test("SNS route overrides the saved selection and absent SNS never shows another account",()=>{
+ assert.equal(routeAccount(accounts,"facebook",null,"tt"),"fb");
+ assert.equal(routeAccount(accounts,"instagram",null,"ig2"),"ig2");
+ assert.equal(routeAccount(accounts,"instagram","ig1","ig2"),"ig1");
+ assert.equal(routeAccount(accounts,"instagram","fb","ig2"),"ig2");
+ assert.equal(routeAccount(accounts.filter(a=>a.id!=="fb"),"facebook",null,"ig1"),"");
+});
+test("navigation and SNS switching retain the page and query without doubled prefixes",()=>{
+ assert.equal(socialUrl("facebook","/instagram/studio/posts"),"/facebook/studio/posts");
+ assert.equal(socialUrl("tiktok","/studio/new?edit=post#preview","tt"),"/tiktok/studio/new?edit=post&account=tt#preview");
+ assert.equal(socialUrl("instagram","/inbox"),"/instagram/inbox");
+ assert.equal(socialUrl("facebook","/insight/ads?account=ig1"),"/facebook/insight/ads");
+ assert.equal(socialUrl("instagram","/privacy"),"/privacy");
+ assert.equal(socialUrl("instagram","https://example.com"),"https://example.com");
+ assert.equal(socialUrl("instagram","//example.com"),"//example.com");
+});
+test("legacy pages and old comment URLs resolve to the same page in each SNS",()=>{
+ assert.deepEqual(socialRoute("/dashboard"),{page:"/dashboard"});
+ assert.deepEqual(socialRoute("/facebook/dashboard"),{platform:"facebook",page:"/dashboard"});
+ assert.deepEqual(socialRoute("/instagram/studio/comments"),{platform:"instagram",page:"/inbox"});
+ assert.deepEqual(socialRoute("/studio/comments"),{page:"/inbox"});
+ assert.deepEqual(socialRoute("/tiktok"),{platform:"tiktok",page:"/dashboard"});
+});

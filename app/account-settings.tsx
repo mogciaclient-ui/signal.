@@ -1,4 +1,6 @@
 "use client";
+import { contentFor } from "../lib/social-content";
+import Link from "./social-link";
 import type { Account } from "../lib/model";
 import {
   accountPlatform,
@@ -30,7 +32,8 @@ export default function AccountSettings({
   const name = platformName(account),
     native = directInstagram(account),
     supported = publishingAvailable(account),
-    platform = accountPlatform(account);
+    platform = accountPlatform(account),
+    engagement = platform === "instagram" && !!account?.zernio && zernioReady;
   return (
     <section className="panel">
       <div className="section-title">
@@ -85,27 +88,46 @@ export default function AccountSettings({
               </div>
             )}
           </div>
+          <p className="note">{contentFor(platform).focus}</p>
           <h3 className="divider-heading">使える機能</h3>
           {[
             "計画・AI原稿・下書き保存",
-            "投稿・予約投稿",
-            "アカウント・投稿の分析",
+            platform === "tiktok"
+              ? "動画・写真の投稿・予約"
+              : platform === "facebook"
+                ? "画像・動画の投稿・予約"
+                : "フィード・カルーセルの投稿・予約",
+            platform === "tiktok"
+              ? "再生・いいね・コメント・シェア"
+              : platform === "facebook"
+                ? "リーチ・反応・シェアの分析"
+                : "リーチ・保存・シェアの分析",
             "コメントの確認・返信",
             "広告の成果レポート",
           ].map((label, i) => (
             <div className="capability" key={label}>
               <span>{label}</span>
               <span
-                className={`badge ${i === 0 || (supported && i < 3) ? "published" : "draft"}`}
+                className={`badge ${i === 0 || (supported && i < 3) || (engagement && i >= 3) ? "published" : "draft"}`}
               >
                 {i === 0
                   ? "利用中"
-                  : supported && i < 3
+                  : (supported && i < 3) || (engagement && i >= 3)
                     ? "利用中"
                     : "連携準備中"}
               </span>
             </div>
           ))}
+          {engagement && (
+            <div className="settings-actions">
+              <Link className="button" href="/inbox">
+                コメントを確認
+              </Link>
+              <Link className="button" href="/insight/ads">
+                広告の成果を見る
+              </Link>
+            </div>
+          )}
           {!supported && (
             <p className="note">
               接続済みアカウントの切り替えと、計画・制作・下書き保存が利用できます。

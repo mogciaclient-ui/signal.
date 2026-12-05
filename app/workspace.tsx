@@ -1,7 +1,13 @@
 "use client";
+import CampaignPlanner from "./campaign-planner";
+import AIVideoScript from "./ai-video-script";
+import { contentFor, formatLabel, metricNames } from "../lib/social-content";
+import InstagramComments from "./instagram-comments";
+import InstagramAds from "./instagram-ads";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
+import Link, { SocialNavigationContext } from "./social-link";
+import { socialRoute, socialUrl, routeAccount } from "../lib/social-routing";
 import type {
   Media,
   Post,
@@ -28,6 +34,7 @@ import {
   platformName,
   plansForAccount,
   storedAccount,
+  platformNames,
 } from "../lib/accounts";
 import AIStudio from "./ai-studio";
 import AIWriting from "./ai-writing";
@@ -49,6 +56,7 @@ const nav = [
   ["/dashboard", "⌂", "Today", "今日やること"],
   ["/strategy", "◎", "Strategy", "戦略を立てる"],
   ["/studio/posts", "▤", "Studio", "投稿をつくる"],
+  ["/inbox", "✉", "Inbox", "コメント・返信"],
   ["/insight", "⌁", "Insight", "数字を読む"],
   ["/review", "↺", "Review", "振り返り・改善"],
 ];
@@ -92,11 +100,13 @@ async function api(path: string, body?: unknown) {
   return data;
 }
 export default function Workspace() {
-  const pathname = usePathname();
+  const rawPathname = usePathname();
+  const route = socialRoute(rawPathname);
+  const pathname = route.page;
   const router = useRouter();
   const query = useSearchParams();
   const [data, setData] = useState<View | null>(null);
-  const [accountId, setAccountId] = useState("");
+  const [preferredAccountId, setAccountId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -142,27 +152,57 @@ export default function Workspace() {
         .then((r) => setPages(r.pages))
         .catch((e) => setError(e.message));
   }, [query]);
+  const accountId = data
+    ? routeAccount(
+        data.accounts,
+        route.platform,
+        query.get("account"),
+        preferredAccountId,
+      )
+    : "";
   const account = data?.accounts.find((a) => a.id === accountId);
-  const socialName = platformName(account);
-  const metricKeys =
-    accountPlatform(account) === "tiktok"
-      ? ["views", "likes", "comments", "shares"]
-      : accountPlatform(account) === "facebook"
-        ? ["reach", "views", "likes", "shares"]
-        : ["reach", "views", "saved", "shares"];
+  const platform = route.platform || accountPlatform(account);
+  const scopedAccount =
+    data &&
+    data.accounts.filter((a) => accountPlatform(a) === platform).length > 1
+      ? accountId
+      : undefined;
+  const socialName = platformNames[platform];
+  function pageUrl(href: string) {
+    return socialUrl(platform, href, scopedAccount);
+  }
+  useEffect(() => {
+    if (!data || route.platform) return;
+    router.replace(
+      socialUrl(
+        platform,
+        `${pathname}${query.size ? `?${query}` : ""}`,
+        scopedAccount,
+      ),
+    );
+  }, [
+    data,
+    preferredAccountId,
+    route.platform,
+    platform,
+    pathname,
+    query,
+    scopedAccount,
+    router,
+  ]);
+  const content = contentFor(platform);
+  const metricKeys = content.metrics;
   const metricLabels: Record<string, string> = {
-    reach: "リーチ",
-    views: "閲覧数",
-    likes: "いいね",
-    comments: "コメント",
-    saved: "保存",
-    shares: "シェア",
+    ...metricNames,
+    views: platform === "tiktok" ? "再生数" : "閲覧数",
   };
   const native = directInstagram(account);
+  const instagramContext = platform === "instagram";
   const supported = publishingAvailable(account);
-  const accountPlans = data
-    ? plansForAccount(data, accountId || undefined)
-    : [];
+  const accountPlans =
+    data && (accountId || platform === "instagram")
+      ? plansForAccount(data, accountId || undefined)
+      : [];
   async function importConnections() {
     setBusy(true);
     setError("");
@@ -186,7 +226,8 @@ export default function Workspace() {
     )
       return;
     setDirty(false);
-    if (!data?.accounts.some((a) => a.id === next)) return;
+    const target = data?.accounts.find((a) => a.id === next);
+    if (!target || !data) return;
     try {
       localStorage.setItem(`signal.account.${data.workspace.id}`, next);
     } catch {
@@ -203,7 +244,20 @@ export default function Workspace() {
     const clean = new URLSearchParams(query.toString());
     for (const key of ["edit", "post", "planMonth", "planSlot", "selectPage"])
       clean.delete(key);
-    router.replace(`${pathname}${clean.size ? `?${clean}` : ""}`);
+    clean.delete("account");
+    const targetPlatform = accountPlatform(target);
+    const targetAccount =
+      data.accounts.filter((a) => accountPlatform(a) === targetPlatform)
+        .length > 1
+        ? target.id
+        : undefined;
+    router.push(
+      socialUrl(
+        targetPlatform,
+        `${pathname}${clean.size ? `?${clean}` : ""}`,
+        targetAccount,
+      ),
+    );
   }
   const posts = data?.posts.filter((p) => p.accountId === accountId) || [];
   const metrics = data?.metrics.filter((m) => m.accountId === accountId) || [];
@@ -255,12 +309,19 @@ export default function Workspace() {
     }
   }
   if (login) return <Login onSuccess={load} />;
-  const active = pathname.startsWith("/studio") ? "/studio/posts" : pathname;
-  const currentTab = pathname.includes("approvals")
-    ? "approvals"
-    : pathname === "/studio/new"
-      ? "new"
-      : "posts";
+  const active = pathname.startsWith("/studio")
+    ? "/studio/posts"
+    : pathname.startsWith("/insight")
+      ? "/insight"
+      : pathname;
+  const currentTab =
+    pathname === "/studio/campaigns"
+      ? "campaigns"
+      : pathname.includes("approvals")
+        ? "approvals"
+        : pathname === "/studio/new"
+          ? "new"
+          : "posts";
   const currentEdit = posts.find((p) => p.id === query.get("edit"));
   const plannedSlot = accountPlans
     .find((p) => p.month === query.get("planMonth"))
@@ -272,6 +333,12 @@ export default function Workspace() {
     <div className="tabs">
       <Link className={currentTab === "new" ? "on" : ""} href="/studio/new">
         新規作成
+      </Link>
+      <Link
+        className={currentTab === "campaigns" ? "on" : ""}
+        href="/studio/campaigns"
+      >
+        企画からつくる
       </Link>
       <Link className={currentTab === "posts" ? "on" : ""} href="/studio/posts">
         投稿一覧
@@ -288,1053 +355,1161 @@ export default function Workspace() {
     </div>
   );
   return (
-    <div className="app">
-      <aside className={`sidebar ${menu ? "expanded" : ""}`}>
-        <Link href="/dashboard" className="brand">
-          <img src="/signal-mark.svg" alt="" />
-          <span>
-            Signal<span className="brand-dot">.</span>
-          </span>
-        </Link>
-        <button
-          className="mobile-toggle"
-          aria-label="メニューを開閉"
-          aria-expanded={menu}
-          onClick={() => setMenu(!menu)}
-        >
-          ☰
-        </button>
-        <div className="sidebar-body">
-          <AccountSwitcher accounts={data?.accounts || []} value={accountId} busy={busy} onChange={switchAccount} />
-          <nav aria-label="メインナビゲーション">
-            {nav.map(([href, icon, en, ja]) => (
+    <SocialNavigationContext.Provider
+      value={{ platform, accountId: scopedAccount }}
+    >
+      <div className="app">
+        <aside className={`sidebar ${menu ? "expanded" : ""}`}>
+          <Link href="/dashboard" className="brand">
+            <img src="/signal-mark.svg" alt="" />
+            <span>
+              Signal<span className="brand-dot">.</span>
+            </span>
+          </Link>
+          <button
+            className="mobile-toggle"
+            aria-label="メニューを開閉"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            ☰
+          </button>
+          <div className="sidebar-body">
+            <AccountSwitcher
+              platform={platform}
+              accounts={data?.accounts || []}
+              value={accountId}
+              busy={busy}
+              onChange={switchAccount}
+            />
+            <nav aria-label="メインナビゲーション">
+              {nav.map(([href, icon, en, ja]) => (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setMenu(false)}
+                  className={`nav-link ${active === href ? "active" : ""}`}
+                >
+                  <span className="nav-icon">{icon}</span>
+                  <span>
+                    <b>{en}</b>
+                    <small>{ja}</small>
+                  </span>
+                </Link>
+              ))}
+            </nav>
+            <div className="sidebar-bottom">
               <Link
-                key={href}
-                href={href}
-                onClick={() => setMenu(false)}
-                className={`nav-link ${active === href ? "active" : ""}`}
+                href="/settings"
+                className={`nav-link ${active === "/settings" ? "active" : ""}`}
               >
-                <span className="nav-icon">{icon}</span>
+                <span className="nav-icon">⚙</span>
                 <span>
-                  <b>{en}</b>
-                  <small>{ja}</small>
+                  <b>Settings</b>
+                  <small>設定・アカウント接続</small>
                 </span>
               </Link>
-            ))}
-          </nav>
-          <div className="sidebar-bottom">
-            <Link
-              href="/settings"
-              className={`nav-link ${active === "/settings" ? "active" : ""}`}
-            >
-              <span className="nav-icon">⚙</span>
-              <span>
-                <b>Settings</b>
-                <small>設定・アカウント接続</small>
-              </span>
-            </Link>
-            <div className="connection">
-              <i
-                className={account?.status === "connected" ? "green" : "grey"}
-              />
-              {socialName}{" "}
-              {account?.status === "connected" ? "接続中" : "未接続"}
-            </div>
-            <span className="version">
-              {data?.demo
-                ? "サンプル環境 · SNSには公開されません"
-                : "SIGNAL. WORKSPACE"}
-            </span>
-          </div>
-        </div>
-      </aside>
-      <main className="main">
-        <aside className="notice-banner" aria-label="運営からのお知らせ">
-          <b>運営からのお知らせ</b>
-          <p>
-            {operatorAnnouncement?.message || "現在、お知らせはありません。"}
-          </p>
-        </aside>
-        <header className="page-header">
-          <div>
-            <div className="overline">{`${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
-            <h1>
-              <b className="page-title-name">
-                {pathname.startsWith("/studio")
-                  ? "Studio"
-                  : pathname === "/insight"
-                    ? "Insight"
-                    : pathname === "/settings"
-                      ? "Settings"
-                      : pathname === "/strategy"
-                        ? "Strategy"
-                        : pathname === "/review"
-                          ? "Review"
-                          : "Today"}
-                <span className="page-title-dot" aria-hidden="true">
-                  .
-                </span>
-              </b>
-              <span>
-                {pathname.startsWith("/studio")
-                  ? currentTab === "approvals"
-                    ? "承認待ち"
-                    : currentTab === "posts"
-                      ? "投稿一覧"
-                      : "投稿をつくる"
-                  : pathname === "/insight"
-                    ? "数字を読む"
-                    : pathname === "/settings"
-                      ? "設定・アカウント接続"
-                      : pathname === "/strategy"
-                        ? "戦略を立てる"
-                        : pathname === "/review"
-                          ? "振り返り・改善"
-                          : "今日やること"}
-              </span>
-            </h1>
-          </div>
-          {pathname.startsWith("/studio") ? (
-            tabs
-          ) : pathname === "/dashboard" ? (
-            <div className="header-actions">
-              <span className="today-date">
-                {new Intl.DateTimeFormat("en-GB", {
-                  year: "numeric",
-                  month: "2-digit",
-                  day: "2-digit",
-                  weekday: "short",
-                })
-                  .format(new Date())
-                  .toUpperCase()}
-              </span>
-              {edit && (
-                <Link className="button primary" href="/studio/new">
-                  ＋ 新規投稿
-                </Link>
-              )}
-            </div>
-          ) : pathname === "/insight" ? (
-            <div className="tabs">
-              {[7, 30, 90].map((n) => (
-                <button
-                  key={n}
-                  className={n === range ? "on" : ""}
-                  onClick={() => setRange(n)}
-                >
-                  {n}日
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </header>
-        {error && (
-          <div className="alert error" role="alert">
-            <span>{error}</span>
-            <button onClick={() => setError("")} aria-label="エラーを閉じる">
-              ×
-            </button>
-          </div>
-        )}
-        {notice && (
-          <div className="alert success" role="status">
-            <span>✓ {notice}</span>
-            <button onClick={() => setNotice("")} aria-label="通知を閉じる">
-              ×
-            </button>
-          </div>
-        )}
-        {!data ? (
-          <div className="panel empty">
-            {error
-              ? "設定を確認してから再読み込みしてください。"
-              : "ワークスペースを読み込んでいます…"}
-            <button className="button" onClick={load}>
-              再読み込み
-            </button>
-          </div>
-        ) : (
-          <>
-            {account && !supported && pathname !== "/settings" && (
-              <div className="notice-banner platform-notice">
-                <b>{socialName}</b>
-                <p>
-                  計画・制作・下書き保存が利用できます。実投稿・分析データの同期は連携準備中です。
-                </p>
+              <div className="connection">
+                <i
+                  className={account?.status === "connected" ? "green" : "grey"}
+                />
+                {socialName}{" "}
+                {account?.status === "connected" ? "接続中" : "未接続"}
               </div>
-            )}
-            {pathname === "/dashboard" && (
-              <>
-                <section className="attention">
-                  <div className="section-title">
-                    <h2>
-                      要対応{" "}
-                      <span className="count">
-                        {posts.filter((p) =>
-                          ["failed", "pending_approval"].includes(p.status),
-                        ).length + (account?.status !== "connected" ? 1 : 0)}
-                      </span>
-                    </h2>
-                    <span className="muted">まずは、ここから。</span>
-                  </div>
-                  {account?.status !== "connected" && (
-                    <div className="attention-row">
-                      <span className="alert-icon">!</span>
-                      <span>{socialName}アカウントの接続が必要です。</span>
-                      <Link className="button small" href="/settings">
-                        接続する
-                      </Link>
-                    </div>
+              <span className="version">
+                {data?.demo
+                  ? "サンプル環境 · SNSには公開されません"
+                  : "SIGNAL. WORKSPACE"}
+              </span>
+            </div>
+          </div>
+        </aside>
+        <main className="main">
+          <aside className="notice-banner" aria-label="運営からのお知らせ">
+            <b>運営からのお知らせ</b>
+            <p>
+              {operatorAnnouncement?.message || "現在、お知らせはありません。"}
+            </p>
+          </aside>
+          <header className="page-header">
+            <div>
+              <div className="overline">{`${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
+              <h1>
+                <b className="page-title-name">
+                  {pathname.startsWith("/studio")
+                    ? "Studio"
+                    : pathname === "/inbox"
+                      ? "Inbox"
+                      : pathname.startsWith("/insight")
+                        ? "Insight"
+                        : pathname === "/settings"
+                          ? "Settings"
+                          : pathname === "/strategy"
+                            ? "Strategy"
+                            : pathname === "/review"
+                              ? "Review"
+                              : "Today"}
+                  <span className="page-title-dot" aria-hidden="true">
+                    .
+                  </span>
+                </b>
+                <span>
+                  {pathname.startsWith("/studio")
+                    ? currentTab === "approvals"
+                      ? "承認待ち"
+                      : currentTab === "posts"
+                        ? "投稿一覧"
+                        : "投稿をつくる"
+                    : pathname === "/inbox"
+                      ? "コメントを読む・返信する"
+                      : pathname.startsWith("/insight")
+                        ? pathname === "/insight/ads"
+                          ? "広告の成果を読む"
+                          : "数字を読む"
+                        : pathname === "/settings"
+                          ? "設定・アカウント接続"
+                          : pathname === "/strategy"
+                            ? "戦略を立てる"
+                            : pathname === "/review"
+                              ? "振り返り・改善"
+                              : "今日やること"}
+                </span>
+              </h1>
+            </div>
+            {pathname.startsWith("/studio") ? (
+              tabs
+            ) : pathname === "/dashboard" ? (
+              <div className="header-actions">
+                <span className="today-date">
+                  {new Intl.DateTimeFormat("en-GB", {
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                    weekday: "short",
+                  })
+                    .format(new Date())
+                    .toUpperCase()}
+                </span>
+                {edit && (
+                  <Link className="button primary" href="/studio/new">
+                    ＋ 新規投稿
+                  </Link>
+                )}
+              </div>
+            ) : pathname === "/insight" ? (
+              <div className="tabs">
+                {[7, 30, 90].map((n) => (
+                  <button
+                    key={n}
+                    className={n === range ? "on" : ""}
+                    onClick={() => setRange(n)}
+                  >
+                    {n}日
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </header>
+          {error && (
+            <div className="alert error" role="alert">
+              <span>{error}</span>
+              <button onClick={() => setError("")} aria-label="エラーを閉じる">
+                ×
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div className="alert success" role="status">
+              <span>✓ {notice}</span>
+              <button onClick={() => setNotice("")} aria-label="通知を閉じる">
+                ×
+              </button>
+            </div>
+          )}
+          {!data ? (
+            <div className="panel empty">
+              {error
+                ? "設定を確認してから再読み込みしてください。"
+                : "ワークスペースを読み込んでいます…"}
+              <button className="button" onClick={load}>
+                再読み込み
+              </button>
+            </div>
+          ) : (
+            <>
+              {pathname.startsWith("/insight") && instagramContext && (
+                <div className="tabs engagement-tabs">
+                  <Link
+                    className={pathname === "/insight" ? "on" : ""}
+                    href="/insight"
+                  >
+                    投稿の分析
+                  </Link>
+                  <Link
+                    className={pathname === "/insight/ads" ? "on" : ""}
+                    href="/insight/ads"
+                  >
+                    広告の成果
+                  </Link>
+                </div>
+              )}
+              {pathname === "/inbox" && (
+                <>
+                  {instagramContext && account ? (
+                    <InstagramComments
+                      key={accountId}
+                      accountId={accountId}
+                      canReply={edit || !!approve}
+                      demo={!!data.demo}
+                    />
+                  ) : (
+                    <Empty
+                      text={`${socialName}のコメント取得・返信は準備中です。現在のInboxはInstagramに対応しています。`}
+                    />
                   )}
-                  {posts
-                    .filter((p) =>
-                      ["failed", "pending_approval"].includes(p.status),
-                    )
-                    .map((p) => (
-                      <div className="attention-row" key={p.id}>
-                        <span className="alert-icon">
-                          {p.status === "failed" ? "!" : "✓"}
+                </>
+              )}
+              {pathname === "/insight/ads" &&
+                (instagramContext && account ? (
+                  <InstagramAds key={accountId} accountId={accountId} />
+                ) : (
+                  <Empty
+                    text={`${socialName}の広告レポートは準備中です。現在はInstagram配信分のレポートに対応しています。`}
+                  />
+                ))}
+              {account &&
+                !supported &&
+                pathname !== "/settings" &&
+                pathname !== "/inbox" &&
+                pathname !== "/insight/ads" && (
+                  <div className="notice-banner platform-notice">
+                    <b>{socialName}</b>
+                    <p>
+                      計画・制作・下書き保存が利用できます。実投稿・分析データの同期は連携準備中です。
+                    </p>
+                  </div>
+                )}
+              {pathname === "/dashboard" && (
+                <>
+                  <div className="notice-banner platform-notice">
+                    <b>{socialName}の運用</b>
+                    <p>{content.focus}</p>
+                  </div>
+                  <section className="attention">
+                    <div className="section-title">
+                      <h2>
+                        要対応{" "}
+                        <span className="count">
+                          {posts.filter((p) =>
+                            ["failed", "pending_approval"].includes(p.status),
+                          ).length + (account?.status !== "connected" ? 1 : 0)}
                         </span>
-                        <div>
-                          <b>{p.title || "タイトル未設定"}</b>
-                          <small>
-                            {p.status === "failed"
-                              ? p.lastError
-                              : "投稿の内容確認・承認をお願いします。"}
-                          </small>
+                      </h2>
+                      <span className="muted">まずは、ここから。</span>
+                    </div>
+                    {account?.status !== "connected" && (
+                      <div className="attention-row">
+                        <span className="alert-icon">!</span>
+                        <span>{socialName}アカウントの接続が必要です。</span>
+                        <Link className="button small" href="/settings">
+                          接続する
+                        </Link>
+                      </div>
+                    )}
+                    {posts
+                      .filter((p) =>
+                        ["failed", "pending_approval"].includes(p.status),
+                      )
+                      .map((p) => (
+                        <div className="attention-row" key={p.id}>
+                          <span className="alert-icon">
+                            {p.status === "failed" ? "!" : "✓"}
+                          </span>
+                          <div>
+                            <b>{p.title || "タイトル未設定"}</b>
+                            <small>
+                              {p.status === "failed"
+                                ? p.lastError
+                                : "投稿の内容確認・承認をお願いします。"}
+                            </small>
+                          </div>
+                          <Link
+                            className="button small"
+                            href={
+                              p.status === "failed"
+                                ? "/studio/posts"
+                                : "/studio/approvals"
+                            }
+                          >
+                            確認する
+                          </Link>
                         </div>
+                      ))}
+                    {!posts.some((p) =>
+                      ["failed", "pending_approval"].includes(p.status),
+                    ) &&
+                      account?.status === "connected" && (
+                        <p className="muted">対応が必要な項目はありません。</p>
+                      )}
+                  </section>
+                  <section className="panel cycle">
+                    <div className="section-title">
+                      <h2>今月のサイクル</h2>
+                      <span className="muted">ひとつずつ、前へ。</span>
+                    </div>
+                    <div className="cycle-grid">
+                      {[
+                        [
+                          "01",
+                          "Strategy",
+                          accountPlans.some(
+                            (p) =>
+                              p.month === day(new Date()).slice(0, 7) &&
+                              !!p.updatedAt,
+                          )
+                            ? "計画を保存済み"
+                            : "計画から始める",
+                          content.focus,
+                          "/strategy",
+                        ],
+                        [
+                          "02",
+                          "Studio",
+                          `${posts.filter((p) => p.status === "published").length} 件公開`,
+                          `予約 ${posts.filter((p) => p.status === "scheduled").length} 件・下書き ${posts.filter((p) => p.status === "draft").length} 件`,
+                          "/studio/posts",
+                        ],
+                        [
+                          "03",
+                          "Insight",
+                          account?.lastSyncedAt ? "データ蓄積中" : "未同期",
+                          `最終更新 ${date(account?.lastSyncedAt || null)}`,
+                          "/insight",
+                        ],
+                        [
+                          "04",
+                          "Review",
+                          "振り返り",
+                          content.reviewGuide,
+                          "/review",
+                        ],
+                      ].map(([n, en, v, sub, href]) => (
                         <Link
-                          className="button small"
-                          href={
-                            p.status === "failed"
-                              ? "/studio/posts"
-                              : "/studio/approvals"
+                          key={en}
+                          href={href}
+                          className={
+                            en === "Studio"
+                              ? "cycle-card current"
+                              : "cycle-card"
                           }
                         >
-                          確認する
+                          <small>
+                            {n} · {en}
+                          </small>
+                          <strong>{v}</strong>
+                          <span>{sub}</span>
                         </Link>
-                      </div>
-                    ))}
-                  {!posts.some((p) =>
-                    ["failed", "pending_approval"].includes(p.status),
-                  ) &&
-                    account?.status === "connected" && (
-                      <p className="muted">対応が必要な項目はありません。</p>
-                    )}
-                </section>
-                <section className="panel cycle">
-                  <div className="section-title">
-                    <h2>今月のサイクル</h2>
-                    <span className="muted">ひとつずつ、前へ。</span>
-                  </div>
-                  <div className="cycle-grid">
-                    {[
-                      [
-                        "01",
-                        "Strategy",
-                        accountPlans.some(
-                          (p) =>
-                            p.month === day(new Date()).slice(0, 7) &&
-                            !!p.updatedAt,
-                        )
-                          ? "計画を保存済み"
-                          : "計画から始める",
-                        "データがなくても、月間計画をつくれます",
-                        "/strategy",
-                      ],
-                      [
-                        "02",
-                        "Studio",
-                        `${posts.filter((p) => p.status === "published").length} 件公開`,
-                        `予約 ${posts.filter((p) => p.status === "scheduled").length} 件・下書き ${posts.filter((p) => p.status === "draft").length} 件`,
-                        "/studio/posts",
-                      ],
-                      [
-                        "03",
-                        "Insight",
-                        account?.lastSyncedAt ? "データ蓄積中" : "未同期",
-                        `最終更新 ${date(account?.lastSyncedAt || null)}`,
-                        "/insight",
-                      ],
-                      [
-                        "04",
-                        "Review",
-                        "振り返り",
-                        "実績から改善仮説をつくる",
-                        "/review",
-                      ],
-                    ].map(([n, en, v, sub, href]) => (
-                      <Link
-                        key={en}
-                        href={href}
-                        className={
-                          en === "Studio" ? "cycle-card current" : "cycle-card"
-                        }
-                      >
-                        <small>
-                          {n} · {en}
-                        </small>
-                        <strong>{v}</strong>
-                        <span>{sub}</span>
-                      </Link>
-                    ))}
-                  </div>
-                </section>
-                <Summary
-                  metrics={metrics}
-                  accountId={accountId}
-                  range={30}
-                  keys={metricKeys}
-                />
-                <div className="two-column">
-                  <section className="panel">
-                    <div className="section-title">
-                      <h2>これからの投稿予定</h2>
-                      <Link href="/studio/posts" className="text-link">
-                        すべて見る
-                      </Link>
-                    </div>
-                    <div className="agenda">
-                      {posts
-                        .filter((p) =>
-                          ["scheduled", "pending_approval", "draft"].includes(
-                            p.status,
-                          ),
-                        )
-                        .sort((a, b) =>
-                          (a.scheduledAt || "z").localeCompare(
-                            b.scheduledAt || "z",
-                          ),
-                        )
-                        .slice(0, 5)
-                        .map((p) => (
-                          <Link
-                            key={p.id}
-                            href={`/studio/new?edit=${p.id}`}
-                            className="agenda-row"
-                          >
-                            <span className="agenda-date">
-                              {date(p.scheduledAt)}
-                            </span>
-                            <span>
-                              <small>
-                                {p.format === "video"
-                                  ? "動画"
-                                  : p.format === "carousel"
-                                    ? "カルーセル"
-                                    : "フィード"}
-                              </small>
-                              <b>{p.title || "タイトル未設定"}</b>
-                            </span>
-                            <Badge status={p.status} />
-                          </Link>
-                        ))}
-                      {!posts.length && (
-                        <Empty text="最初の投稿をつくってみましょう。" />
-                      )}
+                      ))}
                     </div>
                   </section>
-                  <section className="panel">
-                    <div className="section-title">
-                      <h2>運用のチェックポイント</h2>
-                      <span className="eyebrow-label">WORKSPACE GUIDE</span>
-                    </div>
-                    <div className="guide-item">
-                      <span>01</span>
-                      <div>
-                        <h3>投稿前に、ひと呼吸。</h3>
-                        <p>
-                          画像とキャプションをプレビューで確認。
-                          {!supported
-                            ? `${socialName}の原稿・画像を下書きに保存して準備できます。`
-                            : data.workspace.approvalRequired
-                              ? "担当者の承認後に、自動で公開されます。"
-                              : "公開日時を設定して予約できます。"}
-                        </p>
-                        <Link className="button small" href="/studio/new">
-                          投稿をつくる
-                        </Link>
-                      </div>
-                    </div>
-                    <div className="guide-item">
-                      <span>02</span>
-                      <div>
-                        <h3>数字は、毎日の積み重ねから。</h3>
-                        <p>
-                          {supported
-                            ? "日次でデータを保存し、投稿ごとの反応を見比べます。まだ取得できない数値は「—」で表示します。"
-                            : `${socialName}のデータ同期は連携準備中です。取得前の数値は「—」で表示します。`}
-                        </p>
-                        <Link className="button small" href="/insight">
-                          分析を見る
-                        </Link>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-              </>
-            )}
-            {pathname.startsWith("/studio") &&
-              currentTab === "new" &&
-              (edit ? (
-                <Composer
-                  key={`${accountId}-${currentEdit?.id || plannedSlot?.id || "new"}`}
-                  accountId={accountId}
-                  accountName={account?.username || ""}
-                  socialName={socialName}
-                  publishingEnabled={supported}
-                  platform={accountPlatform(account)}
-                  onDirtyChange={setDirty}
-                  initial={currentEdit}
-                  plannedSlot={plannedSlot}
-                  planMonth={query.get("planMonth") || undefined}
-                  approvalRequired={data.workspace.approvalRequired}
-                  busy={busy}
-                  onSave={async (input, action) => {
-                    setBusy(true);
-                    setError("");
-                    try {
-                      const r = await api("posts", { ...input, action });
-                      setNotice(
-                        r.warning ||
-                          (action === "submit"
-                            ? "承認を依頼しました。"
-                            : action === "schedule"
-                              ? "予約を保存しました。"
-                              : "下書きを保存しました。"),
-                      );
-                      await load();
-                      router.push("/studio/posts");
-                    } catch (e) {
-                      setError((e as Error).message);
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                />
-              ) : (
-                <Empty text="投稿を作成する権限がありません。" />
-              ))}
-            {pathname.startsWith("/studio") && currentTab === "posts" && (
-              <section className="panel posts-panel">
-                <div className="list-toolbar">
-                  <div className="filter-tabs">
-                    {[
-                      "all",
-                      "scheduled",
-                      "pending_approval",
-                      "draft",
-                      "published",
-                      "failed",
-                    ].map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => setFilter(s)}
-                        className={filter === s ? "selected" : ""}
-                      >
-                        {s === "all" ? "すべて" : labels[s]}
-                        <span>
-                          {
-                            posts.filter((p) => s === "all" || p.status === s)
-                              .length
-                          }
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="list-tools">
-                    <input
-                      aria-label="投稿を検索"
-                      placeholder="投稿を検索"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                    <button
-                      className="button small"
-                      onClick={() => setCalendar(!calendar)}
-                    >
-                      {calendar ? "リスト表示" : "カレンダー表示"}
-                    </button>
-                  </div>
-                </div>
-                {calendar ? (
-                  <Calendar
-                    posts={posts.filter(
-                      (p) =>
-                        (filter === "all" || p.status === filter) &&
-                        p.title.includes(search),
-                    )}
+                  <Summary
+                    metrics={metrics}
+                    accountId={accountId}
+                    range={30}
+                    keys={metricKeys}
+                    labels={metricLabels}
                   />
-                ) : (
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>投稿</th>
-                          <th>タイプ</th>
-                          <th>ステータス</th>
-                          <th>公開日時（日本時間）</th>
-                          <th>
-                            {accountPlatform(account) === "tiktok"
-                              ? "閲覧数"
-                              : "リーチ"}
-                          </th>
-                          <th>{native ? "保存" : "いいね"}</th>
-                          <th>操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
+                  <div className="two-column">
+                    <section className="panel">
+                      <div className="section-title">
+                        <h2>これからの投稿予定</h2>
+                        <Link href="/studio/posts" className="text-link">
+                          すべて見る
+                        </Link>
+                      </div>
+                      <div className="agenda">
                         {posts
-                          .filter(
-                            (p) =>
-                              (filter === "all" || p.status === filter) &&
-                              (p.title + p.caption).includes(search),
+                          .filter((p) =>
+                            ["scheduled", "pending_approval", "draft"].includes(
+                              p.status,
+                            ),
                           )
                           .sort((a, b) =>
-                            b.updatedAt.localeCompare(a.updatedAt),
+                            (a.scheduledAt || "z").localeCompare(
+                              b.scheduledAt || "z",
+                            ),
                           )
+                          .slice(0, 5)
                           .map((p) => (
-                            <tr
+                            <Link
                               key={p.id}
-                              className={
-                                p.status === "failed" ? "failed-row" : ""
-                              }
+                              href={`/studio/new?edit=${p.id}`}
+                              className="agenda-row"
                             >
-                              <td>
-                                <div className="post-title">
-                                  {p.format === "video" ? (
-                                    <video
-                                      src={p.media[0]?.url}
-                                      muted
-                                      preload="metadata"
-                                      aria-label="動画サムネイル"
-                                    />
-                                  ) : (
-                                    <img
-                                      src={p.media[0]?.url || "/sample-0.svg"}
-                                      alt=""
-                                    />
-                                  )}
-                                  <div>
-                                    <b>{p.title || "タイトル未設定"}</b>
-                                    <small>
-                                      {p.lastError ||
-                                        `最終更新 ${date(p.updatedAt)}`}
-                                    </small>
-                                  </div>
-                                </div>
-                              </td>
-                              <td>
-                                {p.format === "video"
-                                  ? "動画"
-                                  : p.format === "carousel"
-                                    ? "カルーセル"
-                                    : "フィード"}
-                              </td>
-                              <td>
-                                <Badge status={p.status} />
-                              </td>
-                              <td>{date(p.publishedAt || p.scheduledAt)}</td>
-                              <td>
-                                {fmt(
-                                  latestPostMetric(
-                                    metrics,
-                                    p.id,
-                                    accountPlatform(account) === "tiktok"
-                                      ? "views"
-                                      : "reach",
-                                  ),
-                                )}
-                              </td>
-                              <td>
-                                {fmt(
-                                  latestPostMetric(
-                                    metrics,
-                                    p.id,
-                                    native ? "saved" : "likes",
-                                  ),
-                                )}
-                              </td>
-                              <td>
-                                <div className="row-actions">
-                                  {p.status === "published" ? (
-                                    <Link
-                                      className="button small"
-                                      href={`/insight?post=${p.id}`}
-                                    >
-                                      分析を見る
-                                    </Link>
-                                  ) : p.status === "pending_approval" ? (
-                                    <Link
-                                      className="button small"
-                                      href="/studio/approvals"
-                                      onClick={() => setSelected(p.id)}
-                                    >
-                                      確認
-                                    </Link>
-                                  ) : edit && p.status !== "publishing" ? (
-                                    <Link
-                                      className="button small"
-                                      href={`/studio/new?edit=${p.id}`}
-                                    >
-                                      編集
-                                    </Link>
-                                  ) : null}
-                                  {p.status === "scheduled" && edit && (
-                                    <button
-                                      className="text-link"
-                                      disabled={busy}
-                                      onClick={() =>
-                                        act(p.id, "cancel", p.version)
-                                      }
-                                    >
-                                      予約取消
-                                    </button>
-                                  )}
-                                  {p.status === "failed" && edit && (
-                                    <button
-                                      className="button small"
-                                      disabled={
-                                        busy ||
-                                        !!p.publishRequestedAt ||
-                                        p.attempts >= 3
-                                      }
-                                      onClick={() =>
-                                        act(p.id, "retry", p.version)
-                                      }
-                                    >
-                                      再試行
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
+                              <span className="agenda-date">
+                                {date(p.scheduledAt)}
+                              </span>
+                              <span>
+                                <small>{formatLabel(platform, p.format)}</small>
+                                <b>{p.title || "タイトル未設定"}</b>
+                              </span>
+                              <Badge status={p.status} />
+                            </Link>
                           ))}
-                      </tbody>
-                    </table>
-                    {!posts.length && (
-                      <Empty text="まだ投稿がありません。新規作成から投稿を追加してください。" />
-                    )}
-                  </div>
-                )}
-                <footer className="table-footer">
-                  {posts.length} 件の投稿
-                  <span>指標は取得済みの最新累計です。</span>
-                </footer>
-              </section>
-            )}
-            {pathname.startsWith("/studio") && currentTab === "approvals" && (
-              <div className="approval-layout">
-                <section className="panel approval-list">
-                  <h2>承認待ち・差し戻し</h2>
-                  {posts
-                    .filter((p) =>
-                      ["pending_approval", "rejected"].includes(p.status),
-                    )
-                    .map((p) => (
-                      <button
-                        key={p.id}
-                        className={
-                          chosen?.id === p.id
-                            ? "approval-item chosen"
-                            : "approval-item"
-                        }
-                        onClick={() => {
-                          setSelected(p.id);
-                          setMessage("");
-                        }}
-                      >
-                        <b>{p.title || "タイトル未設定"}</b>
-                        <Badge status={p.status} />
-                        <small>
-                          {date(p.scheduledAt)} ·{" "}
-                          {p.format === "video"
-                            ? "動画"
-                            : p.format === "carousel"
-                              ? "カルーセル"
-                              : "フィード"}
-                        </small>
-                      </button>
-                    ))}
-                  {!chosen && <Empty text="承認待ちの投稿はありません。" />}
-                </section>
-                {chosen && (
-                  <section className="panel approval-detail">
-                    <div className="section-title">
-                      <div>
-                        <h2>{chosen.title || "タイトル未設定"}</h2>
-                        <p className="muted">
-                          公開予定 {date(chosen.scheduledAt)} · バージョン{" "}
-                          {chosen.version}
-                        </p>
-                      </div>
-                      <Badge status={chosen.status} />
-                    </div>
-                    <div className="approval-preview">
-                      {chosen.format === "video" ? (
-                        <video
-                          src={chosen.media[0]?.url}
-                          controls
-                          preload="metadata"
-                          aria-label="動画プレビュー"
-                        />
-                      ) : (
-                        <img src={chosen.media[0]?.url} alt="投稿プレビュー" />
-                      )}
-                      <p className="caption-text">{chosen.caption}</p>
-                      {chosen.tiktok && (
-                        <p className="note">
-                          TikTok公開範囲：
-                          {tiktokPrivacyLabels[chosen.tiktok.privacy] ||
-                            chosen.tiktok.privacy}{" "}
-                          · 商用区分：
-                          {tiktokCommercialLabels[chosen.tiktok.commercial] ||
-                            chosen.tiktok.commercial}{" "}
-                          · AI生成：
-                          {chosen.tiktok.aiGenerated ? "あり" : "なし"}
-                        </p>
-                      )}
-                    </div>
-                    <h3 className="divider-heading">やりとり</h3>
-                    <div className="event-list">
-                      {data.events
-                        .filter((e) => e.postId === chosen.id)
-                        .map((e) => (
-                          <div key={e.id}>
-                            <b>
-                              {e.actor === "demo-owner"
-                                ? "店舗オーナー"
-                                : e.actor === "scheduler"
-                                  ? "自動投稿"
-                                  : e.actor}
-                            </b>
-                            <time>{date(e.at)}</time>
-                            <p>
-                              {e.message ||
-                                (
-                                  {
-                                    submit: "承認を依頼しました。",
-                                    approve: "承認して予約しました。",
-                                    reject: "差し戻しました。",
-                                    saved: "下書きを保存しました。",
-                                  } as Record<string, string>
-                                )[e.kind] ||
-                                e.kind}
-                            </p>
-                          </div>
-                        ))}
-                    </div>
-                    <label className="field-label" htmlFor="approval-message">
-                      コメント <span>差し戻すときは理由を入力してください</span>
-                    </label>
-                    <textarea
-                      id="approval-message"
-                      rows={3}
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      placeholder="確認した内容や修正してほしい点を記入"
-                    />
-                    {approve && chosen.status === "pending_approval" && (
-                      <div className="approval-actions">
-                        <button
-                          className="button"
-                          disabled={busy || !message.trim()}
-                          onClick={() =>
-                            act(chosen.id, "reject", chosen.version, message)
-                          }
-                        >
-                          差し戻す
-                        </button>
-                        {edit && (
-                          <Link
-                            className="button"
-                            href={`/studio/new?edit=${chosen.id}`}
-                          >
-                            編集する（再承認が必要）
-                          </Link>
+                        {!posts.length && (
+                          <Empty text="最初の投稿をつくってみましょう。" />
                         )}
-                        <button
-                          className="button primary"
-                          disabled={busy}
-                          onClick={() =>
-                            act(chosen.id, "approve", chosen.version, message)
-                          }
-                        >
-                          承認して予約する
-                        </button>
                       </div>
-                    )}
-                    <p className="note">
-                      承認後に内容を編集すると、再承認が必要になります。予定日時を過ぎた投稿は日時を修正してください。
-                    </p>
-                  </section>
-                )}
-              </div>
-            )}
-            {pathname === "/insight" && (
-              <>
-                <div className="analysis-meta">
-                  <span>
-                    データ最終更新 {date(account?.lastSyncedAt || null)}
-                  </span>
-                  {edit && (
-                    <button
-                      className="button small"
-                      onClick={sync}
-                      disabled={busy || !accountId || !supported}
-                    >
-                      {busy ? "同期中…" : "データを同期"}
-                    </button>
-                  )}
-                </div>
-                <Summary
-                  metrics={metrics}
-                  accountId={accountId}
-                  range={range}
-                  keys={metricKeys}
-                />
-                <Chart
+                    </section>
+                    <section className="panel">
+                      <div className="section-title">
+                        <h2>運用のチェックポイント</h2>
+                        <span className="eyebrow-label">WORKSPACE GUIDE</span>
+                      </div>
+                      <div className="guide-item">
+                        <span>01</span>
+                        <div>
+                          <h3>投稿前に、ひと呼吸。</h3>
+                          <p>
+                            {content.publishGuide}
+                            {!supported
+                              ? `${socialName}の原稿・画像を下書きに保存して準備できます。`
+                              : data.workspace.approvalRequired
+                                ? "担当者の承認後に、自動で公開されます。"
+                                : "公開日時を設定して予約できます。"}
+                          </p>
+                          <Link className="button small" href="/studio/new">
+                            投稿をつくる
+                          </Link>
+                        </div>
+                      </div>
+                      <div className="guide-item">
+                        <span>02</span>
+                        <div>
+                          <h3>数字は、毎日の積み重ねから。</h3>
+                          <p>
+                            {supported
+                              ? `${content.insightGuide} 取得できない数値は「—」で表示します。`
+                              : `${socialName}のデータ同期は連携準備中です。取得前の数値は「—」で表示します。`}
+                          </p>
+                          <Link className="button small" href="/insight">
+                            分析を見る
+                          </Link>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                </>
+              )}
+              {pathname === "/studio/new" && currentEdit?.campaignId && (
+                <p className="note">
+                  共通企画：
+                  {data.workspace.strategies
+                    ?.flatMap((p) => p.campaigns || [])
+                    .find((c) => c.id === currentEdit.campaignId)?.title ||
+                    "保存済みの企画"}
+                  　
+                  <Link
+                    href={`/studio/campaigns?campaign=${currentEdit.campaignId}`}
+                  >
+                    企画とSNS別の下書きを見る
+                  </Link>
+                </p>
+              )}
+              {pathname.startsWith("/studio") &&
+                currentTab === "new" &&
+                (edit ? (
+                  <Composer
+                    key={`${platform}-${accountId}-${currentEdit?.id || plannedSlot?.id || "new"}`}
+                    accountId={accountId}
+                    accountName={account?.username || ""}
+                    socialName={socialName}
+                    publishingEnabled={supported}
+                    platform={platform}
+                    onDirtyChange={setDirty}
+                    initial={currentEdit}
+                    plannedSlot={plannedSlot}
+                    planMonth={query.get("planMonth") || undefined}
+                    approvalRequired={data.workspace.approvalRequired}
+                    busy={busy}
+                    onSave={async (input, action) => {
+                      setBusy(true);
+                      setError("");
+                      try {
+                        const r = await api("posts", { ...input, action });
+                        setNotice(
+                          r.warning ||
+                            (action === "submit"
+                              ? "承認を依頼しました。"
+                              : action === "schedule"
+                                ? "予約を保存しました。"
+                                : "下書きを保存しました。"),
+                        );
+                        await load();
+                        router.push(pageUrl("/studio/posts"));
+                      } catch (e) {
+                        setError((e as Error).message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  />
+                ) : (
+                  <Empty text="投稿を作成する権限がありません。" />
+                ))}
+              {pathname === "/studio/campaigns" && (
+                <CampaignPlanner
                   key={accountId}
-                  metrics={metrics}
-                  range={range}
-                  defaultMetric={
-                    accountPlatform(account) === "tiktok" ? "views" : "reach"
-                  }
+                  state={data}
+                  accountId={accountId}
+                  canEdit={edit}
+                  onSaved={load}
+                  selectedId={query.get("campaign")}
                 />
-                <section className="panel">
-                  <div className="section-title">
-                    <h2>投稿別の成績</h2>
-                    <span className="muted">
-                      期間内公開の投稿・取得済みの最新累計
-                    </span>
-                  </div>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>投稿</th>
-                          {metricKeys.map((key) => (
-                            <th key={key}>{metricLabels[key]}</th>
-                          ))}
-                          {native && <th>保存率</th>}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {posts
-                          .filter(
-                            (p) =>
-                              p.status === "published" &&
-                              p.publishedAt &&
-                              Date.parse(p.publishedAt) >=
-                                Date.now() - range * 86400000,
-                          )
-                          .sort(
-                            (a, b) =>
-                              (saveRate(metrics, b.id) || 0) -
-                              (saveRate(metrics, a.id) || 0),
-                          )
-                          .map((p) => (
-                            <tr
-                              key={p.id}
-                              className={
-                                query.get("post") === p.id
-                                  ? "highlight-row"
-                                  : ""
-                              }
-                            >
-                              <td>
-                                <div className="post-title">
-                                  <img src={p.media[0]?.url} alt="" />
-                                  <div>
-                                    <b>{p.title}</b>
-                                    <small>{date(p.publishedAt)}</small>
-                                  </div>
-                                </div>
-                              </td>
-                              {metricKeys.map((key) => (
-                                <td key={key}>
-                                  {fmt(latestPostMetric(metrics, p.id, key))}
-                                </td>
-                              ))}
-                              {native && (
-                                <td>
-                                  <b>
-                                    {fmt(saveRate(metrics, p.id), 1)}
-                                    {saveRate(metrics, p.id) !== null
-                                      ? "%"
-                                      : ""}
-                                  </b>
-                                </td>
-                              )}
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="note">
-                    {native ? "保存率＝保存数 ÷ リーチ。" : ""}
-                    未取得の数値は「—」です。公開日時は日本時間、
-                    {native
-                      ? "アカウントの日次集計はMetaのUTC日境界で保存します。"
-                      : "Zernioの投稿別指標と、受け取った日ごとの増分を保存しています。SNSが提供しない指標は「—」で表示します。"}
-                  </p>
-                </section>
-                <section className="panel">
-                  <div className="section-title">
-                    <h2>データ保存の状況</h2>
-                    <span className="muted">部分的な取得失敗も記録します</span>
-                  </div>
-                  {data.runs
-                    .filter((r) => r.accountId === accountId)
-                    .slice(-5)
-                    .reverse()
-                    .map((r) => (
-                      <div className="run-row" key={r.id}>
-                        <span>{date(r.startedAt)}</span>
-                        <b>
-                          {r.status === "success"
-                            ? "保存完了"
-                            : r.status === "partial"
-                              ? "一部未取得"
-                              : r.status === "running"
-                                ? "保存中"
-                                : "保存失敗"}
-                        </b>
-                        <span>{r.error}</span>
-                      </div>
-                    ))}
-                  {!data.runs.some((r) => r.accountId === accountId) && (
-                    <p className="muted">
-                      {data.demo
-                        ? "デモ環境では日次ジョブを実行しません。"
-                        : "まだ保存履歴がありません。初回同期後、日次ジョブで蓄積します。"}
-                    </p>
-                  )}
-                </section>
-              </>
-            )}
-            {pathname === "/settings" && (
-              <>
-                <AccountSettings
-                  account={account}
-                  accounts={data.accounts}
-                  demo={data.demo}
-                  owner={data.role === "owner"}
-                  busy={busy}
-                  zernioReady={!!data.zernioReady}
-                  onImport={() => void importConnections()}
-                  onSync={() => void sync()}
-                  onDisconnect={async () => {
-                    if (
-                      !confirm(
-                        "Instagramの接続を解除しますか？保存済みデータは保持し、予約投稿を下書きに戻します。",
-                      )
-                    )
-                      return;
-                    try {
-                      await api("disconnect", { accountId });
-                      await load();
-                      setNotice("接続を解除しました。");
-                    } catch (error) {
-                      setError((error as Error).message);
-                    }
-                  }}
-                />
-                {pages.length > 0 && (
-                  <section className="panel">
-                    <h2>Facebookページを選択</h2>
-                    {pages.map((p) => (
-                      <div key={p.id} className="capability">
-                        <span>{p.name}</span>
+              )}
+              {pathname.startsWith("/studio") && currentTab === "posts" && (
+                <section className="panel posts-panel">
+                  <div className="list-toolbar">
+                    <div className="filter-tabs">
+                      {[
+                        "all",
+                        "scheduled",
+                        "pending_approval",
+                        "draft",
+                        "published",
+                        "failed",
+                      ].map((s) => (
                         <button
-                          className="button"
-                          disabled={!p.hasInstagram}
-                          onClick={async () => {
-                            try {
-                              await api("oauth/connect", { pageId: p.id });
-                              setPages([]);
-                              await load();
-                              setNotice("Instagramを接続しました。");
-                            } catch (e) {
-                              setError((e as Error).message);
+                          key={s}
+                          onClick={() => setFilter(s)}
+                          className={filter === s ? "selected" : ""}
+                        >
+                          {s === "all" ? "すべて" : labels[s]}
+                          <span>
+                            {
+                              posts.filter((p) => s === "all" || p.status === s)
+                                .length
                             }
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="list-tools">
+                      <input
+                        aria-label="投稿を検索"
+                        placeholder="投稿を検索"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                      <button
+                        className="button small"
+                        onClick={() => setCalendar(!calendar)}
+                      >
+                        {calendar ? "リスト表示" : "カレンダー表示"}
+                      </button>
+                    </div>
+                  </div>
+                  {calendar ? (
+                    <Calendar
+                      posts={posts.filter(
+                        (p) =>
+                          (filter === "all" || p.status === filter) &&
+                          p.title.includes(search),
+                      )}
+                    />
+                  ) : (
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>投稿</th>
+                            <th>タイプ</th>
+                            <th>ステータス</th>
+                            <th>公開日時（日本時間）</th>
+                            <th>
+                              {accountPlatform(account) === "tiktok"
+                                ? "閲覧数"
+                                : "リーチ"}
+                            </th>
+                            <th>{native ? "保存" : "いいね"}</th>
+                            <th>操作</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {posts
+                            .filter(
+                              (p) =>
+                                (filter === "all" || p.status === filter) &&
+                                (p.title + p.caption).includes(search),
+                            )
+                            .sort((a, b) =>
+                              b.updatedAt.localeCompare(a.updatedAt),
+                            )
+                            .map((p) => (
+                              <tr
+                                key={p.id}
+                                className={
+                                  p.status === "failed" ? "failed-row" : ""
+                                }
+                              >
+                                <td>
+                                  <div className="post-title">
+                                    {p.format === "video" ? (
+                                      <video
+                                        src={p.media[0]?.url}
+                                        muted
+                                        preload="metadata"
+                                        aria-label="動画サムネイル"
+                                      />
+                                    ) : (
+                                      <img
+                                        src={p.media[0]?.url || "/sample-0.svg"}
+                                        alt=""
+                                      />
+                                    )}
+                                    <div>
+                                      <b>{p.title || "タイトル未設定"}</b>
+                                      <small>
+                                        {p.lastError ||
+                                          `最終更新 ${date(p.updatedAt)}`}
+                                      </small>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td>{formatLabel(platform, p.format)}</td>
+                                <td>
+                                  <Badge status={p.status} />
+                                </td>
+                                <td>{date(p.publishedAt || p.scheduledAt)}</td>
+                                <td>
+                                  {fmt(
+                                    latestPostMetric(
+                                      metrics,
+                                      p.id,
+                                      accountPlatform(account) === "tiktok"
+                                        ? "views"
+                                        : "reach",
+                                    ),
+                                  )}
+                                </td>
+                                <td>
+                                  {fmt(
+                                    latestPostMetric(
+                                      metrics,
+                                      p.id,
+                                      native ? "saved" : "likes",
+                                    ),
+                                  )}
+                                </td>
+                                <td>
+                                  <div className="row-actions">
+                                    {p.status === "published" ? (
+                                      <Link
+                                        className="button small"
+                                        href={`/insight?post=${p.id}`}
+                                      >
+                                        分析を見る
+                                      </Link>
+                                    ) : p.status === "pending_approval" ? (
+                                      <Link
+                                        className="button small"
+                                        href="/studio/approvals"
+                                        onClick={() => setSelected(p.id)}
+                                      >
+                                        確認
+                                      </Link>
+                                    ) : edit && p.status !== "publishing" ? (
+                                      <Link
+                                        className="button small"
+                                        href={`/studio/new?edit=${p.id}`}
+                                      >
+                                        編集
+                                      </Link>
+                                    ) : null}
+                                    {p.status === "scheduled" && edit && (
+                                      <button
+                                        className="text-link"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          act(p.id, "cancel", p.version)
+                                        }
+                                      >
+                                        予約取消
+                                      </button>
+                                    )}
+                                    {p.status === "failed" && edit && (
+                                      <button
+                                        className="button small"
+                                        disabled={
+                                          busy ||
+                                          !!p.publishRequestedAt ||
+                                          p.attempts >= 3
+                                        }
+                                        onClick={() =>
+                                          act(p.id, "retry", p.version)
+                                        }
+                                      >
+                                        再試行
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                      {!posts.length && (
+                        <Empty text="まだ投稿がありません。新規作成から投稿を追加してください。" />
+                      )}
+                    </div>
+                  )}
+                  <footer className="table-footer">
+                    {posts.length} 件の投稿
+                    <span>指標は取得済みの最新累計です。</span>
+                  </footer>
+                </section>
+              )}
+              {pathname.startsWith("/studio") && currentTab === "approvals" && (
+                <div className="approval-layout">
+                  <section className="panel approval-list">
+                    <h2>承認待ち・差し戻し</h2>
+                    {posts
+                      .filter((p) =>
+                        ["pending_approval", "rejected"].includes(p.status),
+                      )
+                      .map((p) => (
+                        <button
+                          key={p.id}
+                          className={
+                            chosen?.id === p.id
+                              ? "approval-item chosen"
+                              : "approval-item"
+                          }
+                          onClick={() => {
+                            setSelected(p.id);
+                            setMessage("");
                           }}
                         >
-                          {p.hasInstagram
-                            ? "このページを接続"
-                            : "Instagram未連携"}
+                          <b>{p.title || "タイトル未設定"}</b>
+                          <Badge status={p.status} />
+                          <small>
+                            {date(p.scheduledAt)} ·{" "}
+                            {formatLabel(platform, p.format)}
+                          </small>
                         </button>
-                      </div>
-                    ))}
+                      ))}
+                    {!chosen && <Empty text="承認待ちの投稿はありません。" />}
                   </section>
-                )}
-                <section className="panel">
-                  <div className="section-title">
-                    <h2>投稿の承認ルール</h2>
-                    <span className="badge draft">{data.role}</span>
-                  </div>
-                  <label className="toggle-row">
-                    <input
-                      type="checkbox"
-                      checked={data.workspace.approvalRequired}
-                      disabled={data.role !== "owner"}
-                      onChange={async (e) => {
-                        try {
-                          await api("workspace", {
-                            approvalRequired: e.target.checked,
-                          });
-                          await load();
-                        } catch (e) {
-                          setError((e as Error).message);
-                        }
-                      }}
-                    />
+                  {chosen && (
+                    <section className="panel approval-detail">
+                      <div className="section-title">
+                        <div>
+                          <h2>{chosen.title || "タイトル未設定"}</h2>
+                          <p className="muted">
+                            公開予定 {date(chosen.scheduledAt)} · バージョン{" "}
+                            {chosen.version}
+                          </p>
+                        </div>
+                        <Badge status={chosen.status} />
+                      </div>
+                      <div className="approval-preview">
+                        {chosen.format === "video" ? (
+                          <video
+                            src={chosen.media[0]?.url}
+                            controls
+                            preload="metadata"
+                            aria-label="動画プレビュー"
+                          />
+                        ) : (
+                          <img
+                            src={chosen.media[0]?.url}
+                            alt="投稿プレビュー"
+                          />
+                        )}
+                        <p className="caption-text">{chosen.caption}</p>
+                        {chosen.tiktok && (
+                          <p className="note">
+                            TikTok公開範囲：
+                            {tiktokPrivacyLabels[chosen.tiktok.privacy] ||
+                              chosen.tiktok.privacy}{" "}
+                            · 商用区分：
+                            {tiktokCommercialLabels[chosen.tiktok.commercial] ||
+                              chosen.tiktok.commercial}{" "}
+                            · AI生成：
+                            {chosen.tiktok.aiGenerated ? "あり" : "なし"}
+                          </p>
+                        )}
+                      </div>
+                      <h3 className="divider-heading">やりとり</h3>
+                      <div className="event-list">
+                        {data.events
+                          .filter((e) => e.postId === chosen.id)
+                          .map((e) => (
+                            <div key={e.id}>
+                              <b>
+                                {e.actor === "demo-owner"
+                                  ? "店舗オーナー"
+                                  : e.actor === "scheduler"
+                                    ? "自動投稿"
+                                    : e.actor}
+                              </b>
+                              <time>{date(e.at)}</time>
+                              <p>
+                                {e.message ||
+                                  (
+                                    {
+                                      submit: "承認を依頼しました。",
+                                      approve: "承認して予約しました。",
+                                      reject: "差し戻しました。",
+                                      saved: "下書きを保存しました。",
+                                    } as Record<string, string>
+                                  )[e.kind] ||
+                                  e.kind}
+                              </p>
+                            </div>
+                          ))}
+                      </div>
+                      <label className="field-label" htmlFor="approval-message">
+                        コメント{" "}
+                        <span>差し戻すときは理由を入力してください</span>
+                      </label>
+                      <textarea
+                        id="approval-message"
+                        rows={3}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        placeholder="確認した内容や修正してほしい点を記入"
+                      />
+                      {approve && chosen.status === "pending_approval" && (
+                        <div className="approval-actions">
+                          <button
+                            className="button"
+                            disabled={busy || !message.trim()}
+                            onClick={() =>
+                              act(chosen.id, "reject", chosen.version, message)
+                            }
+                          >
+                            差し戻す
+                          </button>
+                          {edit && (
+                            <Link
+                              className="button"
+                              href={`/studio/new?edit=${chosen.id}`}
+                            >
+                              編集する（再承認が必要）
+                            </Link>
+                          )}
+                          <button
+                            className="button primary"
+                            disabled={busy}
+                            onClick={() =>
+                              act(chosen.id, "approve", chosen.version, message)
+                            }
+                          >
+                            承認して予約する
+                          </button>
+                        </div>
+                      )}
+                      <p className="note">
+                        承認後に内容を編集すると、再承認が必要になります。予定日時を過ぎた投稿は日時を修正してください。
+                      </p>
+                    </section>
+                  )}
+                </div>
+              )}
+              {pathname === "/insight" && (
+                <>
+                  <div className="analysis-meta">
                     <span>
-                      <b>公開前に承認を必須にする</b>
-                      <small>
-                        編集者が依頼し、オーナーまたは承認者が承認すると予約されます。
-                      </small>
+                      データ最終更新 {date(account?.lastSyncedAt || null)}
                     </span>
-                  </label>
-                  <p className="note">
-                    メンバーの招待・プラン管理は次のフェーズで追加します。役割の判定はサーバーでも行います。
-                  </p>
-                </section>
-              </>
-            )}
-            {pathname === "/strategy" && (
-              <StrategyPlanner
-                key={`${data.workspace.id}-${accountId}`}
-                accountId={account?.id}
-                onDirtyChange={setDirty}
-                onRefresh={load}
-                plans={accountPlans}
-                canEdit={edit}
-                connected={!!account && account.status === "connected"}
-                onSave={async (plan) => {
-                  const result = await api("strategy", {
-                    ...plan,
-                    accountId: accountId || undefined,
-                  });
-                  await load();
-                  return result.plan;
-                }}
-              />
-            )}
-            {pathname === "/review" && (
-              <AIReview
-                key={accountId}
-                sampleData={data.demo}
-                plans={accountPlans}
-                accountId={account?.id}
-                canEdit={edit}
-                onRefresh={load}
-              />
-            )}
-          </>
-        )}
-      </main>
-    </div>
+                    {edit && (
+                      <button
+                        className="button small"
+                        onClick={sync}
+                        disabled={busy || !accountId || !supported}
+                      >
+                        {busy ? "同期中…" : "データを同期"}
+                      </button>
+                    )}
+                  </div>
+                  <Summary
+                    metrics={metrics}
+                    accountId={accountId}
+                    range={range}
+                    keys={metricKeys}
+                    labels={metricLabels}
+                  />
+                  <div className="notice-banner platform-notice">
+                    <b>{socialName}の見方</b>
+                    <p>{content.insightGuide}</p>
+                  </div>
+                  <Chart
+                    key={accountId}
+                    labels={metricLabels}
+                    metrics={metrics}
+                    range={range}
+                    defaultMetric={content.primaryMetric}
+                  />
+                  <section className="panel">
+                    <div className="section-title">
+                      <h2>投稿別の成績</h2>
+                      <span className="muted">
+                        {metricLabels[content.rankingMetric]}順 ·
+                        期間内公開の投稿・取得済みの最新累計
+                      </span>
+                    </div>
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>投稿</th>
+                            {metricKeys.map((key) => (
+                              <th key={key}>{metricLabels[key]}</th>
+                            ))}
+                            {native && <th>保存率</th>}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {posts
+                            .filter(
+                              (p) =>
+                                p.status === "published" &&
+                                p.publishedAt &&
+                                Date.parse(p.publishedAt) >=
+                                  Date.now() - range * 86400000,
+                            )
+                            .sort(
+                              (a, b) =>
+                                (latestPostMetric(
+                                  metrics,
+                                  b.id,
+                                  content.rankingMetric,
+                                ) ?? -1) -
+                                (latestPostMetric(
+                                  metrics,
+                                  a.id,
+                                  content.rankingMetric,
+                                ) ?? -1),
+                            )
+                            .map((p) => (
+                              <tr
+                                key={p.id}
+                                className={
+                                  query.get("post") === p.id
+                                    ? "highlight-row"
+                                    : ""
+                                }
+                              >
+                                <td>
+                                  <div className="post-title">
+                                    <img src={p.media[0]?.url} alt="" />
+                                    <div>
+                                      <b>{p.title}</b>
+                                      <small>{date(p.publishedAt)}</small>
+                                    </div>
+                                  </div>
+                                </td>
+                                {metricKeys.map((key) => (
+                                  <td key={key}>
+                                    {fmt(latestPostMetric(metrics, p.id, key))}
+                                  </td>
+                                ))}
+                                {native && (
+                                  <td>
+                                    <b>
+                                      {fmt(saveRate(metrics, p.id), 1)}
+                                      {saveRate(metrics, p.id) !== null
+                                        ? "%"
+                                        : ""}
+                                    </b>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="note">
+                      {native ? "保存率＝保存数 ÷ リーチ。" : ""}
+                      未取得の数値は「—」です。公開日時は日本時間、
+                      {native
+                        ? "アカウントの日次集計はMetaのUTC日境界で保存します。"
+                        : "Zernioの投稿別指標と、受け取った日ごとの増分を保存しています。SNSが提供しない指標は「—」で表示します。"}
+                    </p>
+                  </section>
+                  <section className="panel">
+                    <div className="section-title">
+                      <h2>データ保存の状況</h2>
+                      <span className="muted">
+                        部分的な取得失敗も記録します
+                      </span>
+                    </div>
+                    {data.runs
+                      .filter(
+                        (r) =>
+                          r.accountId === accountId &&
+                          !r.job.startsWith("comment-reply:"),
+                      )
+                      .slice(-5)
+                      .reverse()
+                      .map((r) => (
+                        <div className="run-row" key={r.id}>
+                          <span>{date(r.startedAt)}</span>
+                          <b>
+                            {r.status === "success"
+                              ? "保存完了"
+                              : r.status === "partial"
+                                ? "一部未取得"
+                                : r.status === "running"
+                                  ? "保存中"
+                                  : "保存失敗"}
+                          </b>
+                          <span>{r.error}</span>
+                        </div>
+                      ))}
+                    {!data.runs.some(
+                      (r) =>
+                        r.accountId === accountId &&
+                        !r.job.startsWith("comment-reply:"),
+                    ) && (
+                      <p className="muted">
+                        {data.demo
+                          ? "デモ環境では日次ジョブを実行しません。"
+                          : "まだ保存履歴がありません。初回同期後、日次ジョブで蓄積します。"}
+                      </p>
+                    )}
+                  </section>
+                </>
+              )}
+              {pathname === "/settings" && (
+                <>
+                  <AccountSettings
+                    account={account}
+                    accounts={data.accounts}
+                    demo={data.demo}
+                    owner={data.role === "owner"}
+                    busy={busy}
+                    zernioReady={!!data.zernioReady}
+                    onImport={() => void importConnections()}
+                    onSync={() => void sync()}
+                    onDisconnect={async () => {
+                      if (
+                        !confirm(
+                          "Instagramの接続を解除しますか？保存済みデータは保持し、予約投稿を下書きに戻します。",
+                        )
+                      )
+                        return;
+                      try {
+                        await api("disconnect", { accountId });
+                        await load();
+                        setNotice("接続を解除しました。");
+                      } catch (error) {
+                        setError((error as Error).message);
+                      }
+                    }}
+                  />
+                  {pages.length > 0 && (
+                    <section className="panel">
+                      <h2>Facebookページを選択</h2>
+                      {pages.map((p) => (
+                        <div key={p.id} className="capability">
+                          <span>{p.name}</span>
+                          <button
+                            className="button"
+                            disabled={!p.hasInstagram}
+                            onClick={async () => {
+                              try {
+                                await api("oauth/connect", { pageId: p.id });
+                                setPages([]);
+                                await load();
+                                setNotice("Instagramを接続しました。");
+                              } catch (e) {
+                                setError((e as Error).message);
+                              }
+                            }}
+                          >
+                            {p.hasInstagram
+                              ? "このページを接続"
+                              : "Instagram未連携"}
+                          </button>
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                  <section className="panel">
+                    <div className="section-title">
+                      <h2>投稿の承認ルール</h2>
+                      <span className="badge draft">{data.role}</span>
+                    </div>
+                    <label className="toggle-row">
+                      <input
+                        type="checkbox"
+                        checked={data.workspace.approvalRequired}
+                        disabled={data.role !== "owner"}
+                        onChange={async (e) => {
+                          try {
+                            await api("workspace", {
+                              approvalRequired: e.target.checked,
+                            });
+                            await load();
+                          } catch (e) {
+                            setError((e as Error).message);
+                          }
+                        }}
+                      />
+                      <span>
+                        <b>公開前に承認を必須にする</b>
+                        <small>
+                          編集者が依頼し、オーナーまたは承認者が承認すると予約されます。
+                        </small>
+                      </span>
+                    </label>
+                    <p className="note">
+                      メンバーの招待・プラン管理は次のフェーズで追加します。役割の判定はサーバーでも行います。
+                    </p>
+                  </section>
+                </>
+              )}
+              {pathname === "/strategy" && (
+                <StrategyPlanner
+                  initialMonth={query.get("month") || undefined}
+                  posts={posts}
+                  platform={platform}
+                  key={`${data.workspace.id}-${platform}-${accountId}-${query.get("month") || "current"}`}
+                  accountId={account?.id}
+                  onDirtyChange={setDirty}
+                  onRefresh={load}
+                  plans={accountPlans}
+                  canEdit={edit && (!!accountId || platform === "instagram")}
+                  connected={!!account && account.status === "connected"}
+                  onSave={async (plan) => {
+                    const result = await api("strategy", {
+                      ...plan,
+                      accountId: accountId || undefined,
+                    });
+                    await load();
+                    return result.plan;
+                  }}
+                />
+              )}
+              {pathname === "/review" && (
+                <AIReview
+                  onDirtyChange={setDirty}
+                  platform={platform}
+                  key={accountId}
+                  sampleData={data.demo}
+                  plans={accountPlans}
+                  accountId={account?.id}
+                  canEdit={edit}
+                  onRefresh={load}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+    </SocialNavigationContext.Provider>
   );
 }
 function Empty({ text }: { text: string }) {
@@ -1350,7 +1525,9 @@ function Summary({
   accountId,
   range,
   keys,
+  labels = metricNames,
 }: {
+  labels?: Record<string, string>;
   metrics: State["metrics"];
   accountId: string;
   range: number;
@@ -1371,20 +1548,11 @@ function Summary({
     <div className="summary-grid">
       {keys
         .map((key) => [
-          (
-            {
-              reach: "リーチ",
-              views: "閲覧数",
-              likes: "いいね",
-              comments: "コメント",
-              saved: "保存",
-              shares: "シェア",
-            } as Record<string, string>
-          )[key],
-          key === "saved" || key === "shares"
+          labels[key],
+          !["reach", "views"].includes(key)
             ? latestTotal(key)
             : dailyTotal(metrics, accountId, key, start, end),
-          key === "saved" || key === "shares"
+          !["reach", "views"].includes(key)
             ? "取得済み投稿の最新累計"
             : key === "reach"
               ? "日別合計・重複あり"
@@ -1405,7 +1573,9 @@ function Chart({
   metrics,
   range,
   defaultMetric,
+  labels = metricNames,
 }: {
+  labels?: Record<string, string>;
   metrics: State["metrics"];
   range: number;
   defaultMetric: string;
@@ -1430,7 +1600,7 @@ function Chart({
   return (
     <section className="panel chart-panel">
       <div className="section-title">
-        <h2>{key === "reach" ? "リーチ" : "閲覧数"}の推移</h2>
+        <h2>{labels[key]}の推移</h2>
         <div className="chart-controls">
           <span className="legend">
             <i />
@@ -1442,7 +1612,7 @@ function Chart({
             onChange={(e) => setKey(e.target.value)}
           >
             {defaultMetric !== "views" && <option value="reach">リーチ</option>}
-            <option value="views">閲覧数</option>
+            <option value="views">{labels.views}</option>
           </select>
         </div>
       </div>
@@ -1451,7 +1621,7 @@ function Chart({
           className="chart"
           viewBox="0 0 950 250"
           role="img"
-          aria-label={`${values.length}日分の${key === "reach" ? "リーチ" : "閲覧数"}推移`}
+          aria-label={`${values.length}日分の${labels[key]}推移`}
         >
           {[0, 1, 2, 3].map((i) => (
             <g key={i}>
@@ -1550,6 +1720,8 @@ function Composer({
   busy: boolean;
   onSave: (p: Partial<Post>, action?: string) => Promise<void>;
 }) {
+  const content = contentFor(platform);
+  const [videoScript, setVideoScript] = useState(initial?.videoScript || "");
   const [title, setTitle] = useState(
     initial?.title || plannedSlot?.title || "",
   );
@@ -1559,7 +1731,7 @@ function Composer({
   );
   const [aiBusy, setAIBusy] = useState(false);
   const [format, setFormat] = useState<Post["format"]>(
-    initial?.format || plannedSlot?.format || "image",
+    initial?.format || plannedSlot?.format || content.defaultFormat,
   );
   const [media, setMedia] = useState<Media[]>(initial?.media || []);
   const [tiktok, setTikTok] = useState<TikTokOptions>(() => ({
@@ -1574,6 +1746,7 @@ function Composer({
   );
   const [when, setWhen] = useState<"now" | "later">("later");
   const designSnapshot = JSON.stringify({
+    videoScript,
     title,
     caption,
     format,
@@ -1606,6 +1779,7 @@ function Composer({
       title,
       caption,
       studioDraft,
+      videoScript,
       ...(platform === "tiktok" ? { tiktok } : {}),
       format,
       media,
@@ -1682,7 +1856,13 @@ function Composer({
           id="post-title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="例：冬限定メニューの紹介"
+          placeholder={
+            platform === "tiktok"
+              ? "例：よくある失敗を実演で解説"
+              : platform === "facebook"
+                ? "例：導入事例と相談のご案内"
+                : "例：保存できる冬のチェックリスト"
+          }
           maxLength={100}
         />
         {format !== "video" && (
@@ -1724,6 +1904,20 @@ function Composer({
             の投稿連携は準備中です。原稿・画像を制作し、下書きとして保存できます。
           </p>
         )}
+        {format === "video" && (
+          <AIVideoScript
+            platform={platform}
+            accountId={accountId}
+            title={title}
+            script={videoScript}
+            planMonth={planMonth}
+            plannedSlot={plannedSlot}
+            disabled={busy}
+            onBusy={setAIBusy}
+            onScript={setVideoScript}
+            onCaption={setCaption}
+          />
+        )}
         <div className="field-label">投稿タイプ</div>
         <div className="format-tabs">
           <button
@@ -1741,7 +1935,7 @@ function Composer({
               setFormat("image");
             }}
           >
-            フィード
+            {formatLabel(platform, "image")}
           </button>
           <button
             type="button"
@@ -1754,7 +1948,7 @@ function Composer({
               setFormat("carousel");
             }}
           >
-            カルーセル
+            {formatLabel(platform, "carousel")}
           </button>
           {platform !== "instagram" ? (
             <button
@@ -1768,16 +1962,18 @@ function Composer({
                 setFormat("video");
               }}
             >
-              動画
+              {formatLabel(platform, "video")}
             </button>
           ) : (
             <span>
               リール <small>準備中</small>
             </span>
           )}
-          <span>
-            ストーリーズ <small>準備中</small>
-          </span>
+          {platform === "instagram" && (
+            <span>
+              ストーリーズ <small>準備中</small>
+            </span>
+          )}
         </div>
         <div className="field-label">
           メディア{" "}
@@ -1893,7 +2089,7 @@ function Composer({
             : "ドラッグまたは画像下のボタンで並べ替え。アップロード時にJPEGへ変換します。"}
         </p>
         <div className="field-label">
-          <label htmlFor="caption">キャプション</label>
+          <label htmlFor="caption">{content.captionLabel}</label>
           <span>AIで文章を調整できます</span>
         </div>
         <textarea
@@ -1902,7 +2098,7 @@ function Composer({
           rows={8}
           value={caption}
           onChange={(e) => setCaption(e.target.value)}
-          placeholder="届けたいことを、あなたの言葉で。"
+          placeholder={content.captionPlaceholder}
         />
         <div className="input-count">
           <span>ハッシュタグ {hashtags} / 30</span>
@@ -1911,6 +2107,7 @@ function Composer({
           </span>
         </div>
         <AIWriting
+          platform={platform}
           text={caption}
           accountId={accountId}
           disabled={busy}
@@ -2014,7 +2211,7 @@ function Composer({
       </section>
       <aside className="preview-column">
         <h2 className="preview-heading">プレビュー</h2>
-        <div className="instagram-preview">
+        <div className={`instagram-preview social-preview preview-${platform}`}>
           <div className="preview-profile">
             <span className="avatar">
               {accountName.slice(0, 1).toUpperCase() || "S"}
@@ -2022,6 +2219,11 @@ function Composer({
             <b>{accountName || socialName}</b>
             <span>•••</span>
           </div>
+          {platform === "facebook" && (
+            <div className="preview-caption">
+              {caption || content.captionPlaceholder}
+            </div>
+          )}
           <div className="preview-image">
             {media.length ? (
               <>
@@ -2050,28 +2252,43 @@ function Composer({
             ) : (
               <div className="preview-placeholder">
                 <span>＋</span>
-                <p>ここに画像が表示されます</p>
+                <p>
+                  {format === "video"
+                    ? "アップロードした動画が表示されます"
+                    : "ここに画像が表示されます"}
+                </p>
               </div>
             )}
           </div>
-          <div className="preview-reactions">
-            <span>♡</span>
-            <span>♧</span>
-            <span>⌁</span>
-            <span>♧</span>
+          <div className="preview-reactions" aria-hidden="true">
+            {(platform === "facebook"
+              ? ["いいね", "コメント", "シェア"]
+              : platform === "tiktok"
+                ? ["♡", "コメント", "シェア"]
+                : ["♡", "コメント", "シェア", "保存"]
+            ).map((label) => (
+              <span key={label}>{label}</span>
+            ))}
           </div>
-          <div className="preview-caption">
-            <b>{accountName || socialName}</b>{" "}
-            {caption || "キャプションのプレビュー"}
-          </div>
+          {platform !== "facebook" && (
+            <div className="preview-caption">
+              <b>{accountName || socialName}</b>{" "}
+              {caption || content.captionPlaceholder}
+            </div>
+          )}
         </div>
         <section className="panel publish-check">
           <h3>投稿前チェック</h3>
           {[
-            [valid ? "✓" : "○", "画像の枚数・形式"],
+            [
+              valid ? "✓" : "○",
+              format === "video"
+                ? "動画ファイル・長さ・公開設定"
+                : "画像の枚数・形式",
+            ],
             [
               [...caption].length <= 2200 ? "✓" : "!",
-              "キャプション 2,200文字以内",
+              `${content.captionLabel} 2,200文字以内`,
             ],
             [hashtags <= 30 ? "✓" : "!", "ハッシュタグ 30個以内"],
           ].map(([icon, label]) => (

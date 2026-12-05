@@ -1,3 +1,12 @@
+import { saveMonthlyReview, handoffReview } from "../../../lib/review-handoff";
+import { saveCampaign, expandCampaign } from "../../../lib/campaigns";
+import {
+  commentPosts,
+  commentThread,
+  replyComment,
+  adAccounts,
+  adReport,
+} from "../../../lib/instagram-engagement";
 import { tiktokCreator } from "../../../lib/zernio";
 import { publishingAvailable, zernioAccount } from "../../../lib/accounts";
 import {
@@ -140,6 +149,21 @@ async function handler(req: Request, context: Context) {
     }
     const a = await actor();
     if (req.method === "POST") originCheck(req);
+    if (route.startsWith("instagram/") && req.method === "POST") {
+      const input = await req.json();
+      if (!input || typeof input !== "object" || Array.isArray(input))
+        throw new AppError(400, "入力形式が不正です。");
+      const operations = {
+        "instagram/comments": commentPosts,
+        "instagram/thread": commentThread,
+        "instagram/reply": replyComment,
+        "instagram/ad-accounts": adAccounts,
+        "instagram/ad-report": adReport,
+      };
+      const operation = operations[route as keyof typeof operations];
+      if (!operation) throw new AppError(404, "機能が見つかりません。");
+      return NextResponse.json(await operation(a, input));
+    }
     if (route === "tiktok/creator" && req.method === "POST") {
       const b = await req.json();
       const account = await withState(a, false, (s) => {
@@ -367,6 +391,34 @@ async function handler(req: Request, context: Context) {
           message: "サンプルデータです。実際のInstagramには接続しません。",
         });
       return NextResponse.json(await runSync(a, id));
+    }
+    if (
+      (route === "campaigns" || route === "campaigns/expand") &&
+      req.method === "POST"
+    ) {
+      const body = await req.json();
+      if (!body || typeof body !== "object" || Array.isArray(body))
+        throw new AppError(400, "企画の形式が正しくありません。");
+      if (route === "campaigns/expand")
+        return NextResponse.json(await expandCampaign(a, body));
+      return NextResponse.json({
+        campaign: await withState(a, true, (s) => saveCampaign(s, a, body)),
+      });
+    }
+    if (
+      (route === "review/save" || route === "review/handoff") &&
+      req.method === "POST"
+    ) {
+      const body = await req.json();
+      if (!body || typeof body !== "object" || Array.isArray(body))
+        throw new AppError(400, "振り返りの形式が正しくありません。");
+      return NextResponse.json(
+        await withState(a, true, (s) =>
+          route === "review/save"
+            ? { review: saveMonthlyReview(s, a, body) }
+            : handoffReview(s, a, body),
+        ),
+      );
     }
     if (route === "strategy" && req.method === "POST") {
       const body = await req.json();

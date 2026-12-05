@@ -131,12 +131,23 @@ export function saveDraft(
         : slide;
     });
   }
+  const videoScript = input.videoScript ?? old?.videoScript;
+  if (
+    videoScript !== undefined &&
+    (typeof videoScript !== "string" || videoScript.length > 6000)
+  )
+    throw new AppError(
+      400,
+      "動画の制作台本は6,000文字以内で入力してください。",
+    );
   const post: Post = {
     id: old?.id || crypto.randomUUID(),
     accountId: accountId!,
     title: String(input.title || "").slice(0, 100),
     caption,
+    ...(videoScript !== undefined ? { videoScript } : {}),
     ...(studioDraft ? { studioDraft } : {}),
+    ...(old?.campaignId ? { campaignId: old.campaignId } : {}),
     format,
     media,
     ...(accountPlatform(account) === "tiktok" && input.tiktok

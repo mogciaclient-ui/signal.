@@ -1,20 +1,29 @@
 "use client";
+import { contentFor } from "../lib/social-content";
+import type { SocialPlatform } from "../lib/accounts";
 import { useState } from "react";
 import { aiApi, useAIConfig } from "./ai-client";
 export default function AIWriting({
   text,
+  platform = "instagram",
   accountId,
   disabled,
   onApply,
 }: {
   text: string;
+  platform?: SocialPlatform;
   accountId: string;
   disabled: boolean;
   onApply: (text: string) => void;
 }) {
   const { config, setConfig } = useAIConfig();
-  const [instruction, setInstruction] =
-    useState("読みやすく、自然な日本語に整えて");
+  const [instruction, setInstruction] = useState(
+    platform === "tiktok"
+      ? "短く、動画の要点が伝わる説明文に整えて"
+      : platform === "facebook"
+        ? "冒頭に要点を置き、案内と次の行動が伝わる文章に整えて"
+        : "冒頭の一文と保存・プロフィールへの導線を読みやすく整えて",
+  );
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [source, setSource] = useState("");
@@ -64,7 +73,9 @@ export default function AIWriting({
       >
         {busy ? "文章を調整中…" : "AIで文章を整える"}
       </button>
-      <small className="muted">Luna · 元の文章から事実を追加せずに調整</small>
+      <small className="muted">
+        {contentFor(platform).name}向け · 元の文章から事実を追加せずに調整
+      </small>
       {config && !config.ready && (
         <p className="note">OpenAIの接続設定が必要です。</p>
       )}

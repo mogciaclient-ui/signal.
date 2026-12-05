@@ -1,4 +1,8 @@
-import { findAccountPlan, platformName } from "./accounts";
+import { reviewActions } from "./review-handoff";
+import { selectionReady } from "./strategy-selections";
+import { hypothesisMetrics, newHypothesis } from "./strategy-hypotheses";
+import { contentFor } from "./social-content";
+import { findAccountPlan, platformName, accountPlatform } from "./accounts";
 import { createHash } from "node:crypto";
 import {
   AppError,
@@ -24,9 +28,11 @@ import { strategyEvidence } from "./strategy-evidence";
 import {
   parseVariants,
   parseWriting,
-  strategySchema,
+  strategySchemaFor,
+  videoDraftSchema,
+  parseVideoDraft,
   writingSchema,
-  reviewSchema,
+  reviewSchemaFor,
   draftSchema,
   parseDraft,
 } from "./ai-schema";
@@ -115,7 +121,8 @@ type Input = {
   instruction?: string;
   force?: boolean;
   slotId?: string;
-  format?: "image" | "carousel";
+  campaignId?: string;
+  format?: "image" | "carousel" | "video";
 };
 type Services = {
   store: typeof withState;
@@ -154,14 +161,18 @@ export async function generateAI(
     assertRole(actor, ["owner", "editor"]);
     if (input.accountId && !s.accounts.some((a) => a.id === input.accountId))
       throw new AppError(403, "このアカウントにはアクセスできません。");
+    const platform = accountPlatform(
+      s.accounts.find((a) => a.id === input.accountId),
+    );
+    const content = contentFor(platform);
     const p =
       findAccountPlan(s, input.month, input.accountId) ||
       blankStrategy(input.month);
     if (input.operation === "strategy") {
-      if (!p.objective || !p.audience || !p.offer || !p.pillars.length)
+      if (!selectionReady(p))
         throw new AppError(
           400,
-          "目的・相手・価値や強み・発信テーマを入力して保存してください。",
+          "目的・業種・届けたい相手・強み・発信テーマ・運用体制を選んで保存してください。",
         );
       if (p.monthlyPosts > 12)
         throw new AppError(
@@ -174,6 +185,24 @@ export async function generateAI(
           "計画が更新されています。再読み込みしてください。",
         );
     }
+    const allowedFormats = p.selections?.formats.length
+      ? p.selections.formats
+      : content.formats;
+    const campaign = input.campaignId
+      ? (s.workspace.strategies || [])
+          .flatMap((p) => p.campaigns || [])
+          .find((c) => c.id === input.campaignId)
+      : undefined;
+    if (
+      input.campaignId &&
+      (input.operation !== "draft" ||
+        !campaign ||
+        campaign.month !== input.month ||
+        !campaign.targets.some(
+          (t) => t.accountId === input.accountId && t.format === input.format,
+        ))
+    )
+      throw new AppError(400, "共通企画と展開先を確認してください。");
     const slot = input.slotId
       ? p.slots.find((s) => s.id === input.slotId)
       : undefined;
@@ -186,7 +215,7 @@ export async function generateAI(
       throw new AppError(400, "投稿のテーマを入力してください。");
     if (
       input.operation === "draft" &&
-      !["image", "carousel"].includes(input.format || "")
+      !content.formats.includes(input.format as "image" | "carousel" | "video")
     )
       throw new AppError(400, "投稿形式を選択してください。");
     let evidence = strategyEvidence(
@@ -196,6 +225,13 @@ export async function generateAI(
       Date.now(),
       demo(),
     );
+    if (platform === "tiktok")
+      evidence = {
+        ...evidence,
+        comparablePosts: 0,
+        reference: null,
+        basis: evidence.observedPosts ? "limited_data" : "hypothesis",
+      };
     const review =
       input.operation === "review"
         ? reviewEvidence(s, input.accountId || null, input.month, demo())
@@ -217,38 +253,89 @@ export async function generateAI(
       input.operation === "review" && !p.updatedAt
         ? null
         : JSON.parse(strategyBrief(p));
+    // Keep historical handoff snapshots in storage, but send a bounded latest
+    // summary and deduplicated actions so repeated transfers do not grow prompts.
+    if (brief?.reviewInputs?.length) {
+      const inputs = p.reviewInputs || [];
+      const latest = inputs[inputs.length - 1];
+      const actions = new Map<string, (typeof latest.actions)[number]>();
+      for (const entry of inputs)
+        for (const action of entry.actions) {
+          actions.delete(action.id);
+          actions.set(action.id, action);
+        }
+      brief.reviewInputs = [
+        {
+          sourceMonth: latest.sourceMonth,
+          reviewRevision: latest.reviewRevision,
+          summary: latest.summary.slice(0, 1000),
+          summaryTruncated: latest.summary.length > 1000,
+          actionsTruncated: actions.size > 12,
+          actions: [...actions.values()].slice(-12).map((a) => ({
+            decision: a.decision,
+            metric: a.metric,
+            title: a.title.slice(0, 120),
+            criterion: a.criterion.slice(0, 160),
+            truncated: a.title.length > 120 || a.criterion.length > 160,
+          })),
+        },
+      ];
+    }
     const context = {
       operation: input.operation,
       platform: platformName(s.accounts.find((a) => a.id === input.accountId)),
+      platformGuidance: {
+        rules: content.aiRules,
+        formats: allowedFormats,
+        metrics: content.checkMetrics,
+        review: content.reviewGuide,
+      },
+      campaign: campaign
+        ? {
+            title: campaign.title,
+            objective: campaign.objective,
+            audience: campaign.audience,
+            facts: campaign.facts,
+            cta: campaign.cta,
+          }
+        : undefined,
       slot: input.operation === "draft" ? slot : undefined,
       format: input.operation === "draft" ? input.format : undefined,
       brief,
       evidence: input.operation === "review" ? undefined : evidence,
       review,
-      text: input.text || "",
+      text: campaign ? "" : input.text || "",
       instruction: input.instruction || "",
       task:
         input.operation === "strategy"
-          ? `認知・信頼・相談の3案を作成。各案に${p.monthlyPosts}件の投稿を用意し、各投稿の役割・要点・CTAを具体化。案ごとに異なる狙いと流れにし、同じタイトルを使い回さない。期待する変化は数字を含めず仮説として表現。実績が不足する場合は検証前と明記。根拠は入力された商材・相手・強みのどれと関係するかを説明。`
+          ? `認知・信頼・相談の3案を作成。各案に${p.monthlyPosts}件の投稿を用意し、各投稿の役割・要点・CTAを具体化。案ごとに異なる狙いと流れにし、同じタイトルを使い回さない。期待する変化は数字を含めず仮説として表現。brief.reviewInputsは前月から人が採用した振り返り。stopの内容は繰り返さず、continueとadjustは検証する計画へ反映。前月の所見を今月の実績として扱わない。実績が不足する場合は検証前と明記。根拠は入力された商材・相手・強みのどれと関係するかを説明。`
           : input.operation === "draft"
-            ? `投稿案のタイトル・狙い・要点・CTAと月の方針から、投稿キャプションと各ページの見出し・本文・画像制作指示を作成。${input.format === "carousel" ? "2〜5ページのカルーセル" : "1ページのフィード"}。見出しは短く読みやすく。画像指示は文字・ロゴを含まない背景やイラストを具体的に記述。入力にない商品仕様・料金・実績は追加しない。`
+            ? input.format === "video"
+              ? "動画の説明文captionと、公開されない制作台本scriptを分けて作成。台本は冒頭のつかみ、展開、締め、各場面の映像・字幕・ナレーションと尺の目安を含める。用意が必要な撮影素材を明記し、素材や出演者が存在すると断定しない。説明文に台本を混ぜない。入力にない実績・料金・商品仕様を追加しない。動画そのものや音源は生成しない。"
+              : `投稿案のタイトル・狙い・要点・CTAと月の方針から、投稿キャプションと各ページの見出し・本文・画像制作指示を作成。${input.format === "carousel" ? "2〜5ページの" + content.formatLabels.carousel : "1ページの" + content.formatLabels.image}。見出しは短く読みやすく。画像指示は文字・ロゴを含まない背景やイラストを具体的に記述。入力にない商品仕様・料金・実績は追加しない。`
             : input.operation === "rewrite"
               ? "元の事実・条件を変えず、指定に沿って自然な投稿文へ整える。実績・料金・事例を追加しない。"
-              : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。briefがnullなら保存済みの計画・目標は未設定。投稿数の初期値を目標として比較しない。提案する投稿数は今後の仮案と明記。captionTruncatedがtrueの投稿は末尾やCTAの有無を判断しない。",
+              : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。briefがnullなら保存済みの計画・目標は未設定。投稿数の初期値を目標として比較しない。提案する投稿数は今後の仮案と明記。actionsには翌月に向けた「continue（続ける）・adjust（調整して試す）・stop（やめる）」を最大6件、titleと検証指標metric・判定方法criterion付きで整理。確定した成果ではなく改善仮説とする。captionTruncatedがtrueの投稿は末尾やCTAの有無を判断しない。",
     };
+    if (campaign)
+      context.task =
+        "campaignは保存済みの共通企画であり、今回の原稿の主題・対象・目的・確定事実・CTAの一次資料です。campaign.title・factsの内容を中心に、指定SNSへ表現を変えて展開してください。briefは月間方針の参考に限り、別のテーマ・商材・対象・CTAに置き換えないでください。campaign.ctaが対応不要なら、プロフィールへの誘導や相談CTAを追加しないでください。企画にない価格・機能・実績・行き先を追加しないでください。" +
+        context.task;
     const prompt = JSON.stringify(context),
       schema =
         input.operation === "strategy"
-          ? strategySchema
+          ? strategySchemaFor(platform, allowedFormats)
           : input.operation === "draft"
-            ? draftSchema
+            ? input.format === "video"
+              ? videoDraftSchema
+              : draftSchema
             : input.operation === "review"
-              ? reviewSchema
+              ? reviewSchemaFor(platform)
               : writingSchema;
     const key = createHash("sha256")
       .update(
         JSON.stringify({
-          version: 2,
+          version: input.operation === "review" ? 3 : 2,
           model,
           prompt,
           accountId: input.accountId || null,
@@ -301,6 +388,14 @@ export async function generateAI(
       request,
       prompt,
       schema,
+      guidance: JSON.stringify({
+        rules: content.aiRules,
+        task: context.task,
+        formats: allowedFormats,
+        metrics: content.checkMetrics,
+      }),
+      platform,
+      formats: allowedFormats,
       evidence,
       revision: p.revision,
       count: p.monthlyPosts,
@@ -321,6 +416,7 @@ export async function generateAI(
       deep,
       claim.prompt,
       claim.schema,
+      claim.guidance,
     );
     const actual = costUsd(
       model,
@@ -336,10 +432,34 @@ export async function generateAI(
       generatedAt: new Date().toISOString(),
       evidence: claim.evidence,
       ...(input.operation === "strategy"
-        ? { variants: parseVariants(completion.value, claim.count) }
+        ? {
+            variants: parseVariants(
+              completion.value,
+              claim.count,
+              claim.platform,
+              claim.formats,
+            ),
+          }
         : input.operation === "draft"
-          ? { draft: parseDraft(completion.value, input.format === "carousel") }
+          ? {
+              draft:
+                input.format === "video"
+                  ? parseVideoDraft(completion.value)
+                  : parseDraft(completion.value, input.format === "carousel"),
+            }
           : {
+              ...(input.operation === "review" &&
+              completion.value &&
+              typeof completion.value === "object" &&
+              "actions" in completion.value
+                ? {
+                    reviewActions: reviewActions(
+                      (completion.value as { actions: unknown }).actions,
+                      claim.platform,
+                      true,
+                    ),
+                  }
+                : {}),
               text: parseWriting(
                 completion.value,
                 input.operation === "review" ? 6000 : 2200,
@@ -445,6 +565,30 @@ export function selectAI(
     format: variant.posts[i].format,
     note: `狙い：${variant.posts[i].purpose}\n要点：\n${variant.posts[i].points.map((x) => `・${x}`).join("\n")}\nCTA：${variant.posts[i].cta}`,
   }));
+  const platform = accountPlatform(
+    s.accounts.find((account) => account.id === input.accountId),
+  );
+  const allowed = hypothesisMetrics(platform).map((m) => m.value);
+  const existing = p.hypotheses || [];
+  const proposed = variant.checks
+    .filter(
+      (check) =>
+        allowed.includes(check.metric) &&
+        !existing.some(
+          (h) =>
+            h.title === variant.thesis.slice(0, 300) &&
+            h.metric === check.metric &&
+            h.criterion === check.how.slice(0, 600),
+        ),
+    )
+    .slice(0, Math.max(0, Math.min(3, 12 - existing.length)))
+    .map((check, index) => ({
+      ...newHypothesis(platform, p.month, index),
+      title: variant.thesis.slice(0, 300),
+      metric: check.metric,
+      criterion: check.how.slice(0, 600),
+    }));
+  p.hypotheses = [...existing, ...proposed];
   p.ai.selected = variant.kind;
   p.revision++;
   p.updatedAt = new Date().toISOString();

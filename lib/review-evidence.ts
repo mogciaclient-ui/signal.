@@ -1,3 +1,5 @@
+import { contentFor } from "./social-content";
+import { accountPlatform } from "./accounts";
 import { jstDay, type State } from "./model";
 export function reviewEvidence(
   state: State,
@@ -17,7 +19,9 @@ export function reviewEvidence(
           jstDay(new Date(p.publishedAt)).startsWith(month) &&
           !/テスト|検証|\btest\b/i.test(p.title),
       );
-  const metricKeys = ["reach", "views", "saved", "shares", "likes", "comments"];
+  const metricKeys = contentFor(
+    accountPlatform(state.accounts.find((a) => a.id === accountId)),
+  ).checkMetrics.filter((key) => !key.startsWith("manual_"));
   const items = posts
     .slice()
     .sort((a, b) => a.publishedAt!.localeCompare(b.publishedAt!))

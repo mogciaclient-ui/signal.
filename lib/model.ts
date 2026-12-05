@@ -44,7 +44,9 @@ export type Post = {
   accountId: string;
   title: string;
   caption: string;
+  campaignId?: string;
   studioDraft?: StudioDraft;
+  videoScript?: string;
   format: "image" | "carousel" | "video";
   tiktok?: TikTokOptions;
   zernioPostId?: string;
@@ -78,10 +80,21 @@ export type TikTokOptions = {
   consentGiven: boolean;
 };
 export type TikTokCreator = {
-  creator: {nickname:string;canPostMore:boolean};
-  privacyLevels: {value:string;label:string}[];
-  commercialContentTypes: {value:string;label:string}[];
-  postingLimits: {maxVideoDurationSec:number;interactionSettings:Record<string,{enabled:boolean;required:boolean;default:boolean;label:string}|null>};
+  creator: { nickname: string; canPostMore: boolean };
+  privacyLevels: { value: string; label: string }[];
+  commercialContentTypes: { value: string; label: string }[];
+  postingLimits: {
+    maxVideoDurationSec: number;
+    interactionSettings: Record<
+      string,
+      {
+        enabled: boolean;
+        required: boolean;
+        default: boolean;
+        label: string;
+      } | null
+    >;
+  };
 };
 export type Event = {
   id: string;
@@ -110,7 +123,12 @@ export type Run = {
   error: string | null;
 };
 export type State = {
-  workspace: { id: string; name: string; approvalRequired: boolean; strategies?: StrategyPlan[] };
+  workspace: {
+    id: string;
+    name: string;
+    approvalRequired: boolean;
+    strategies?: StrategyPlan[];
+  };
   accounts: Account[];
   posts: Post[];
   events: Event[];
@@ -122,10 +140,97 @@ export type StrategySlot = {
   date: string;
   theme: string;
   title: string;
-  format: "image" | "carousel";
+  format: "image" | "carousel" | "video";
   note: string;
 };
+export type StrategySelections = {
+  version: 1;
+  goal: string;
+  industry: string;
+  ages: string[];
+  genders: string[];
+  region: string;
+  stage: string;
+  strengths: string[];
+  weeklyHours: string;
+  team: string;
+  horizon: string;
+  pace: string;
+  formats: ("image" | "carousel" | "video")[];
+  assets: string;
+  destination: string;
+  role: string;
+  facebookUse: string;
+  appearance: string;
+  duration: string;
+  keywords: string[];
+  themes: string[];
+  events: { id: string; date: string; kind: string }[];
+  supplement: string;
+};
+export type StrategyHypothesis = {
+  id: string;
+  title: string;
+  metric: string;
+  criterion: string;
+  dueDate: string;
+  status: "planned" | "observing" | "supported" | "rejected" | "inconclusive";
+  result: string;
+  decision: "pending" | "continue" | "adjust" | "stop";
+  basis: "hypothesis" | "manual" | "posts";
+  referencePostIds: string[];
+  updatedAt: string | null;
+};
+export type Campaign = {
+  id: string;
+  revision: number;
+  month: string;
+  sourceAccountId: string;
+  title: string;
+  objective: string;
+  audience: string;
+  facts: string;
+  cta: string;
+  targets: { accountId: string; format: Post["format"] }[];
+  updatedAt: string;
+};
+export type ReviewAction = {
+  id: string;
+  title: string;
+  decision: "continue" | "adjust" | "stop";
+  metric: string;
+  criterion: string;
+};
+export type MonthlyReview = {
+  revision: number;
+  summary: string;
+  actions: ReviewAction[];
+  sourceAIId?: string;
+  updatedAt: string;
+};
+export type ReviewHandoff = {
+  id: string;
+  sourceMonth: string;
+  reviewRevision: number;
+  summary: string;
+  actions: ReviewAction[];
+  sourceAIId?: string;
+  at: string;
+};
 export type StrategyPlan = {
+  review?: MonthlyReview;
+  reviewInputs?: ReviewHandoff[];
+  campaigns?: Campaign[];
+  selections?: StrategySelections;
+  hypotheses?: StrategyHypothesis[];
+  legacyBrief?: {
+    objective: string;
+    audience: string;
+    offer: string;
+    pillars: string[];
+    cta: string;
+    notes: string;
+  };
   accountId?: string;
   month: string;
   revision: number;
@@ -143,7 +248,18 @@ export type StrategyPlan = {
   aiResults?: AIResult[];
 };
 export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image";
-export type AIRequest = { id: string; key: string; at: string; status: "running" | "success" | "failed"; operation: AIOperation; model: string; reservedUsd: number; actualUsd?: number; inputTokens?: number; outputTokens?: number };
+export type AIRequest = {
+  id: string;
+  key: string;
+  at: string;
+  status: "running" | "success" | "failed";
+  operation: AIOperation;
+  model: string;
+  reservedUsd: number;
+  actualUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+};
 export type StudioDraft = {
   id?: string;
   signature?: string;
@@ -151,6 +267,7 @@ export type StudioDraft = {
   sourceMonth?: string;
   sourceSlotId?: string;
   caption: string;
+  videoScript?: string;
   slides: {
     headline: string;
     body: string;
@@ -158,27 +275,77 @@ export type StudioDraft = {
     background?: Media;
   }[];
 };
-export type AIResult = { accountId?: string | null; id: string; key: string; operation: AIOperation; model: string; generatedAt: string; variants?: StrategyVariant[]; text?: string; draft?: StudioDraft; media?: Media; evidence: StrategyEvidence };
+export type AIResult = {
+  accountId?: string | null;
+  id: string;
+  key: string;
+  operation: AIOperation;
+  model: string;
+  generatedAt: string;
+  variants?: StrategyVariant[];
+  text?: string;
+  draft?: StudioDraft;
+  media?: Media;
+  reviewActions?: ReviewAction[];
+  evidence: StrategyEvidence;
+};
 export type StrategyKind = "awareness" | "trust" | "inquiry";
 export type StrategyIdea = {
-  theme: string; title: string; purpose: string; points: string[];
-  cta: string; format: "image" | "carousel";
+  theme: string;
+  title: string;
+  purpose: string;
+  points: string[];
+  cta: string;
+  format: "image" | "carousel" | "video";
 };
 export type StrategyVariant = {
-  kind: StrategyKind; title: string; thesis: string; audienceProblem: string;
-  why: string; expectedChange: string; uncertainties: string[];
-  checks: { metric: "reach" | "views" | "saved" | "shares" | "manual_profile_views" | "manual_inquiries"; how: string; when: string }[];
+  kind: StrategyKind;
+  title: string;
+  thesis: string;
+  audienceProblem: string;
+  why: string;
+  expectedChange: string;
+  uncertainties: string[];
+  checks: {
+    metric:
+      | "reach"
+      | "views"
+      | "saved"
+      | "shares"
+      | "manual_profile_views"
+      | "manual_inquiries"
+      | "likes"
+      | "comments"
+      | "manual_link_clicks"
+      | "manual_watch_time"
+      | "manual_completion";
+    how: string;
+    when: string;
+  }[];
   posts: StrategyIdea[];
 };
 export type StrategyEvidence = {
   basis: "hypothesis" | "limited_data" | "historical_reference";
-  observedPosts: number; comparablePosts: number; spanDays: number;
-  reference: { metric: "reach"; low: number; high: number; horizonDays: 7 } | null;
+  observedPosts: number;
+  comparablePosts: number;
+  spanDays: number;
+  reference: {
+    metric: "reach";
+    low: number;
+    high: number;
+    horizonDays: 7;
+  } | null;
 };
 export type StrategyAI = {
-  id: string; generatedAt: string; provider: "openai"; model: string;
-  fingerprint: string; accountId: string | null;
-  evidence: StrategyEvidence; variants: StrategyVariant[]; selected?: StrategyKind;
+  id: string;
+  generatedAt: string;
+  provider: "openai";
+  model: string;
+  fingerprint: string;
+  accountId: string | null;
+  evidence: StrategyEvidence;
+  variants: StrategyVariant[];
+  selected?: StrategyKind;
 };
 export class AppError extends Error {
   constructor(

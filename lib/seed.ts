@@ -123,7 +123,7 @@ export function seed(): State {
     state.events.push({
       id: crypto.randomUUID(),
       postId: p.id,
-      actor: "MOGCIA 担当",
+      actor: "編集担当",
       kind: "created",
       message: "デモデータです。実際のInstagramには公開されません。",
       at: new Date(now - 86400000).toISOString(),

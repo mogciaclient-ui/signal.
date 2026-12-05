@@ -1,21 +1,21 @@
 "use client";
 import { useEffect, useId, useRef } from "react";
 import type { Account } from "../lib/model";
-import { accountPlatform, platformName } from "../lib/accounts";
+import { accountPlatform, platformNames, type SocialPlatform } from "../lib/accounts";
 
-function AccountLabel({ account }: { account?: Account }) {
-  const platform = accountPlatform(account);
+function AccountLabel({ account, fallback }: { account?: Account; fallback?: SocialPlatform }) {
+  const platform = account ? accountPlatform(account) : fallback || "instagram";
   return <>
     <span className={`avatar social-logo social-logo-${platform}`} aria-hidden="true"><img src={`/social/${platform}.png`} alt="" width="32" height="32" /></span>
     <span className="account-switch-copy">
-      <small>{platformName(account)}</small>
+      <small>{platformNames[platform]}</small>
       <b title={account?.username}>{account ? `${platform === "facebook" ? "" : "@"}${account.username}` : "未接続"}</b>
     </span>
   </>;
 }
 
-export default function AccountSwitcher({ accounts, value, busy, onChange }: {
-  accounts: Account[]; value: string; busy: boolean; onChange: (id: string) => void;
+export default function AccountSwitcher({ accounts, value, busy, onChange, platform }: {
+  accounts: Account[]; value: string; busy: boolean; onChange: (id: string) => void; platform?: SocialPlatform;
 }) {
   const root = useRef<HTMLDetailsElement>(null);
   const id = useId();
@@ -38,8 +38,8 @@ export default function AccountSwitcher({ accounts, value, busy, onChange }: {
     };
   }, []);
   return <details className="account-switch" ref={root}>
-    <summary aria-label={`SNSアカウント: ${platformName(selected)} ${selected?.username || "未接続"}`} aria-controls={id}>
-      <AccountLabel account={selected} />
+    <summary aria-label={`SNSアカウント: ${platformNames[selected ? accountPlatform(selected) : platform || "instagram"]} ${selected?.username || "未接続"}`} aria-controls={id}>
+      <AccountLabel account={selected} fallback={platform} />
       <svg className="account-switch-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="m7 10 5 5 5-5" stroke="currentColor" strokeWidth="1.5" /></svg>
     </summary>
     <div className="account-switch-menu" id={id} aria-label="接続したSNS">

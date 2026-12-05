@@ -1,12 +1,21 @@
 "use client";
+import StrategySelectionsForm from "./strategy-selections";
+import HypothesisBoard from "./hypothesis-board";
+import { selectionBrief } from "../lib/strategy-selections";
+import type { Post } from "../lib/model";
 import { useEffect, useState } from "react";
+import { contentFor, formatLabel } from "../lib/social-content";
+import type { SocialPlatform } from "../lib/accounts";
 import StrategyAI from "./strategy-ai";
-import Link from "next/link";
+import Link from "./social-link";
 import type { StrategyPlan, StrategySlot } from "../lib/model";
 import { blankStrategy, planSlots } from "../lib/strategy";
 
 export default function StrategyPlanner({
   plans,
+  initialMonth,
+  posts = [],
+  platform = "instagram",
   accountId,
   onRefresh,
   canEdit,
@@ -15,16 +24,24 @@ export default function StrategyPlanner({
   onDirtyChange,
 }: {
   onDirtyChange?: (dirty: boolean) => void;
+  initialMonth?: string;
   plans: StrategyPlan[];
+  posts?: Post[];
+  platform?: SocialPlatform;
   accountId?: string;
   onRefresh: () => Promise<void>;
   canEdit: boolean;
   connected: boolean;
   onSave: (plan: StrategyPlan) => Promise<StrategyPlan>;
 }) {
+  const content = contentFor(platform);
   const [plan, setPlan] = useState(
     () =>
-      plans.find((p) => p.month === blankStrategy().month) || blankStrategy(),
+      plans.find((p) => p.month === initialMonth) ||
+      (/^20\d{2}-(0[1-9]|1[0-2])$/.test(initialMonth || "")
+        ? blankStrategy(initialMonth)
+        : plans.find((p) => p.month === blankStrategy().month) ||
+          blankStrategy()),
   );
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
@@ -70,7 +87,7 @@ export default function StrategyPlanner({
     )
       return;
     try {
-      change({ slots: planSlots(plan) });
+      change({ slots: planSlots(plan, undefined, platform) });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -105,7 +122,10 @@ export default function StrategyPlanner({
             投稿や分析データがなくても大丈夫。誰に、何を届けるかを決めて、今月の計画をつくりましょう。
           </p>
           <small className="muted">
-            選択したSNSアカウントごとに計画を保存します。未接続でも計画を立てられます。
+            選択したSNSアカウントごとに計画を保存します。
+            {platform === "instagram"
+              ? "未接続でも計画を立てられます。"
+              : "接続したSNSアカウントごとに計画を立てます。"}
           </small>
         </div>
         <div className="strategy-save">
@@ -130,6 +150,35 @@ export default function StrategyPlanner({
           </button>
         </div>
       </section>
+      {!!plan.reviewInputs?.length && (
+        <section className="panel">
+          <h2>前月から引き継いだ振り返り</h2>
+          <p className="muted">
+            今月のAI提案にも参照されます。改善案は検証前の仮説であり、成果を保証するものではありません。
+          </p>
+          {plan.reviewInputs.map((r) => (
+            <details key={r.id}>
+              <summary>
+                {r.sourceMonth}の振り返り · 改善案 {r.actions.length}件
+              </summary>
+              <p className="caption-text">{r.summary}</p>
+              <ul>
+                {r.actions.map((a) => (
+                  <li key={a.id}>
+                    {a.decision === "continue"
+                      ? "続ける"
+                      : a.decision === "adjust"
+                        ? "調整して試す"
+                        : "やめる"}
+                    ：{a.title}
+                    <p>{a.criterion}</p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
+        </section>
+      )}
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -146,6 +195,7 @@ export default function StrategyPlanner({
         </p>
       )}
       <StrategyAI
+        platform={platform}
         onBusy={setBusy}
         plan={plan}
         accountId={accountId}
@@ -176,95 +226,63 @@ export default function StrategyPlanner({
                   </h2>
                   <span className="muted">途中でも保存できます</span>
                 </div>
-                <label className="strategy-field">
-                  実現したいこと
-                  <textarea
-                    rows={2}
-                    maxLength={500}
-                    placeholder="例：ホームページ制作の相談につなげる"
-                    value={plan.objective}
-                    onChange={(e) => change({ objective: e.target.value })}
-                    disabled={disabled}
-                  />
-                </label>
-                <label className="strategy-field">
-                  届けたい相手
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    placeholder="例：サイトの古さが気になり、どこから直すか悩んでいる店舗オーナー"
-                    value={plan.audience}
-                    onChange={(e) => change({ audience: e.target.value })}
-                    disabled={disabled}
-                  />
-                </label>
-                <label className="strategy-field">
-                  伝えたい価値・強み
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    placeholder="商品やサービスの強み、知ってほしいこと"
-                    value={plan.offer}
-                    onChange={(e) => change({ offer: e.target.value })}
-                    disabled={disabled}
-                  />
-                </label>
-                <label className="strategy-field">
-                  発信テーマ <small className="muted">1行に1つ・6つまで</small>
-                  <textarea
-                    rows={3}
-                    maxLength={725}
-                    placeholder={
-                      "よくあるお悩み\n見直しのヒント\nサービスの紹介"
-                    }
-                    value={plan.pillars.join("\n")}
-                    onChange={(e) =>
-                      change({ pillars: e.target.value.split("\n") })
-                    }
-                    disabled={disabled}
-                  />
-                </label>
-                <div className="strategy-field-row">
-                  <label className="strategy-field">
-                    月の投稿数
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      value={plan.monthlyPosts || ""}
-                      onChange={(e) =>
-                        change({ monthlyPosts: Number(e.target.value) })
-                      }
-                      disabled={disabled}
-                    />
-                  </label>
-                  <p className="muted">
-                    週1回なら、まずは月4件から。
-                    <br />
-                    無理なく続けられる数に。
-                  </p>
-                </div>
-                <label className="strategy-field">
-                  見た人にしてほしい行動
-                  <input
-                    maxLength={500}
-                    placeholder="例：プロフィールから相談フォームを開く"
-                    value={plan.cta}
-                    onChange={(e) => change({ cta: e.target.value })}
-                    disabled={disabled}
-                  />
-                </label>
-                <label className="strategy-field">
-                  運用メモ
-                  <textarea
-                    rows={2}
-                    maxLength={2000}
-                    placeholder="避けたい表現、トーン、キャンペーンなど"
-                    value={plan.notes}
-                    onChange={(e) => change({ notes: e.target.value })}
-                    disabled={disabled}
-                  />
-                </label>
+                <p className="strategy-help">{content.focus}</p>
+                <StrategySelectionsForm
+                  plan={plan}
+                  platform={platform}
+                  industry={
+                    plans
+                      .slice()
+                      .sort((a, b) =>
+                        (b.updatedAt || "").localeCompare(a.updatedAt || ""),
+                      )
+                      .find((p) => p.selections?.industry)?.selections?.industry
+                  }
+                  disabled={disabled}
+                  onChange={(selections) =>
+                    change({ selections, ...selectionBrief(selections) })
+                  }
+                />
+                {((!plan.selections && plan.updatedAt) || plan.legacyBrief) && (
+                  <details className="strategy-legacy">
+                    <summary>以前の自由入力の方針を見る</summary>
+                    <p className="note">
+                      選択式に切り替えても、以前の方針と投稿枠は保存されます。
+                    </p>
+                    <dl>
+                      {Object.entries(
+                        plan.legacyBrief || {
+                          objective: plan.objective,
+                          audience: plan.audience,
+                          offer: plan.offer,
+                          pillars: plan.pillars,
+                          cta: plan.cta,
+                          notes: plan.notes,
+                        },
+                      ).map(([key, value]) => (
+                        <div key={key}>
+                          <dt>
+                            {
+                              {
+                                objective: "目的",
+                                audience: "相手",
+                                offer: "強み",
+                                pillars: "テーマ",
+                                cta: "行動",
+                                notes: "メモ",
+                              }[key]
+                            }
+                          </dt>
+                          <dd>
+                            {Array.isArray(value)
+                              ? value.join("・")
+                              : value || "未設定"}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
+                )}
                 {aiControls}
                 <button
                   type="button"
@@ -285,6 +303,24 @@ export default function StrategyPlanner({
                   </h2>
                   <span className="muted">{plan.slots.length} 件の投稿枠</span>
                 </div>
+                <label className="strategy-choice-field">
+                  今月の投稿本数{" "}
+                  <select
+                    value={plan.monthlyPosts}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      change({ monthlyPosts: Number(e.target.value) })
+                    }
+                  >
+                    {[...new Set([2, 4, 8, 12, plan.monthlyPosts])]
+                      .sort((a, b) => a - b)
+                      .map((n) => (
+                        <option value={n} key={n}>
+                          月{n}件
+                        </option>
+                      ))}
+                  </select>
+                </label>
                 <p className="strategy-help">
                   テーマ・切り口・日付は自由に編集できます。ここで決めた日付は計画用で、公開の予約はStudioで行います。
                 </p>
@@ -293,7 +329,7 @@ export default function StrategyPlanner({
                     <span aria-hidden="true">◎</span>
                     <h3>データを待たずに、最初の計画を。</h3>
                     <p>
-                      目的・届けたい相手・発信テーマを入力して
+                      目的・相手・強み・発信テーマを選んで
                       <br />
                       「投稿枠をつくる」を押してください。
                     </p>
@@ -366,8 +402,11 @@ export default function StrategyPlanner({
                               }
                               disabled={disabled}
                             >
-                              <option value="image">画像1枚</option>
-                              <option value="carousel">カルーセル</option>
+                              {content.formats.map((format) => (
+                                <option value={format} key={format}>
+                                  {formatLabel(platform, format)}
+                                </option>
+                              ))}
                             </select>
                           </label>
                           {canEdit && connected && !dirty && plan.updatedAt ? (
@@ -396,7 +435,13 @@ export default function StrategyPlanner({
                             onChange={(e) =>
                               slotChange(slot.id, { note: e.target.value })
                             }
-                            placeholder="使いたい画像や伝えるポイント"
+                            placeholder={
+                              platform === "tiktok"
+                                ? "冒頭のつかみ・撮影素材・字幕・締めのCTA"
+                                : platform === "facebook"
+                                  ? "説明する内容・案内先URL・伝えるポイント"
+                                  : "表紙・各ページで伝える情報・保存の理由"
+                            }
                             disabled={disabled}
                           />
                         </label>
@@ -410,6 +455,14 @@ export default function StrategyPlanner({
               </section>
             </div>
             {aiResults}
+            <HypothesisBoard
+              month={plan.month}
+              platform={platform}
+              value={plan.hypotheses || []}
+              posts={posts}
+              disabled={disabled}
+              onChange={(hypotheses) => change({ hypotheses })}
+            />
           </>
         )}
       </StrategyAI>

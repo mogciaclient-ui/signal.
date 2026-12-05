@@ -1,4 +1,7 @@
 "use client";
+import { selectionReady } from "../lib/strategy-selections";
+import type { SocialPlatform } from "../lib/accounts";
+import { metricNames } from "../lib/social-content";
 import { useState, type ReactNode } from "react";
 import type { StrategyPlan } from "../lib/model";
 import { aiApi, useAIConfig } from "./ai-client";
@@ -7,16 +10,9 @@ const kinds = {
   trust: "信頼を育てる",
   inquiry: "相談につなげる",
 };
-const metrics = {
-  reach: "リーチ",
-  views: "閲覧数",
-  saved: "保存",
-  shares: "シェア",
-  manual_profile_views: "プロフィール閲覧（手動確認）",
-  manual_inquiries: "問い合わせ（手動確認）",
-};
 export default function StrategyAI({
   plan,
+  platform = "instagram",
   accountId,
   disabled,
   onPrepare,
@@ -26,12 +22,17 @@ export default function StrategyAI({
 }: {
   children: (controls: ReactNode, results: ReactNode) => ReactNode;
   plan: StrategyPlan;
+  platform?: SocialPlatform;
   accountId?: string;
   disabled: boolean;
   onPrepare: () => Promise<StrategyPlan>;
   onBusy: (busy: boolean) => void;
   onUpdate: (plan: StrategyPlan) => Promise<void>;
 }) {
+  const metrics: Record<string, string> = {
+    ...metricNames,
+    views: platform === "tiktok" ? "再生数" : "閲覧数",
+  };
   const { config, setConfig } = useAIConfig();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,7 +60,7 @@ export default function StrategyAI({
         <button
           type="button"
           className="button primary"
-          disabled={disabled || busy || !config?.ready}
+          disabled={disabled || busy || !config?.ready || !selectionReady(plan)}
           onClick={async () => {
             setBusy(true);
             onBusy(true);
@@ -86,6 +87,16 @@ export default function StrategyAI({
           {busy ? "AI案を作成中…" : "方針を保存してAIで3案つくる"}
         </button>
       </div>
+      {!plan.selections && plan.updatedAt && (
+        <p className="note">
+          現在は保存済みの旧方針を使用します。選択項目を変更すると、新しい方針に切り替わります。
+        </p>
+      )}
+      {!selectionReady(plan) && (
+        <p className="note">
+          AIで計画を作るには、目的・相手・強み・テーマを選んでください。選択式では業種・形式・週の時間・担当も必要です。途中の内容は保存できます。
+        </p>
+      )}
       {config && !config.ready && (
         <p className="note">OpenAIの接続設定が必要です。</p>
       )}
@@ -164,7 +175,7 @@ export default function StrategyAI({
                     if (
                       plan.slots.length &&
                       !window.confirm(
-                        "この案で保存済みの投稿計画を置き換えますか？",
+                        "この案で保存済みの投稿計画を置き換え、仮説候補を追加しますか？",
                       )
                     )
                       return;

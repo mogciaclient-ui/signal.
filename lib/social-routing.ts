@@ -1,0 +1,25 @@
+import { accountPlatform, type SocialPlatform } from "./accounts";
+import type { Account } from "./model";
+const platforms: SocialPlatform[] = ["instagram", "facebook", "tiktok"];
+export function socialRoute(path: string): { platform?: SocialPlatform; page: string } {
+  const [first, ...rest] = path.replace(/^\//, "").split("/");
+  if (platforms.includes(first as SocialPlatform)) {
+    const page = rest.join("/");
+    return { platform: first as SocialPlatform, page: page === "studio/comments" ? "/inbox" : page ? `/${page}` : "/dashboard" };
+  }
+  return { page: path === "/studio/comments" ? "/inbox" : path };
+}
+export function socialUrl(platform: SocialPlatform, href: string, accountId?: string): string {
+  if (!href.startsWith("/") || href.startsWith("//")) return href;
+  const u = new URL(href, "https://signal.invalid");
+  const route = socialRoute(u.pathname);
+  const page = route.page;
+  if (!["dashboard", "strategy", "studio", "inbox", "insight", "review", "settings"].includes(page.split("/")[1])) return href;
+  if (accountId) u.searchParams.set("account", accountId);
+  else u.searchParams.delete("account");
+  return `/${platform}${page}${u.search}${u.hash}`;
+}
+export function routeAccount(accounts: Account[], platform: SocialPlatform | undefined, requested: string | null, preferred: string): string {
+  const choices = platform ? accounts.filter(a => accountPlatform(a) === platform) : accounts;
+  return choices.find(a => a.id === requested)?.id || choices.find(a => a.id === preferred)?.id || choices[0]?.id || "";
+}

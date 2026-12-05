@@ -1,3 +1,6 @@
+import { hypothesisMetrics } from "./strategy-hypotheses";
+import { contentFor, type ContentFormat } from "./social-content";
+import type { SocialPlatform } from "./accounts";
 import { AppError, type StudioDraft, type StrategyVariant } from "./model";
 const str = (maxLength: number) => ({
   type: "string",
@@ -78,6 +81,8 @@ function strings(v: unknown, min: number, max: number, len: number) {
 export function parseVariants(
   value: unknown,
   count: number,
+  platform: SocialPlatform = "instagram",
+  selectedFormats?: ContentFormat[],
 ): StrategyVariant[] {
   const variants = (value as { variants?: unknown })?.variants;
   if (!Array.isArray(variants) || variants.length !== 3)
@@ -114,16 +119,7 @@ export function parseVariants(
       expectedChange,
       uncertainties: strings(v.uncertainties, 1, 4, 300),
       checks: v.checks.map((c: Record<string, unknown>) => {
-        if (
-          ![
-            "reach",
-            "views",
-            "saved",
-            "shares",
-            "manual_profile_views",
-            "manual_inquiries",
-          ].includes(String(c.metric))
-        )
+        if (!contentFor(platform).checkMetrics.includes(String(c.metric)))
           throw new AppError(502, "検証指標を確認できませんでした。");
         return {
           metric: c.metric as StrategyVariant["checks"][number]["metric"],
@@ -132,7 +128,11 @@ export function parseVariants(
         };
       }),
       posts: v.posts.map((p: Record<string, unknown>) => {
-        if (!["image", "carousel"].includes(String(p.format)))
+        if (
+          !(selectedFormats || contentFor(platform).formats).includes(
+            p.format as "image" | "carousel" | "video",
+          )
+        )
           throw new AppError(502, "投稿形式を確認できませんでした。");
         return {
           theme: text(p.theme, 120),
@@ -140,7 +140,7 @@ export function parseVariants(
           purpose: text(p.purpose, 140),
           points: strings(p.points, 1, 3, 120),
           cta: text(p.cta, 120),
-          format: p.format as "image" | "carousel",
+          format: p.format as "image" | "carousel" | "video",
         };
       }),
     };
@@ -177,4 +177,46 @@ export function parseDraft(value: unknown, carousel: boolean): StudioDraft {
       imagePrompt: text(p.imagePrompt, 800),
     })),
   };
+}
+
+export function strategySchemaFor(
+  platform: SocialPlatform,
+  selectedFormats?: ContentFormat[],
+) {
+  const schema = JSON.parse(JSON.stringify(strategySchema));
+  schema.properties.variants.items.properties.checks.items.properties.metric.enum =
+    contentFor(platform).checkMetrics;
+  schema.properties.variants.items.properties.posts.items.properties.format.enum =
+    selectedFormats || contentFor(platform).formats;
+  return schema;
+}
+export const videoDraftSchema = object({
+  caption: str(2200),
+  script: str(6000),
+});
+export function parseVideoDraft(value: unknown): StudioDraft {
+  const v = value as { caption: unknown; script: unknown };
+  const caption = text(v?.caption, 2200);
+  if ((caption.match(/#[^\s#]+/gu) || []).length > 30)
+    throw new AppError(502, "ハッシュタグが多すぎます。");
+  return { caption, videoScript: text(v?.script, 6000), slides: [] };
+}
+
+export function reviewSchemaFor(platform: SocialPlatform) {
+  return object({
+    text: str(6000),
+    actions: list(
+      object({
+        title: str(300),
+        decision: { type: "string", enum: ["continue", "adjust", "stop"] },
+        metric: {
+          type: "string",
+          enum: hypothesisMetrics(platform).map((m) => m.value),
+        },
+        criterion: str(600),
+      }),
+      0,
+      6,
+    ),
+  });
 }
