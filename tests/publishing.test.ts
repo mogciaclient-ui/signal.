@@ -136,3 +136,13 @@ test("Cloud Tasks never truncates the requested instant to an earlier second", a
     Object.assign(process.env, environment);
   }
 });
+
+test('a pause and resume during container preparation cannot publish the old reservation',async()=>{
+ const f=setup();f.post.contractEpoch='old-epoch';
+ f.services.adapter.containerStatus=async()=>{
+  f.post.status='draft';f.post.version++;f.post.contractEpoch='new-epoch';
+  return {id:'container-1',status_code:'FINISHED'};
+ };
+ await runPublish(f.a,f.post.id,f.services);
+ assert.equal(f.calls(),0);assert.notEqual(f.post.status,'published');
+});

@@ -1,3 +1,4 @@
+import {ContractStopped,assertWorkspaceContract} from '../../../lib/kagimo-contract';
 import { classifyPost, classifyPosts } from "../../../lib/post-classification";
 import { saveProfile } from "../../../lib/business-profile";
 import { importWebsite } from "../../../lib/website-profile";
@@ -120,6 +121,7 @@ async function handler(req: Request, context: Context) {
       const workspace =
         access.workspaces.find((w) => w.id === preferred) ||
         access.workspaces[0];
+      if(workspace)await assertWorkspaceContract(workspace.id);
       if (workspace)
         jar.set("signal-workspace", workspace.id, {
           httpOnly: true,
@@ -589,6 +591,7 @@ async function handler(req: Request, context: Context) {
     }
     throw new AppError(404, "APIが見つかりません。");
   } catch (error) {
+    if(error instanceof ContractStopped&&new URL(req.url).pathname.startsWith('/api/jobs/')){console.info(JSON.stringify({event:'contract_job_skipped',workspace:new URL(req.url).searchParams.get('workspace')}));return NextResponse.json({skipped:true,reason:'contract_stopped'});}
     const status = error instanceof AppError ? error.status : 500;
     console.error(
       JSON.stringify({

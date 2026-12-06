@@ -44,6 +44,7 @@ export type Media = {
   size?: number;
 };
 export type Post = {
+  contractEpoch?:string;
   planRef?:{month:string;slotId:string};
   classification?:{topic:string;purpose:string;source:"manual"|"ai";revision:number;at:string};
   placement?: "story";

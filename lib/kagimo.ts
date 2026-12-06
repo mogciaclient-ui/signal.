@@ -1,3 +1,4 @@
+import {assertWorkspaceContract} from './kagimo-contract';
 import {mappedIdentity,currentGrants} from './kagimo-identity';
 import {kagimoClient,kagimoSettings,exchangeKagimo} from './kagimo-oidc';
 import * as oidc from 'openid-client';
@@ -44,6 +45,7 @@ export async function finishKagimo(request:Request){
  const {tokens,claims,user,email,authTime,accessToken,refreshToken}=await exchangeKagimo(config,callback,{verifier:await reveal(flow.verifier_encrypted),state,nonce:flow.nonce});
  if(!await pilotSubjectAllowed(claims.sub))throw new AppError(403,'このアカウントはログイン連携の対象外です');
  const identity=await mappedIdentity(s.issuer,claims.sub,email,user.organizations);
+ await assertWorkspaceContract(identity.workspaces[0].id);
  const token=random();const [access,refresh]=await Promise.all([protect(accessToken),protect(refreshToken)]);
  const expires=new Date(Math.min(Date.now()+12*3600_000,authTime*1000+12*3600_000));
  const accessExpires=new Date(Date.now()+Math.min(tokens.expires_in||600,600)*1000);

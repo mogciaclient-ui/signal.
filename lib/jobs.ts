@@ -149,7 +149,7 @@ export async function runPublish(
       );
     await services.store(actor, true, (s) => {
       const p = getPost(s, id);
-      if (p.attempts !== post.attempts || p.publishRequestedAt)
+      if (p.status!=="publishing"||p.version!==post.version||p.contractEpoch!==post.contractEpoch||p.attempts !== post.attempts || p.publishRequestedAt)
         throw new AppError(409, "公開処理は既に実行されています。");
       p.publishRequestedAt = new Date().toISOString();
     });

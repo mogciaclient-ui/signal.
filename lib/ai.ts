@@ -1,3 +1,4 @@
+import {assertWorkspaceContract} from './kagimo-contract';
 import { classificationEvidence } from "./post-classification";
 import { editorialSlots, relatedPost } from "./editorial-plan";
 import { profileContext } from "./business-profile";
@@ -427,6 +428,7 @@ export async function generateAI(
     };
   let completion: AICompletion | undefined;
   try {
+    await assertWorkspaceContract(actor.workspaceId);
     completion = await services.complete(
       input.operation,
       deep,

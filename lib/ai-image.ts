@@ -1,3 +1,4 @@
+import {assertWorkspaceContract} from './kagimo-contract';
 import { assertContentEditor } from "./model";
 import { findAccountPlan } from "./accounts";
 import { createHash } from "node:crypto";
@@ -121,6 +122,7 @@ export async function generateImage(
   const requestId = claim.request!.id;
   let completion: Awaited<ReturnType<typeof completeImage>> | undefined;
   try {
+    await assertWorkspaceContract(actor.workspaceId);
     completion = await services.complete(
       prompt,
       createHash("sha256").update(actor.subject).digest("hex"),
