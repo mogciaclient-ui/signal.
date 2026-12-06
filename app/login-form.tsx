@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -26,42 +26,7 @@ export default function Login({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState("email");
-  const [remember, setRemember] = useState(false);
   const [message, setMessage] = useState("");
-  useEffect(() => {
-    let active = true;
-    let unsubscribe: (() => void) | undefined;
-    api("public-config")
-      .then(async (config) => {
-        if (!active) return;
-        if (config.demo || !config.firebase?.apiKey) return;
-        const [{ getApps, initializeApp }, { getAuth, onAuthStateChanged }] =
-          await Promise.all([import("firebase/app"), import("firebase/auth")]);
-        if (!active) return;
-        const app = getApps()[0] || initializeApp(config.firebase);
-        unsubscribe = onAuthStateChanged(getAuth(app), async (user) => {
-          unsubscribe?.();
-          if (!active || !user) return;
-          setBusy(true);
-          try {
-            await api("session", { idToken: await user.getIdToken() });
-            if (active) await onSuccess();
-          } catch {
-            if (active)
-              setError(
-                "保存されたセッションを復元できませんでした改めてログインしてください",
-              );
-          } finally {
-            if (active) setBusy(false);
-          }
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      unsubscribe?.();
-    };
-  }, [onSuccess]);
   return (
     <main className="login-page">
       <Link className="brand login-brand" href="/" aria-label="Signal. ホーム">
@@ -94,13 +59,13 @@ export default function Login({
               const config = await api("public-config");
               const [
                 { getApps, initializeApp },
-                { getAuth, signInWithEmailAndPassword, setPersistence, browserLocalPersistence, browserSessionPersistence },
+                { getAuth, signInWithEmailAndPassword, setPersistence, inMemoryPersistence },
               ] = await Promise.all([
                 import("firebase/app"),
                 import("firebase/auth"),
               ]);
               const app = getApps()[0] || initializeApp(config.firebase);
-              await setPersistence(getAuth(app), remember ? browserLocalPersistence : browserSessionPersistence);
+              await setPersistence(getAuth(app), inMemoryPersistence);
               const user = await signInWithEmailAndPassword(
                 getAuth(app),
                 email,
@@ -149,7 +114,6 @@ export default function Login({
             onChange={(e) => setPassword(e.target.value)}
             required
           />
-          <label className="login-remember"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />ログインしたままにする</label>
           {message && <p role="status" className="login-message">{message}</p>}
           {error && (
             <p role="alert" className="invalid">

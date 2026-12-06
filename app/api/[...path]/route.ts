@@ -95,10 +95,6 @@ async function handler(req: Request, context: Context) {
         sameSite: "lax",
         secure: process.env.NODE_ENV === "production",
         path: "/",
-        maxAge: Math.max(
-          0,
-          Math.min(3600, decoded.exp - Math.floor(Date.now() / 1000)),
-        ),
       });
       const preferred = jar.get("signal-workspace")?.value;
       const workspace =
