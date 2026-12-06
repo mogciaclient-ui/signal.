@@ -12,6 +12,7 @@ export type Notice = {
 };
 export type Access = {
   uid?: string;
+  admin?: boolean;
   operator: boolean;
   canManageNotices: boolean;
   workspaces: { id: string; name: string; role: Role }[];
@@ -35,10 +36,11 @@ export async function accessFor(
       subject,
     ]);
     const operator = await client.query(
-      "SELECT can_manage_notices FROM signal_operator.operators WHERE auth_subject=$1 AND active",
+      "SELECT can_manage_notices,is_admin FROM signal_operator.operators WHERE auth_subject=$1 AND active",
       [subject],
     );
-    const rows = await client.query(
+    const admin = operator.rows[0]?.is_admin === true;
+    const rows = admin ? await client.query("SELECT id,name,'admin' AS role FROM workspaces ORDER BY name,id") : await client.query(
       `SELECT w.id,w.name,m.role FROM memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.auth_subject=$1
       UNION ALL SELECT w.id,w.name,'operator' AS role FROM signal_operator.operator_assignments a JOIN workspaces w ON w.id=a.workspace_id JOIN signal_operator.operators o ON o.auth_subject=a.auth_subject AND o.active WHERE a.auth_subject=$1 AND a.active AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.workspace_id=a.workspace_id AND m.auth_subject=$1) ORDER BY name,id`,
       [subject],
@@ -46,6 +48,7 @@ export async function accessFor(
     await client.query("COMMIT");
     return {
       uid: subject,
+      admin,
       operator: !!operator.rowCount,
       canManageNotices: operator.rows[0]?.can_manage_notices === true,
       workspaces: rows.rows,
@@ -136,6 +139,13 @@ export async function manageNotice(
     db.release();
   }
 }
+export async function registeredOperators(subject: string, pool?: OperatorDatabase) {
+  if (demo()) return [];
+  const db = pool || database();
+  const admin = await db.query("SELECT auth_subject FROM signal_operator.operators WHERE auth_subject=$1 AND active AND is_admin",[subject]);
+  if (!admin.rowCount) throw new AppError(403,"運営管理者だけが運用代行を確認できます。");
+  return (await db.query("SELECT auth_subject AS uid,display_name AS name FROM signal_operator.operators WHERE active AND NOT is_admin ORDER BY display_name,auth_subject")).rows;
+}
 export async function workspaceOperators(
   actor: Actor,
   input?: Record<string, unknown>,
@@ -151,15 +161,8 @@ export async function workspaceOperators(
     await db.query("SELECT set_config('signal.auth_subject',$1,true)", [
       actor.subject,
     ]);
-    const m = await db.query(
-      "SELECT role FROM memberships WHERE workspace_id=$1 AND auth_subject=$2 FOR SHARE",
-      [actor.workspaceId, actor.subject],
-    );
-    if (m.rows[0]?.role !== "owner")
-      throw new AppError(
-        403,
-        "ワークスペースのオーナーだけが運営担当を設定できます。",
-      );
+    const administrator = await db.query("SELECT auth_subject FROM signal_operator.operators WHERE auth_subject=$1 AND active AND is_admin", [actor.subject]);
+    if (!administrator.rowCount) throw new AppError(403, "運営管理者だけが運用代行の割り当てを設定できます。");
     if (input) {
       const uid = input.uid;
       if (
@@ -205,7 +208,7 @@ export async function workspaceOperators(
       );
     }
     const result = await db.query(
-      "SELECT auth_subject AS uid FROM signal_operator.operator_assignments WHERE workspace_id=$1 AND active ORDER BY auth_subject",
+      "SELECT a.auth_subject AS uid,o.display_name AS name FROM signal_operator.operator_assignments a JOIN signal_operator.operators o ON o.auth_subject=a.auth_subject WHERE a.workspace_id=$1 AND a.active ORDER BY o.display_name,a.auth_subject",
       [actor.workspaceId],
     );
     await db.query("COMMIT");

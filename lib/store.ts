@@ -65,19 +65,16 @@ export async function withState<T>(
       actor.workspaceId,
     ]);
     if (!actor.system) {
-      const membership = await client.query(
-        "SELECT role FROM memberships WHERE workspace_id=$1 AND auth_subject=$2",
-        [actor.workspaceId, actor.subject],
-      );
-      if (membership.rows[0]) actor.role = membership.rows[0].role;
+      const registry = await client.query("SELECT is_admin FROM signal_operator.operators WHERE auth_subject=$1 AND active", [actor.subject]);
+      if (registry.rows[0]?.is_admin === true) actor.role = "admin";
       else {
-        const assignment = await client.query(
-          "SELECT a.auth_subject FROM signal_operator.operator_assignments a JOIN signal_operator.operators o ON o.auth_subject=a.auth_subject AND o.active WHERE a.workspace_id=$1 AND a.auth_subject=$2 AND a.active",
-          [actor.workspaceId, actor.subject],
-        );
-        if (!assignment.rowCount)
-          throw new AppError(403, "ワークスペースにアクセスできません。");
-        actor.role = "operator";
+        const membership = await client.query("SELECT role FROM memberships WHERE workspace_id=$1 AND auth_subject=$2", [actor.workspaceId, actor.subject]);
+        if (membership.rows[0]) actor.role = membership.rows[0].role;
+        else {
+          const assignment = await client.query("SELECT a.auth_subject FROM signal_operator.operator_assignments a JOIN signal_operator.operators o ON o.auth_subject=a.auth_subject AND o.active WHERE a.workspace_id=$1 AND a.auth_subject=$2 AND a.active", [actor.workspaceId, actor.subject]);
+          if (!assignment.rowCount) throw new AppError(403, "ワークスペースにアクセスできません。");
+          actor.role = "operator";
+        }
       }
     }
     const workspace = await client.query(

@@ -26,3 +26,8 @@ test("legacy pages and old comment URLs resolve to the same page in each SNS",()
  assert.deepEqual(socialRoute("/studio/comments"),{page:"/inbox"});
  assert.deepEqual(socialRoute("/tiktok"),{platform:"tiktok",page:"/dashboard"});
 });
+
+test("settings stays scoped to the selected SNS and account",()=>{
+ assert.equal(socialUrl("instagram","/settings","ig1"),"/instagram/settings?account=ig1");
+ assert.equal(socialUrl("facebook","/instagram/settings?connection=connected&account=ig1"),"/facebook/settings?connection=connected");
+});

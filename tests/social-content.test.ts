@@ -186,7 +186,8 @@ test("private video scripts persist in drafts and reject oversized input", () =>
     accountId: "1".repeat(24),
     profileId: "a".repeat(24),
   };
-  const body = zernioBody(actor, s.accounts[0], draft, []);
+  draft.media = [{id:crypto.randomUUID(),path:`workspaces/${actor.workspaceId}/video.mp4`,mime:"video/mp4",width:1080,height:1920,duration:10}];
+  const body = zernioBody(actor, s.accounts[0], draft, ["https://media.example.com/video.mp4"]);
   assert.equal(body.content, "公開文");
   assert.ok(!JSON.stringify(body).includes("撮影素材と字幕"));
   assert.throws(() =>

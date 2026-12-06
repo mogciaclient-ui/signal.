@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useRef, useState } from "react";
 import type { TikTokOptions, TikTokCreator } from "../lib/model";
 export const tiktokPrivacyLabels: Record<string, string> = {
@@ -110,7 +111,7 @@ export default function TikTokSettings({
           </button>
         </p>
       )}
-      {!creator && !error && <p className="muted">公開範囲を確認しています…</p>}
+      {!creator && !error && <SignalLoader size="section" message="公開範囲を確認しています…" />}
       {creator && (
         <>
           <p className="muted">投稿先：{creator.creator.nickname}</p>

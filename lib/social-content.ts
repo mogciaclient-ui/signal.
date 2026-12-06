@@ -9,9 +9,9 @@ export const socialContent = {
     formats: ["image", "carousel"] as ContentFormat[],
     defaultFormat: "image" as ContentFormat,
     formatLabels: {
-      image: "フィード画像",
-      carousel: "カルーセル",
-      video: "リール（準備中）",
+      image: "フィード",
+      carousel: "フィード",
+      video: "リール",
     },
     focus: "保存して見返せる情報と、世界観が伝わるビジュアルを。",
     publishGuide:

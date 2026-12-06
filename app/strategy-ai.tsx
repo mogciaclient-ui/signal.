@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { selectionReady } from "../lib/strategy-selections";
 import type { SocialPlatform } from "../lib/accounts";
 import { metricNames } from "../lib/social-content";
@@ -84,7 +85,7 @@ export default function StrategyAI({
             }
           }}
         >
-          {busy ? "AI案を作成中…" : "方針を保存してAIで3案つくる"}
+          {busy ? <SignalLoader size="inline" /> : "方針を保存してAIで3案つくる"}
         </button>
       </div>
       {!plan.selections && plan.updatedAt && (

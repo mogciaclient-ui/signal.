@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import ReviewHandoff from "./review-handoff";
 import { contentFor } from "../lib/social-content";
 import type { SocialPlatform } from "../lib/accounts";
@@ -94,7 +95,7 @@ export default function AIReview({
             }
           }}
         >
-          {busy ? "振り返りを作成中…" : "AIで振り返る"}
+          {busy ? <SignalLoader size="inline" /> : "AIで振り返る"}
         </button>
         <small className="muted">
           Sol · 同じデータの分析は保存済みの結果を再利用

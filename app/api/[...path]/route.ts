@@ -1,7 +1,10 @@
-import { startSocialConnect, finishSocialConnect } from "../../../lib/social-connect";
+import { checkConnection } from "../../../lib/connection-health";
+import { setApprovalPolicy } from "../../../lib/workspace-policy";
+import { startSocialConnect, finishSocialConnect, connectPlatform } from "../../../lib/social-connect";
 import { deletePublishedPost } from "../../../lib/delete-post";
 import {
   accessFor,
+  registeredOperators,
   noticeFor,
   manageNotice,
   workspaceOperators,
@@ -86,7 +89,13 @@ async function handler(req: Request, context: Context) {
     if (route === "session" && req.method === "POST") {
       originCheck(req);
       const body = await req.json();
-      const decoded = await adminAuth().verifyIdToken(body.idToken);
+      let decoded;
+      try { decoded = await adminAuth().verifyIdToken(body.idToken); }
+      catch(error) {
+        const code=(error as {code?:string}).code;
+        if(["auth/argument-error","auth/invalid-id-token","auth/id-token-expired","auth/user-disabled"].includes(code||"")) throw new AppError(401,"ログイン情報を確認できません。改めてログインしてください");
+        throw error;
+      }
       const access = await accessFor(decoded.sub);
       if (!access.workspaces.length && !access.operator)
         throw new AppError(403, "ワークスペースへの招待が必要です。");
@@ -212,10 +221,11 @@ async function handler(req: Request, context: Context) {
         jar.set("signal-workspace", result.workspaceId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" });
         return NextResponse.redirect(new URL(`/${result.platform}/settings?connection=${result.status}`, process.env.APP_URL || url.origin));
       } catch {
-        const platform = ["instagram", "facebook", "tiktok"].includes(url.searchParams.get("signal_platform") || "") ? url.searchParams.get("signal_platform") : "instagram";
+        const platform = ["instagram","facebook","tiktok"].includes(url.searchParams.get("signal_platform") || "") ? url.searchParams.get("signal_platform") : "instagram";
         return NextResponse.redirect(new URL(`/${platform}/settings?connection=failed`, process.env.APP_URL || url.origin));
       } finally { jar.delete("signal-connect"); }
     }
+    if (route === "operator/registry" && req.method === "GET") return NextResponse.json({ operators: await registeredOperators(await sessionSubject()) });
     const a = await actor();
     if (req.method === "POST") originCheck(req);
     if (route.startsWith("instagram/") && req.method === "POST") {
@@ -246,6 +256,7 @@ async function handler(req: Request, context: Context) {
         await tiktokCreator(a, account, b.video === true),
       );
     }
+    if (route === "connections/check" && req.method === "POST") return NextResponse.json({ check: await checkConnection(a,(await req.json()).accountId) });
     if (route === "connections/start" && req.method === "POST") {
       const body = await req.json();
       const result = await startSocialConnect(a, body.platform, process.env.APP_URL || url.origin, undefined, body.accountId, body.instagramMethod);
@@ -253,10 +264,12 @@ async function handler(req: Request, context: Context) {
       return NextResponse.json({ authUrl: result.authUrl });
     }
     if (route === "integrations/zernio" && req.method === "POST") {
-      await withState(a, false, () => assertRole(a, ["owner"]));
-      const accounts = await listZernioAccounts(a);
+      await withState(a, false, () => assertRole(a, ["owner","operator"]));
+      const input = await req.json();
+      const platform = input.platform === undefined ? undefined : connectPlatform(input.platform);
+      const accounts = (await listZernioAccounts(a)).filter(account => !platform || account.platform === platform);
       return NextResponse.json(
-        await withState(a, true, (s) => importZernioAccounts(s, a, accounts)),
+        await withState(a, true, (s) => importZernioAccounts(s, a, accounts.filter(remote=>s.accounts.some(account=>!account.replacedBy && account.zernio?.accountId===remote._id)))),
       );
     }
     if (route === "ai/config")
@@ -294,7 +307,7 @@ async function handler(req: Request, context: Context) {
     }
     if (route === "oauth/start") {
       if (demo()) throw new AppError(400, "デモではFacebookに接続しません。");
-      return NextResponse.redirect(await startOAuth(a));
+      return NextResponse.redirect(await startOAuth(a, url.searchParams.get("accountId") || undefined));
     }
     if (route === "oauth/callback") {
       await finishOAuth(a, url);
@@ -337,7 +350,7 @@ async function handler(req: Request, context: Context) {
           void tokenEncrypted;
           return safe;
         }),
-        zernioReady: a.role === "owner" && zernioConfigured(a),
+        zernioReady: ["admin","owner","operator"].includes(a.role) && zernioConfigured(a),
         role: a.role,
         demo: demo(),
       });
@@ -393,7 +406,7 @@ async function handler(req: Request, context: Context) {
           "8MB以内のJPEGまたはPNG画像を選択してください。",
         );
       return NextResponse.json(
-        await saveMedia(a, Buffer.from(await file.arrayBuffer())),
+        await saveMedia(a, Buffer.from(await file.arrayBuffer()), form.get("placement") === "story"),
       );
     }
     if (parts[0] === "media" && req.method === "GET") {
@@ -521,15 +534,14 @@ async function handler(req: Request, context: Context) {
     if (route === "workspace" && req.method === "POST") {
       const b = await req.json();
       await withState(a, true, (s) => {
-        assertRole(a, ["owner"]);
-        s.workspace.approvalRequired = !!b.approvalRequired;
+        setApprovalPolicy(s,a,b.approvalRequired);
       });
       return NextResponse.json({ ok: true });
     }
     if (route === "disconnect" && req.method === "POST") {
       const b = await req.json();
       await withState(a, true, (s) => {
-        assertRole(a, ["owner"]);
+        assertRole(a, ["owner","operator"]);
         const account = s.accounts.find((x) => x.id === b.accountId);
         if (!account) throw new AppError(404, "接続がありません。");
         account.tokenEncrypted = undefined;

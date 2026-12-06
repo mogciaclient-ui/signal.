@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useRef, useState } from "react";
 import type { Media, StrategySlot, StudioDraft } from "../lib/model";
 import { aiApi, useAIConfig } from "./ai-client";
@@ -117,7 +118,7 @@ export default function AIStudio(p: Props) {
             })
           }
         >
-          {busy ? "制作中…" : "AIで原稿を作る"}
+          {busy ? <SignalLoader size="inline" /> : "AIで原稿を作る"}
         </button>
       </div>
       {error && (
@@ -239,7 +240,7 @@ export default function AIStudio(p: Props) {
               }
             >
               {busy
-                ? "制作中…"
+                ? <SignalLoader size="inline" />
                 : slide.background
                   ? "背景を生成・更新"
                   : "このページの背景を生成"}

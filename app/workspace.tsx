@@ -1,11 +1,14 @@
 "use client";
-import { canDeleteFacebookPost, publishedPostUrl } from "../lib/post-actions";
+import { SignalLoader } from "../components/SignalLoader";
+import { SidebarIcon } from "../components/SidebarIcon";
+import { storyMetricLabels } from "../lib/instagram-stories";
+import { canDeleteFacebookPost } from "../lib/post-actions";
 import CampaignPlanner from "./campaign-planner";
 import AIVideoScript from "./ai-video-script";
 import { contentFor, formatLabel, metricNames } from "../lib/social-content";
 import InstagramComments from "./instagram-comments";
 import InstagramAds from "./instagram-ads";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link, { SocialNavigationContext } from "./social-link";
 import { socialRoute, socialUrl, routeAccount } from "../lib/social-routing";
@@ -33,7 +36,6 @@ import {
   accountPlatform,
   directInstagram,
   publishingAvailable,
-  platformName,
   plansForAccount,
   storedAccount,
   platformNames,
@@ -122,9 +124,12 @@ export default function Workspace() {
   const [login, setLogin] = useState(false);
   const [menu, setMenu] = useState(false);
   const [range, setRange] = useState(30);
+  const [reportNow] = useState(() => Date.now());
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [calendar, setCalendar] = useState(false);
+  const [postKind, setPostKind] = useState("all");
+  const [postSort, setPostSort] = useState("published-desc");
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState("");
   const [pages, setPages] = useState<
@@ -153,7 +158,7 @@ export default function Workspace() {
             events: [],
             metrics: [],
             runs: [],
-            role: "operator",
+            role: access.admin ? "admin" : "operator",
             demo: false,
             access,
           };
@@ -203,7 +208,7 @@ export default function Workspace() {
   const platform = route.platform || accountPlatform(account);
   const scopedAccount =
     data &&
-    data.accounts.filter((a) => accountPlatform(a) === platform).length > 1
+    data.accounts.filter((a) => !a.replacedBy && accountPlatform(a) === platform).length > 1
       ? accountId
       : undefined;
   const socialName = platformNames[platform];
@@ -211,7 +216,7 @@ export default function Workspace() {
     return socialUrl(platform, href, scopedAccount);
   }
   useEffect(() => {
-    if (!data || route.platform) return;
+    if (!data || route.platform || pathname === "/operator") return;
     router.replace(
       socialUrl(
         platform,
@@ -233,7 +238,7 @@ export default function Workspace() {
     if (
       data?.access?.operator &&
       !data.workspace.id &&
-      pathname !== "/operator"
+      pathname !== "/operator" && pathname !== "/settings"
     )
       router.replace("/operator");
   }, [data, pathname, router]);
@@ -254,7 +259,7 @@ export default function Workspace() {
     setBusy(true);
     setError("");
     try {
-      const result = await api("integrations/zernio", {});
+      const result = await api("integrations/zernio", { platform });
       await load();
       setNotice(`${result.imported}件のSNS接続を反映しました。`);
     } catch (error) {
@@ -294,7 +299,7 @@ export default function Workspace() {
     clean.delete("account");
     const targetPlatform = accountPlatform(target);
     const targetAccount =
-      data.accounts.filter((a) => accountPlatform(a) === targetPlatform)
+      data.accounts.filter((a) => !a.replacedBy && accountPlatform(a) === targetPlatform)
         .length > 1
         ? target.id
         : undefined;
@@ -309,20 +314,28 @@ export default function Workspace() {
   const posts = data?.posts.filter((p) => p.accountId === accountId && !p.deletedAt) || [];
   const metrics = data?.metrics.filter((m) => m.accountId === accountId) || [];
   const edit =
+    data?.role === "admin" ||
     data?.role === "owner" ||
     data?.role === "editor" ||
     data?.role === "operator";
-  const approve = data?.role === "owner" || data?.role === "approver";
-  async function connectSocial(platform: "instagram" | "facebook" | "tiktok", instagramMethod: "instagram_login" | "facebook_login" = "instagram_login") {
+  const approve = data?.role === "admin" || data?.role === "owner" || data?.role === "approver";
+  const managePolicy = data?.role === "admin" || data?.role === "operator";
+  const canConnect = managePolicy || data?.role === "owner";
+  async function connectSocial(platform: "instagram" | "facebook" | "tiktok", instagramMethod: "instagram_login" | "facebook_login" = "instagram_login", targetAccountId?: string) {
     if (dirty && !window.confirm("保存していない変更があります。SNSの接続画面へ移動しますか？")) return;
     setBusy(true); setError("");
     try {
-      const result = await api("connections/start", { platform, ...(platform === "instagram" ? { instagramMethod, ...(instagramMethod === "facebook_login" ? { accountId: account?.id } : {}) } : {}) });
+      const result = await api("connections/start", { platform, ...(platform === "instagram" ? { instagramMethod } : {}), ...(targetAccountId ? { accountId: targetAccountId } : {}) });
       window.location.assign(result.authUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : "SNSの接続を開始できませんでした");
       setBusy(false);
     }
+  }
+  async function verifyConnection(id: string) {
+    setBusy(true); setError("");
+    try { const result=await api("connections/check",{accountId:id}); setNotice(result.check.message); await load(); }
+    catch(e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   async function deleteFacebookPost(post: Post) {
     if (!window.confirm(`「${post.title || "タイトル未設定"}」をFacebookから削除しますか？\n投稿とコメント・リアクションが削除されます。この操作は取り消せません。`)) return;
@@ -364,11 +377,11 @@ export default function Workspace() {
       setBusy(false);
     }
   }
-  async function sync() {
+  async function sync(targetAccountId = accountId) {
     setBusy(true);
     setError("");
     try {
-      const r = await api("sync", { accountId });
+      const r = await api("sync", { accountId: targetAccountId });
       setNotice(
         r.message || `投稿${r.imported}件・指標${r.metrics}件を同期しました。`,
       );
@@ -471,7 +484,7 @@ export default function Workspace() {
                         setDirty(false);
                         setAccountId("");
                         setSelected("");
-                        router.push("/instagram/dashboard");
+                        router.push(pathname === "/settings" ? "/instagram/settings" : "/instagram/dashboard");
                         await load();
                       } catch (error) {
                         setError((error as Error).message);
@@ -506,7 +519,7 @@ export default function Workspace() {
                   onClick={() => setMenu(false)}
                   className={`nav-link ${active === href ? "active" : ""}`}
                 >
-                  <span className="nav-icon">{icon}</span>
+                  <span className="nav-icon"><SidebarIcon path={href} fallback={icon} /></span>
                   <span>
                     <b>{en}</b>
                     <small>{ja}</small>
@@ -561,7 +574,7 @@ export default function Workspace() {
           </aside>
           <header className="page-header">
             <div>
-              <div className="overline">{`${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
+              <div className="overline">{pathname === "/settings" ? `${data?.workspace.name || "WORKSPACE"} · ${socialName.toUpperCase()} SETTINGS` : `${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
               <h1>
                 <b className="page-title-name">
                   {pathname === "/operator"
@@ -642,7 +655,7 @@ export default function Workspace() {
               </div>
             ) : null}
           </header>
-          {error && (
+          {error && data && (
             <div className="alert error" role="alert">
               <span>{error}</span>
               <button onClick={() => setError("")} aria-label="エラーを閉じる">
@@ -659,14 +672,7 @@ export default function Workspace() {
             </div>
           )}
           {!data ? (
-            <div className="panel empty">
-              {error
-                ? "設定を確認してから再読み込みしてください。"
-                : "ワークスペースを読み込んでいます…"}
-              <button className="button" onClick={load}>
-                再読み込み
-              </button>
-            </div>
+            <SignalLoader key={error ? "error" : "loading"} size="page" error={error ? {code:"WORKSPACE_LOAD_FAILED"} : null} onRetry={() => void load()} />
           ) : (
             <>
               {pathname.startsWith("/insight") && instagramContext && (
@@ -885,7 +891,7 @@ export default function Workspace() {
                                 {date(p.scheduledAt)}
                               </span>
                               <span>
-                                <small>{formatLabel(platform, p.format)}</small>
+                                <small>{p.placement === "story" ? "ストーリーズ" : formatLabel(platform, p.format)}</small>
                                 <b>{p.title || "タイトル未設定"}</b>
                               </span>
                               <Badge status={p.status} />
@@ -960,6 +966,7 @@ export default function Workspace() {
                     accountName={account?.username || ""}
                     socialName={socialName}
                     publishingEnabled={supported}
+                    storyEnabled={account?.provider === "zernio"}
                     platform={platform}
                     onDirtyChange={setDirty}
                     initial={currentEdit}
@@ -1009,6 +1016,7 @@ export default function Workspace() {
               {pathname.startsWith("/studio") && currentTab === "posts" && (
                 <section className="panel posts-panel">
                   <div className="list-toolbar">
+                    <div className="posts-filter-row">
                     <div className="filter-tabs">
                       {[
                         "all",
@@ -1033,13 +1041,24 @@ export default function Workspace() {
                         </button>
                       ))}
                     </div>
-                    <div className="list-tools">
                       <input
                         aria-label="投稿を検索"
                         placeholder="投稿を検索"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                       />
+                    </div>
+                    <div className="list-tools">
+                      {platform === "instagram" && <select aria-label="投稿形式で絞り込み" value={postKind} onChange={e=>setPostKind(e.target.value)}>
+                        <option value="all">すべての形式</option><option value="feed">フィード</option><option value="reel">リール</option><option value="story">ストーリーズ</option>
+                      </select>}
+                      <select aria-label="投稿の並べ替え" value={postSort} onChange={e=>setPostSort(e.target.value)}>
+                        <option value="published-desc">公開日時：新しい順</option>
+                        <option value="published-asc">公開日時：古い順</option>
+                        <option value="updated-desc">更新日時：新しい順</option>
+                        <option value="updated-asc">更新日時：古い順</option>
+                        <option value="title-asc">投稿名順</option>
+                      </select>
                       <button
                         className="button small"
                         onClick={() => setCalendar(!calendar)}
@@ -1053,6 +1072,7 @@ export default function Workspace() {
                       posts={posts.filter(
                         (p) =>
                           (filter === "all" || p.status === filter) &&
+                          (postKind === "all" || (postKind === "story" ? p.placement === "story" : p.placement !== "story" && (postKind === "reel" ? p.format === "video" : p.format !== "video"))) &&
                           p.title.includes(search),
                       )}
                     />
@@ -1064,13 +1084,13 @@ export default function Workspace() {
                             <th>投稿</th>
                             <th>タイプ</th>
                             <th>ステータス</th>
-                            <th>公開日時（日本時間）</th>
+                            <th>公開日時</th>
                             <th>
                               {accountPlatform(account) === "tiktok"
                                 ? "閲覧数"
                                 : "リーチ"}
                             </th>
-                            <th>{instagramContext ? "保存" : "いいね"}</th>
+                            <th>{instagramContext ? "保存／返信" : "いいね"}</th>
                             <th>操作</th>
                           </tr>
                         </thead>
@@ -1079,11 +1099,18 @@ export default function Workspace() {
                             .filter(
                               (p) =>
                                 (filter === "all" || p.status === filter) &&
+                          (postKind === "all" || (postKind === "story" ? p.placement === "story" : p.placement !== "story" && (postKind === "reel" ? p.format === "video" : p.format !== "video"))) &&
                                 (p.title + p.caption).includes(search),
                             )
-                            .sort((a, b) =>
-                              b.updatedAt.localeCompare(a.updatedAt),
-                            )
+                            .sort((a, b) => {
+                              if (postSort === "title-asc") return a.title.localeCompare(b.title, "ja") || a.id.localeCompare(b.id);
+                              const published = postSort.startsWith("published");
+                              const left = published ? a.publishedAt || a.scheduledAt : a.updatedAt;
+                              const right = published ? b.publishedAt || b.scheduledAt : b.updatedAt;
+                              if (!left || !right) return left ? -1 : right ? 1 : a.id.localeCompare(b.id);
+                              const order = Date.parse(left) - Date.parse(right);
+                              return (postSort.endsWith("asc") ? order : -order) || a.id.localeCompare(b.id);
+                            })
                             .map((p) => (
                               <tr
                                 key={p.id}
@@ -1112,10 +1139,11 @@ export default function Workspace() {
                                         {p.lastError ||
                                           `最終更新 ${date(p.updatedAt)}`}
                                       </small>
+                                      {p.placement === "story" && <small>{p.storyExpired ? "公開終了" : "ストーリーズ"}</small>}
                                     </div>
                                   </div>
                                 </td>
-                                <td>{formatLabel(platform, p.format)}</td>
+                                <td className="post-format-cell">{p.placement === "story" ? "ストーリーズ" : formatLabel(platform, p.format)}</td>
                                 <td>
                                   <Badge status={p.status} />
                                 </td>
@@ -1136,7 +1164,7 @@ export default function Workspace() {
                                     latestPostMetric(
                                       metrics,
                                       p.id,
-                                      instagramContext ? "saved" : "likes",
+                                      instagramContext ? p.placement === "story" ? "replies" : "saved" : "likes",
                                     ),
                                   )}
                                 </td>
@@ -1172,11 +1200,6 @@ export default function Workspace() {
                                         編集
                                       </Link>
                                     ) : null}
-                                    {publishedPostUrl(account, p) && (
-                                      <a className="button small" href={publishedPostUrl(account, p)!} target="_blank" rel="noopener noreferrer">
-                                        {platformName(account)}で開く
-                                      </a>
-                                    )}
                                     {canDeleteFacebookPost(account, p, data.role) && (
                                       <button className="text-link post-delete" disabled={busy} onClick={() => deleteFacebookPost(p)}>投稿を削除</button>
                                     )}
@@ -1252,7 +1275,7 @@ export default function Workspace() {
                           <Badge status={p.status} />
                           <small>
                             {date(p.scheduledAt)} ·{" "}
-                            {formatLabel(platform, p.format)}
+                            {p.placement === "story" ? "ストーリーズ" : formatLabel(platform, p.format)}
                           </small>
                         </button>
                       ))}
@@ -1396,10 +1419,10 @@ export default function Workspace() {
                     {edit && (
                       <button
                         className="button small"
-                        onClick={sync}
+                        onClick={() => void sync()}
                         disabled={busy || !accountId || !supported}
                       >
-                        {busy ? "同期中…" : "データを同期"}
+                        {busy ? <SignalLoader size="inline" /> : "データを同期"}
                       </button>
                     )}
                   </div>
@@ -1414,6 +1437,7 @@ export default function Workspace() {
                     <b>{socialName}の見方</b>
                     <p>{content.insightGuide}</p>
                   </div>
+                  <Suspense fallback={<SignalLoader size="section" />}>
                   <Chart
                     key={`${data.workspace.id}-${accountId}`}
                     labels={metricLabels}
@@ -1421,6 +1445,14 @@ export default function Workspace() {
                     range={range}
                     defaultMetric={content.primaryMetric}
                   />
+                  </Suspense>
+                  {instagramContext && <section className="panel">
+                    <div className="section-title"><h2>ストーリーズの成績</h2><span className="muted">公開中・保存済み · 未取得は「—」</span></div>
+                    <div className="table-scroll"><table><thead><tr><th>公開日時</th><th>状態</th>{Object.entries(storyMetricLabels).map(([key,label])=><th key={key}>{label}</th>)}</tr></thead><tbody>
+                      {posts.filter(p=>p.placement === "story" && p.status === "published" && p.publishedAt && Date.parse(p.publishedAt)>=reportNow-range*86400000).sort((a,b)=>(b.publishedAt||"").localeCompare(a.publishedAt||"")).map(p=><tr key={p.id}><td>{date(p.publishedAt)}</td><td>{p.storyExpired ? "公開終了" : "公開中"}</td>{Object.keys(storyMetricLabels).map(key=><td key={key}>{fmt(latestPostMetric(metrics,p.id,key))}</td>)}</tr>)}
+                    </tbody></table></div>
+                    {!posts.some(p=>p.placement === "story") && <Empty text="ストーリーズはまだ取得されていません。最新データを同期してください。"/>}
+                  </section>}
                   <section className="panel">
                     <div className="section-title">
                       <h2>投稿別の成績</h2>
@@ -1532,7 +1564,7 @@ export default function Workspace() {
                               : r.status === "partial"
                                 ? "一部未取得"
                                 : r.status === "running"
-                                  ? "保存中"
+                                  ? <SignalLoader size="inline" />
                                   : "保存失敗"}
                           </b>
                           <span>{r.error}</span>
@@ -1552,37 +1584,22 @@ export default function Workspace() {
                   </section>
                 </>
               )}
-              {pathname === "/settings" && (
+              {pathname === "/settings" && !!data.workspace.id && (
                 <>
-                  {data.role === "owner" && !data.demo && (
-                    <OperatorAssignments key={data.workspace.id} />
-                  )}
+                  {data.access?.admin && !data.demo && <OperatorAssignments key={data.workspace.id} />}
                   <AccountSettings
-                    account={account}
+                    key={data.workspace.id}
+                    workspaceName={data.workspace.name}
                     selectedPlatform={platform}
-                    onConnect={(social, method) => void connectSocial(social, method)}
+                    onConnect={(social, method, id) => void connectSocial(social, method, id)}
                     accounts={data.accounts}
                     demo={data.demo}
-                    owner={data.role === "owner"}
+                    canConnect={canConnect}
                     busy={busy}
                     zernioReady={!!data.zernioReady}
                     onImport={() => void importConnections()}
-                    onSync={() => void sync()}
-                    onDisconnect={async () => {
-                      if (
-                        !confirm(
-                          "Instagramの接続を解除しますか？保存済みデータは保持し、予約投稿を下書きに戻します。",
-                        )
-                      )
-                        return;
-                      try {
-                        await api("disconnect", { accountId });
-                        await load();
-                        setNotice("接続を解除しました。");
-                      } catch (error) {
-                        setError((error as Error).message);
-                      }
-                    }}
+                    onSync={(id) => void sync(id)}
+                    onVerify={(id) => void verifyConnection(id)}
                   />
                   {pages.length > 0 && (
                     <section className="panel">
@@ -1615,13 +1632,14 @@ export default function Workspace() {
                   <section className="panel">
                     <div className="section-title">
                       <h2>投稿の承認ルール</h2>
-                      <span className="badge draft">{data.role}</span>
+                      <span className="badge draft">{data.role === "admin" ? "運営管理者" : data.role === "operator" ? "運用代行" : "クライアント"}</span>
                     </div>
+                    {managePolicy ? (
                     <label className="toggle-row">
                       <input
                         type="checkbox"
                         checked={data.workspace.approvalRequired}
-                        disabled={data.role !== "owner"}
+                        disabled={!managePolicy || busy}
                         onChange={async (e) => {
                           try {
                             await api("workspace", {
@@ -1640,12 +1658,14 @@ export default function Workspace() {
                         </small>
                       </span>
                     </label>
+                    ) : <div className="approval-rule-readonly"><b>公開前の承認</b><span className="badge draft">{data.workspace.approvalRequired ? "必須" : "任意"}</span></div>}
                     <p className="note">
-                      メンバーの招待・プラン管理は次のフェーズで追加します。役割の判定はサーバーでも行います。
+                      承認ルールは運営管理者または担当する運用代行が設定します。クライアントは閲覧のみです。
                     </p>
                   </section>
                 </>
               )}
+              {pathname === "/settings" && !data.workspace.id && <Empty text="担当するワークスペースがまだありません。運営管理者による割り当てをお待ちください。" />}
               {pathname === "/strategy" && (
                 <StrategyPlanner
                   initialMonth={query.get("month") || undefined}
@@ -1876,6 +1896,7 @@ function Chart({
   );
 }
 function Composer({
+  storyEnabled,
   accountId,
   accountName,
   socialName,
@@ -1889,6 +1910,7 @@ function Composer({
   busy,
   onSave,
 }: {
+  storyEnabled: boolean;
   accountId: string;
   accountName: string;
   socialName: string;
@@ -1915,6 +1937,7 @@ function Composer({
   const [format, setFormat] = useState<Post["format"]>(
     initial?.format || plannedSlot?.format || content.defaultFormat,
   );
+  const [placement, setPlacement] = useState<"feed"|"story">(initial?.placement || "feed");
   const [media, setMedia] = useState<Media[]>(initial?.media || []);
   const [tiktok, setTikTok] = useState<TikTokOptions>(() => ({
     ...blankTikTok,
@@ -1932,6 +1955,7 @@ function Composer({
     title,
     caption,
     format,
+    placement,
     media,
     at,
     when,
@@ -1964,6 +1988,7 @@ function Composer({
       videoScript,
       ...(platform === "tiktok" ? { tiktok } : {}),
       format,
+      placement: placement === "story" ? "story" : undefined,
       media,
       scheduledAt:
         when === "now"
@@ -1986,13 +2011,16 @@ function Composer({
         if (format === "video") {
           if (file.type !== "video/mp4")
             throw new Error("MP4動画を選択してください。");
-          additions.push(await uploadVideo(file, accountId));
+          if (placement === "story") {
+            const uploaded = await uploadVideo(file, accountId, 60); additions.push(uploaded);
+          } else additions.push(await uploadVideo(file, accountId));
           continue;
         }
         if (!["image/jpeg", "image/png"].includes(file.type))
           throw new Error("JPEGまたはPNGを選択してください。");
         const form = new FormData();
         form.set("file", file);
+        if (placement === "story") form.set("placement", "story");
         const response = await fetch("/api/upload", {
           method: "POST",
           body: form,
@@ -2047,7 +2075,7 @@ function Composer({
           }
           maxLength={100}
         />
-        {format !== "video" && (
+        {format !== "video" && placement !== "story" && (
           <AIStudio
             accountId={accountId}
             accountName={accountName}
@@ -2086,7 +2114,7 @@ function Composer({
             の投稿連携は準備中です。原稿・画像を制作し、下書きとして保存できます。
           </p>
         )}
-        {format === "video" && (
+        {format === "video" && placement !== "story" && (
           <AIVideoScript
             platform={platform}
             accountId={accountId}
@@ -2101,6 +2129,14 @@ function Composer({
           />
         )}
         <div className="field-label">投稿タイプ</div>
+        {platform === "instagram" && <div className="format-tabs" aria-label="公開先">
+          {(["feed","story"] as const).map(kind=><button type="button" key={kind} disabled={kind === "story" && !storyEnabled} title={kind === "story" && !storyEnabled ? "ストーリーズにはInstagramで直接接続してください" : undefined} className={placement===kind?"on":""} onClick={()=>{
+            if (placement===kind) return;
+            if(media.length && !confirm("公開先を変更すると選択したメディアを外します。変更しますか？")) return;
+            setPlacement(kind);setFormat("image");setMedia([]);setStudioDraft(undefined);setCaption("");
+          }}>{kind==="feed"?"フィード":"ストーリーズ"}</button>)}
+        </div>}
+        {placement === "story" && <p className="note">画像または動画1つを公開します。縦長9:16推奨 · 動画3〜60秒。文字は画像・動画に入れてください。リンクスタンプは付けられません</p>}
         <div className="format-tabs">
           <button
             type="button"
@@ -2117,9 +2153,9 @@ function Composer({
               setFormat("image");
             }}
           >
-            {formatLabel(platform, "image")}
+            {placement === "story" ? "画像" : formatLabel(platform, "image")}
           </button>
-          <button
+          {placement !== "story" && <button
             type="button"
             className={format === "carousel" ? "on" : ""}
             onClick={() => {
@@ -2131,8 +2167,8 @@ function Composer({
             }}
           >
             {formatLabel(platform, "carousel")}
-          </button>
-          {platform !== "instagram" ? (
+          </button>}
+          {platform !== "instagram" || placement === "story" ? (
             <button
               type="button"
               className={format === "video" ? "on" : ""}
@@ -2144,24 +2180,20 @@ function Composer({
                 setFormat("video");
               }}
             >
-              {formatLabel(platform, "video")}
+              {placement === "story" ? "動画" : formatLabel(platform, "video")}
             </button>
           ) : (
             <span>
               リール <small>準備中</small>
             </span>
           )}
-          {platform === "instagram" && (
-            <span>
-              ストーリーズ <small>準備中</small>
-            </span>
-          )}
+
         </div>
         <div className="field-label">
           メディア{" "}
           <span>
             {format === "video"
-              ? "MP4 · 1本 · 3秒〜10分 · 100MBまで"
+              ? placement === "story" ? "MP4 · 1本 · 3〜60秒 · 100MBまで" : "MP4 · 1本 · 3秒〜10分 · 100MBまで"
               : format === "carousel"
                 ? "JPEG / PNG · 画像2〜10枚 · 8MBまで"
                 : "JPEG / PNG · 画像1枚 · 8MBまで"}
@@ -2250,7 +2282,7 @@ function Composer({
             >
               <span>＋</span>
               {uploading
-                ? "アップロード中…"
+                ? <SignalLoader size="inline" />
                 : format === "video"
                   ? "動画を追加"
                   : "画像を追加"}
@@ -2271,7 +2303,7 @@ function Composer({
             : "ドラッグまたは画像下のボタンで並べ替え。アップロード時にJPEGへ変換します。"}
         </p>
         <div className="field-label">
-          <label htmlFor="caption">{content.captionLabel}</label>
+          <label htmlFor="caption">{placement === "story" ? "制作メモ（公開されません）" : content.captionLabel}</label>
           <span>AIで文章を調整できます</span>
         </div>
         <textarea
@@ -2380,7 +2412,7 @@ function Composer({
             onClick={() => save(approvalRequired ? "submit" : "schedule")}
           >
             {busy
-              ? "保存中…"
+              ? <SignalLoader size="inline" />
               : !publishingEnabled
                 ? "投稿連携を準備中"
                 : approvalRequired
@@ -2406,7 +2438,7 @@ function Composer({
               {caption || content.captionPlaceholder}
             </div>
           )}
-          <div className="preview-image">
+          <div className={`preview-image${placement === "story" ? " story-preview" : ""}`}>
             {media.length ? (
               <>
                 {media[0]?.mime.startsWith("video/") ? (
@@ -2442,7 +2474,7 @@ function Composer({
               </div>
             )}
           </div>
-          <div className="preview-reactions" aria-hidden="true">
+          {placement !== "story" && <div className="preview-reactions" aria-hidden="true">
             {(platform === "facebook"
               ? ["いいね", "コメント", "シェア"]
               : platform === "tiktok"
@@ -2451,8 +2483,8 @@ function Composer({
             ).map((label) => (
               <span key={label}>{label}</span>
             ))}
-          </div>
-          {platform !== "facebook" && (
+          </div>}
+          {platform !== "facebook" && placement !== "story" && (
             <div className="preview-caption">
               <b>{accountName || socialName}</b>{" "}
               {caption || content.captionPlaceholder}

@@ -1,10 +1,17 @@
+import { replaceConnection } from "./replace-connection";
 import { createHash, randomBytes } from "node:crypto";
 import { Actor, AppError, assertRole } from "./model";
 import { database, withState } from "./store";
 import { env, graph, protect, requiredScopes, reveal } from "./platform";
-export async function startOAuth(a: Actor) {
-  await withState(a, false, () => assertRole(a, ["owner"]));
-  const state = randomBytes(32).toString("base64url");
+export async function startOAuth(a: Actor, accountId?: string) {
+  const expectedId=await withState(a, false, s => {
+    assertRole(a, ["owner", "operator"]);
+    if(!accountId)return undefined;
+    const account=s.accounts.find(account=>account.id===accountId && account.provider!=="zernio" && (!account.platform || account.platform==="instagram") && !account.replacedBy);
+    if(!account || !/^\d+$/.test(account.externalId)) throw new AppError(404,"再接続するInstagramを確認してください。");
+    return account.externalId;
+  });
+  const state = `${expectedId ? expectedId+"." : ""}${randomBytes(32).toString("base64url")}`;
   await database().query(
     "INSERT INTO oauth_states(digest,auth_subject,workspace_id,expires_at) VALUES($1,$2,$3,$4)",
     [
@@ -84,20 +91,22 @@ export async function finishOAuth(a: Actor, url: URL) {
     [
       a.workspaceId,
       a.subject,
-      await protect(long.access_token),
+      await protect(state.includes(".") ? JSON.stringify({token:long.access_token,expectedInstagramId:state.split(".")[0]}) : long.access_token),
       new Date(Date.now() + 600000),
     ],
   );
 }
-export async function pendingToken(a: Actor) {
-  await withState(a, false, () => assertRole(a, ["owner"]));
-  const r = await database().query(
-    "SELECT token_encrypted FROM oauth_pending WHERE workspace_id=$1 AND auth_subject=$2 AND expires_at>now()",
-    [a.workspaceId, a.subject],
-  );
-  if (!r.rows[0]) throw new AppError(400, "Facebookに接続し直してください。");
-  return reveal(r.rows[0].token_encrypted);
+async function pendingConnection(a: Actor): Promise<{token:string;expectedInstagramId?:string}> {
+  await withState(a, false, () => assertRole(a, ["owner", "operator"]));
+  const r = await database().query("SELECT token_encrypted FROM oauth_pending WHERE workspace_id=$1 AND auth_subject=$2 AND expires_at>now()",[a.workspaceId,a.subject]);
+  if(!r.rows[0])throw new AppError(400,"Facebookに接続し直してください。");
+  const plain=await reveal(r.rows[0].token_encrypted);
+  if(!plain.startsWith("{"))return{token:plain};
+  const value=JSON.parse(plain);
+  if(typeof value.token!=="string" || typeof value.expectedInstagramId!=="string" || !/^\d+$/.test(value.expectedInstagramId))throw new AppError(400,"接続の確認情報が不正です。");
+  return value;
 }
+export async function pendingToken(a: Actor) { return (await pendingConnection(a)).token; }
 type Page = {
   id: string;
   name: string;
@@ -105,12 +114,17 @@ type Page = {
   instagram_business_account?: { id: string };
 };
 export async function pages(a: Actor) {
-  return (
+  const pending=await pendingConnection(a);
+  const result = (
     await graph<{ data: Page[] }>(
       "me/accounts?fields=id,name,access_token,instagram_business_account&limit=100",
-      await pendingToken(a),
+      pending.token,
     )
   ).data;
+  if(!pending.expectedInstagramId)return result;
+  const matching=result.filter(page=>page.instagram_business_account?.id===pending.expectedInstagramId);
+  if(!matching.length)throw new AppError(409,"元のInstagramを確認できません。同じFacebookアカウントで再接続するか、接続先の変更をご利用ください。");
+  return matching;
 }
 export async function connectPage(a: Actor, pageId: string) {
   const page = (await pages(a)).find((p) => p.id === pageId);
@@ -125,7 +139,7 @@ export async function connectPage(a: Actor, pageId: string) {
   );
   const tokenEncrypted = await protect(page.access_token);
   await withState(a, true, (s) => {
-    assertRole(a, ["owner"]);
+    assertRole(a, ["owner", "operator"]);
     const old = s.accounts.find((x) => x.externalId === profile.id);
     const account = {
       id: old?.id || crypto.randomUUID(),
@@ -141,6 +155,7 @@ export async function connectPage(a: Actor, pageId: string) {
     };
     if (old) s.accounts[s.accounts.indexOf(old)] = account;
     else s.accounts.push(account);
+    replaceConnection(s,a,account.id);
   });
   await database().query(
     "DELETE FROM oauth_pending WHERE workspace_id=$1 AND auth_subject=$2",

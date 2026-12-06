@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import type { CommentPost, Comment } from "../lib/instagram-engagement";
 async function request(path: string, body: unknown) {
@@ -134,7 +135,7 @@ function Reply({
             {demo
               ? "サンプル環境では送信しません"
               : busy
-                ? "送信中…"
+                ? <SignalLoader size="inline" />
                 : "内容を確認して返信"}
           </button>
         </div>
@@ -229,7 +230,7 @@ export default function InstagramComments({
       <div className="section-title">
         <h2>コメントの管理</h2>
         <button className="button" onClick={() => void load()} disabled={busy}>
-          {busy ? "読み込み中…" : loaded ? "更新する" : "コメントを取得"}
+          {busy ? <SignalLoader size="inline" /> : loaded ? "更新する" : "コメントを取得"}
         </button>
       </div>
       <p className="note">
@@ -263,19 +264,21 @@ export default function InstagramComments({
             </button>
           ))}
           {!visiblePosts.length && <div className="inbox-list-empty">{!loaded ? "取得すると投稿がここに表示されます。" : search ? "一致する投稿はありません。" : onlyComments ? "取得した投稿にコメントはありません。「すべて」で投稿を確認できます。" : "取得できる投稿はありません。"}</div>}
-          {cursor && (
-            <button
-              className="button"
-              disabled={busy}
-              onClick={() => void load(true)}
-            >
-              投稿をさらに読む
-            </button>
-          )}
           </div>
+          {cursor && (
+            <div className="inbox-list-footer">
+              <button
+                className="button small"
+                disabled={busy}
+                onClick={() => void load(true)}
+              >
+                {busy ? <SignalLoader size="inline" /> : "投稿をさらに読む"}
+              </button>
+            </div>
+          )}
         </div>
         <div className="inbox-thread">
-          {!selected && <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true">✉</span><h3>{busy ? "コメントを読み込んでいます" : "投稿を選んでコメントを確認"}</h3><p>左の一覧から投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>}
+          {!selected && (busy ? <SignalLoader size="section" /> : <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true">✉</span><h3>投稿を選んでコメントを確認</h3><p>左の一覧から投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>)}
           {selected && (
             <>
               <div className="inbox-thread-header"><span className="eyebrow-label">SELECTED POST</span><h3 className="comment-thread-title">{selected.content.trim().split(/\r?\n/).find(Boolean) || "投稿へのコメント"}</h3><details className="inbox-caption"><summary>投稿本文を見る</summary><p className="comment-message">{selected.content}</p></details></div>

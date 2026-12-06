@@ -9,6 +9,7 @@ import {
 } from "./model";
 import { accountPlatform, zernioAccount } from "./accounts";
 import { zernioRequest, tiktokCreator } from "./zernio";
+import { validatePublish } from "./workflow";
 import { signedMedia } from "./platform";
 import { withState } from "./store";
 export type RemotePost = {
@@ -91,12 +92,13 @@ export function zernioBody(
     urls.some((u) => !u.startsWith("https://"))
   )
     throw new AppError(400, "投稿画像・動画を確認してください。");
+  validatePublish(post, account);
   const tiktok = accountPlatform(account) === "tiktok";
   if (tiktok) validateTikTok(post);
   return {
     title: post.title,
     content:
-      tiktok && post.format !== "video"
+      post.placement === "story" ? "" : tiktok && post.format !== "video"
         ? post.caption.slice(0, 90)
         : post.caption,
     externalId: `signal:${actor.workspaceId}:${post.id}:v${post.version}`,
@@ -105,6 +107,7 @@ export function zernioBody(
       {
         platform: accountPlatform(account),
         accountId: account.zernio.accountId,
+        ...(post.placement === "story" ? { platformSpecificData: { contentType: "story" } } : {}),
       },
     ],
     mediaItems: urls.map((url, i) => ({

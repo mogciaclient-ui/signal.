@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import type { Campaign, State } from "../lib/model";
 import {
@@ -337,7 +338,7 @@ export default function CampaignPlanner({
                 type="submit"
                 disabled={locked || !draft.targets.length}
               >
-                {busy ? "処理中…" : "企画を保存"}
+                {busy ? <SignalLoader size="inline" /> : "企画を保存"}
               </button>
             </fieldset>
           </form>
@@ -403,7 +404,7 @@ export default function CampaignPlanner({
                           })
                         }
                       >
-                        {busy ? "作成中…" : "AIで下書きを作成"}
+                        {busy ? <SignalLoader size="inline" /> : "AIで下書きを作成"}
                       </button>
                     )}
                   </div>

@@ -1,4 +1,4 @@
-export async function uploadVideo(file: File, accountId: string) {
+export async function uploadVideo(file: File, accountId: string, maxDuration = 600) {
   if (file.size > 100 * 1024 * 1024)
     throw new Error("動画は100MB以内で選択してください。");
   const info = await new Promise<{
@@ -31,9 +31,9 @@ export async function uploadVideo(file: File, accountId: string) {
   if (
     !Number.isFinite(info.duration) ||
     info.duration < 3 ||
-    info.duration > 600
+    info.duration > maxDuration
   )
-    throw new Error("動画は3秒〜10分で選択してください。");
+    throw new Error(maxDuration === 60 ? "ストーリーズの動画は3〜60秒で選択してください。" : "動画は3秒〜10分で選択してください。");
   const start = await fetch("/api/upload/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

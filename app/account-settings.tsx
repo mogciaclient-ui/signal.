@@ -1,228 +1,56 @@
 "use client";
-import { contentFor } from "../lib/social-content";
-import Link from "./social-link";
+import { useState } from "react";
 import type { Account } from "../lib/model";
-import {
-  accountPlatform,
-  directInstagram,
-  publishingAvailable,
-  platformName,
-  platformNames,
-  type SocialPlatform,
-} from "../lib/accounts";
+import { accountPlatform, directInstagram, platformNames, type SocialPlatform } from "../lib/accounts";
 type InstagramMethod = "instagram_login" | "facebook_login";
-function InstagramConnectionChoices({ disabled, instagramReady, onConnect }: {
-  disabled: boolean; instagramReady: boolean; onConnect: (platform: SocialPlatform, method?: InstagramMethod) => void;
+function time(value?: string|null, empty = "未確認") { return value ? new Date(value).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : empty; }
+export default function AccountSettings({ accounts, workspaceName, selectedPlatform, demo, canConnect, busy, zernioReady, onImport, onSync, onVerify, onConnect }: {
+  accounts:Account[]; workspaceName:string; selectedPlatform:SocialPlatform; demo:boolean; canConnect:boolean; busy:boolean; zernioReady:boolean;
+  onImport:()=>void; onSync:(id:string)=>void; onVerify:(id:string)=>void;
+  onConnect:(platform:SocialPlatform,method?:InstagramMethod,accountId?:string)=>void;
 }) {
-  return <div className="instagram-connect-choices">
-    <div>
-      <button type="button" className="button primary" disabled={disabled || !instagramReady} onClick={() => onConnect("instagram", "instagram_login")}>Instagramで接続</button>
-      <small>Facebook不要 · ビジネス／クリエイターアカウント</small>
+  const [adding,setAdding]=useState<SocialPlatform|null>(null);
+  const [viewedAt]=useState(()=>Date.now());
+  return <section className="panel workspace-connections">
+    <div className="section-title"><div><h2>{platformNames[selectedPlatform]}アカウント</h2><p className="muted">「{workspaceName}」の{platformNames[selectedPlatform]}の接続状況を管理します</p></div>
+      {canConnect && <button className="button small" disabled={busy||demo||!zernioReady} onClick={onImport}>接続一覧を更新</button>}
     </div>
-    <div>
-      <form action="/api/oauth/start" method="get"><button type="submit" className="button" disabled={disabled}>Facebookで接続</button></form>
-      <small>Instagramと連携したFacebookページを選択</small>
-    </div>
-  </div>;
-}
-export default function AccountSettings({
-  account,
-  accounts,
-  demo,
-  owner,
-  busy,
-  zernioReady,
-  onImport,
-  onSync,
-  onDisconnect,
-  selectedPlatform,
-  onConnect,
-}: {
-  account?: Account;
-  accounts: Account[];
-  demo: boolean;
-  owner: boolean;
-  busy: boolean;
-  zernioReady: boolean;
-  onImport: () => void;
-  onSync: () => void;
-  onDisconnect: () => void;
-  selectedPlatform: SocialPlatform;
-  onConnect: (platform: SocialPlatform, method?: InstagramMethod) => void;
-}) {
-  const name = platformNames[selectedPlatform],
-    native = directInstagram(account),
-    supported = publishingAvailable(account),
-    platform = selectedPlatform,
-    engagement = platform === "instagram" && !!account?.zernio && zernioReady,
-    adsAvailable = platform === "instagram" && accounts.some(a => accountPlatform(a) === "facebook" && a.status === "connected" && !!a.zernio) && zernioReady;
-  const capabilityAvailable = (i: number) => i === 0 || (supported && i < 3) || (i === 3 && engagement) || (i === 4 && adsAvailable);
-  return (
-    <section className="panel">
-      <div className="section-title">
-        <h2>SNSの接続</h2>
-        <span className="eyebrow-label">CONNECTED ACCOUNTS</span>
-      </div>
-      <div className="settings-grid">
-        <div className="account-card">
-          <div className="section-title">
-            <div className="social-name">
-              <span className="social-icon">
-                {platform === "facebook"
-                  ? "FB"
-                  : platform === "tiktok"
-                    ? "TT"
-                    : "IG"}
-              </span>
-              <div>
-                <h3>{name}</h3>
-                <p>
-                  {account
-                    ? `${platform === "facebook" ? "" : "@"}${account.username}`
-                    : "未接続"}
-                </p>
-              </div>
-            </div>
-            <span
-              className={`badge ${account?.status === "connected" ? "published" : "draft"}`}
-            >
-              {account?.status === "connected" ? "接続中" : "未接続"}
-            </span>
-          </div>
-          <div className="connection-facts">
-            <div>
-              <small>連携先</small>
-              <b>{!account ? "未接続" : native ? "Meta" : "Zernio"}</b>
-            </div>
-            <div>
-              <small>最終同期</small>
-              <b>
-                {account?.lastSyncedAt
-                  ? new Date(account.lastSyncedAt).toLocaleString("ja-JP", {
-                      timeZone: "Asia/Tokyo",
-                    })
-                  : "未取得"}
-              </b>
-            </div>
-            {platform === "instagram" && account && <div><small>接続方法</small><b>{native ? "Facebook連携" : "Instagramログイン"}</b></div>}
-            {native && (
-              <div>
-                <small>Facebookページ</small>
-                <b>{account?.pageName || "—"}</b>
-              </div>
-            )}
-          </div>
-          <p className="note">{contentFor(platform).focus}</p>
-          <h3 className="divider-heading">使える機能</h3>
-          {[
-            "計画・AI原稿・下書き保存",
-            platform === "tiktok"
-              ? "動画・写真の投稿・予約"
-              : platform === "facebook"
-                ? "画像・動画の投稿・予約"
-                : "フィード・カルーセルの投稿・予約",
-            platform === "tiktok"
-              ? "再生・いいね・コメント・シェア"
-              : platform === "facebook"
-                ? "リーチ・反応・シェアの分析"
-                : "リーチ・保存・シェアの分析",
-            "コメントの確認・返信",
-            "広告の成果レポート",
-          ].map((label, i) => (
-            <div className="capability" key={label}>
-              <span>{label}</span>
-              <span
-                className={`badge ${capabilityAvailable(i) ? "published" : "draft"}`}
-              >
-                {i === 0
-                  ? "利用中"
-                  : capabilityAvailable(i)
-                    ? "利用中"
-                    : "連携準備中"}
-              </span>
-            </div>
-          ))}
-          {(engagement || adsAvailable) && (
-            <div className="settings-actions">
-              {engagement && <Link className="button" href="/inbox">
-                コメントを確認
-              </Link>}
-              {adsAvailable && <Link className="button" href="/insight/ads">
-                広告の成果を見る
-              </Link>}
-            </div>
-          )}
-          {platform === "instagram" && !adsAvailable && <p className="note">広告の成果レポートを利用する場合は、Facebookアカウントの追加接続が必要です</p>}
-          {!supported && (
-            <p className="note">
-              接続済みアカウントの切り替えと、計画・制作・下書き保存が利用できます。
-              {name}の実投稿と分析データの同期は連携準備中です。
-            </p>
-          )}
-          {owner && (supported || platform === "instagram" || zernioReady) && (
-            <div className="settings-actions">
-              {platform === "instagram" ? (
-                <InstagramConnectionChoices disabled={busy || demo} instagramReady={zernioReady} onConnect={onConnect} />
-              ) : (
-                <button className="button primary" disabled={busy || demo || !zernioReady} onClick={() => onConnect(platform)}>
-                  {name}{account?.status === "connected" ? "のアカウントを追加・再接続" : "を接続"}
-                </button>
-              )}
-              {supported && <>
-              <button className="button" disabled={busy} onClick={onSync}>
-                データを同期
-              </button>
-              {native && (
-                <button
-                  className="button"
-                  disabled={busy}
-                  onClick={onDisconnect}
-                >
-                  接続を解除
-                </button>
-              )}
-              </>}
-            </div>
-          )}
-          {!owner && <p className="note">SNSの接続はワークスペースのオーナーが操作できます</p>}
-          {owner && demo && <p className="note">サンプル環境ではSNSの認証へ進みません</p>}
-        </div>
-        <div className="settings-side">
-          <div className="coming-card">
-            <h3>SNSアカウントを接続</h3>
-            <p>左上の切り替えから、各SNSの計画・投稿・分析へ移動できます。</p>
-            {owner && <div className="social-connect-list">
-              {(["instagram", "facebook", "tiktok"] as const).map((social) => (
-                <div className="social-connect-row" key={social}>
-                  <img src={`/social/${social}.png`} alt="" width="30" height="30" />
-                  <div><b>{platformNames[social]}</b><small>{accounts.some(a => accountPlatform(a) === social && a.status === "connected") ? "接続中" : "未接続"}</small></div>
-                  {social === "instagram" ? <Link className="button small" href={{ pathname: "/instagram/settings" }}>接続方法を選ぶ</Link> : <button type="button" className="button small" disabled={busy || demo || !zernioReady} onClick={() => onConnect(social)}>接続する</button>}
-                </div>
-              ))}
+    {demo && <p className="note">サンプル環境では実際のSNS認証・接続確認は行いません</p>}
+    {[selectedPlatform].map(platform=>{
+      const group=accounts.filter(a=>accountPlatform(a)===platform && !a.replacedBy);
+      return <section className="settings-social-section" key={platform} aria-label={`${platformNames[platform]}の接続`}>
+        <header><div className="settings-social-name"><span className={`social-logo social-logo-${platform}`}><img src={`/social/${platform}.png`} alt="" width="32" height="32" /></span><h3>{platformNames[platform]}</h3></div>
+          {canConnect && !group.length && <button className="button small" disabled={busy} aria-expanded={adding===platform} onClick={()=>setAdding(adding===platform?null:platform)}>{adding===platform?"閉じる":"接続する"}</button>}
+        </header>
+        {!group.length && <p className="muted">まだ接続していません</p>}
+        {group.map(account=>{
+          const check=account.connectionCheck;
+          const fresh=!!check && viewedAt-Date.parse(check.checkedAt)<86400000;
+          const label=account.status!=="connected"?"再接続が必要":check?.status==="verified"&&fresh?"接続確認済み":check?.status==="attention"?"要確認":"接続情報を保存済み";
+          return <article className="settings-connected-account" key={account.id}>
+            <div className="settings-connected-heading"><div><b>{platform==="facebook"?"":"@"}{account.username}</b><small>{directInstagram(account)?"Facebookページ経由":platform==="instagram"?"Instagramログイン":"SNS認証で接続"}</small></div><span className={`badge ${label==="接続確認済み"?"published":"draft"}`}>{label}</span></div>
+            <p className="connection-check-message">{check?.message || "接続情報は保存されています。現在の認証状態は「接続を確認」で確認できます"}</p>
+            <dl className="settings-connection-times"><div><dt>接続確認</dt><dd>{time(check?.checkedAt)}</dd></div><div><dt>データ同期</dt><dd>{time(account.lastSyncedAt,"未取得")}</dd></div></dl>
+            {check && <p className="note">{check.canPost===false?"投稿権限を確認してください　":""}{check.canFetchAnalytics===false?"分析権限を確認してください":""}</p>}
+            {canConnect && <div className="settings-connected-actions">
+              <button className="button small" disabled={busy||demo} onClick={()=>onVerify(account.id)}>接続を確認</button>
+
+              {directInstagram(account)?<form action="/api/oauth/start" method="get"><input type="hidden" name="accountId" value={account.id} /><button className="text-link" disabled={busy||demo}>再接続</button></form>:<button className="text-link" disabled={busy||demo||!zernioReady} onClick={()=>onConnect(platform,platform==="instagram"?"instagram_login":undefined,account.id)}>再接続</button>}
+              <button className="text-link" disabled={busy} aria-expanded={adding===platform} onClick={()=>{
+                if(adding!==platform && !window.confirm("新しい認証が完了すると接続先を変更します。現在の予約投稿は下書きに戻り、過去の投稿・分析データは残ります。続けますか？")) return;
+                setAdding(adding===platform?null:platform);
+              }}>{adding===platform?"変更を閉じる":"接続先を変更"}</button>
+
             </div>}
-            {native && owner && <div className="social-engagement-connect"><b>Instagramのコメント・広告</b><p>返信と広告の成果レポートを使うための追加連携です</p><button type="button" className="button small" disabled={busy || demo || !zernioReady} onClick={() => onConnect("instagram", "facebook_login")}>{engagement ? "追加連携を更新" : "コメント・広告を連携"}</button></div>}
-            {owner && !demo && !zernioReady && <p className="note">Instagramログイン・Facebook・TikTokの接続は運営の設定待ちです</p>}
-            <ul className="connected-social-list">
-              {accounts.map((a) => (
-                <li key={a.id}>
-                  <b>{platformName(a)}</b>
-                  <span>{a.username}</span>
-                </li>
-              ))}
-            </ul>
-            {owner && zernioReady && (
-              <button
-                type="button"
-                className="button"
-                disabled={busy}
-                onClick={onImport}
-              >
-                {busy ? "接続を確認中…" : "接続状況を更新"}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
+            {canConnect && <div className="settings-data-actions"><button className="text-link" disabled={busy||account.status!=="connected"} onClick={()=>onSync(account.id)}>最新データを同期</button>{directInstagram(account)&&!account.zernio&&<button className="text-link" disabled={busy||demo||!zernioReady} onClick={()=>onConnect("instagram","facebook_login",account.id)}>コメントを追加連携</button>}</div>}
+          </article>;
+        })}
+        {adding===platform&&canConnect&&<div className="settings-add-connection">
+          {platform==="instagram"?<><p>接続方法を選んでください。どちらもビジネス／クリエイターアカウントが必要です</p><div className="instagram-connect-choices"><div><button className="button primary" disabled={busy||demo||!zernioReady} onClick={()=>onConnect("instagram","instagram_login")}>Instagramで接続</button><small>Facebookアカウントは不要です</small></div><div><form action="/api/oauth/start" method="get"><button className="button" disabled={busy||demo}>Facebookで接続</button></form><small>連携済みのFacebookページを選びます</small></div></div></>:<><p>{platformNames[platform]}で認証すると、このワークスペースに保存されます</p><button className="button primary" disabled={busy||demo||!zernioReady} onClick={()=>onConnect(platform)}>{platformNames[platform]}の認証へ進む</button></>}
+        </div>}
+        {platform==="instagram"&&<p className="note">広告レポートには、広告を閲覧できるFacebookアカウントの接続が必要です</p>}
+      </section>;
+    })}
+    {!canConnect&&<p className="note">接続の変更はワークスペースのオーナーまたは運用代行が操作できます</p>}
+  </section>;
 }

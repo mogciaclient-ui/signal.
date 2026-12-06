@@ -352,3 +352,65 @@ test("Instagram through Zernio uses the approved publishing path and retains sav
   assert.equal(f.s.metrics.find(m=>m.postId===f.post.id && m.key==="reach")?.value,200);
   assert.throws(()=>saveDraft(f.s,actor,{accountId:f.account.id,format:"video"}),/動画投稿は準備中/);
 });
+
+test("live analytics platforms payload imports external posts once and rejects foreign accounts",()=>{
+  for(const platform of ["instagram","tiktok"] as const){
+    const f=fixture(platform);
+    const row={_id:"provider-row",status:"published",publishedAt:"2026-12-04T11:00:00Z",platform,content:"External post",platforms:[{platform,accountId:f.account.zernio!.accountId,status:"published",platformPostId:"native-external",syncStatus:"synced",analytics:{views:123,likes:5}}]};
+    const foreign={...row,platforms:[{...row.platforms[0],accountId:"foreign-account",platformPostId:"foreign-post"}]};
+    const result=mergeZernioAnalytics(f.s,f.account,[row,foreign],undefined);
+    assert.equal(result.imported,1);
+    const post=f.s.posts.find(p=>p.externalId==="native-external")!;
+    assert.equal(post.accountId,f.account.id);
+    assert.equal(post.source,"external");
+    assert.equal(f.s.metrics.find(m=>m.postId===post.id&&m.key==="views")?.value,123);
+    assert.equal(f.s.posts.some(p=>p.externalId==="foreign-post"),false);
+    assert.equal(mergeZernioAnalytics(f.s,f.account,[row],undefined).imported,0);
+  }
+});
+
+test("Instagram stories pass draft, revision approval, scheduling and idempotent publishing without feed caption",async()=>{
+  for(const video of [false,true]){
+    const f=fixture("instagram");
+    const media={...f.post.media[0],...(video?{mime:"video/mp4",duration:60}:{}),width:1080,height:1920};
+    const p=saveDraft(f.s,actor,{accountId:f.account.id,title:"Story",caption:"Private production note",placement:"story",format:video?"video":"image",media:[media],scheduledAt:new Date(Date.now()+60000).toISOString()});
+    assert.equal(p.placement,"story");
+    assert.throws(()=>transition(f.s,actor,p.id,"schedule",p.version),/承認/);
+    transition(f.s,actor,p.id,"submit",p.version);
+    transition(f.s,actor,p.id,"reject",p.version,"修正してください");
+    const edited=saveDraft(f.s,actor,{...p,title:"Revised story"},p.version);
+    assert.equal(edited.approvedVersion,null);
+    transition(f.s,actor,edited.id,"submit",edited.version);
+    transition(f.s,actor,edited.id,"approve",edited.version);
+    const body=zernioBody(actor,f.account,edited,["https://media.example.com/story"]);
+    assert.equal(body.content,"");assert.equal(body.platforms[0].platformSpecificData?.contentType,"story");assert.equal(body.mediaItems.length,1);
+    await assert.rejects(runZernioPublish(actor,edited.id,f.svc),/予約日時/);
+    edited.scheduledAt=new Date(Date.now()-1000).toISOString();
+    const result=await runZernioPublish(actor,edited.id,f.svc);assert.ok("published" in result&&result.published);
+    const again=await runZernioPublish(actor,edited.id,f.svc);assert.ok("skipped" in again && again.skipped);
+  }
+});
+
+test("stories reject unsupported destinations, multiple media and long videos",()=>{
+  const f=fixture("instagram");
+  const base={accountId:f.account.id,placement:"story" as const,format:"video" as const,media:[{...f.post.media[0],mime:"video/mp4",duration:61}]};
+  const p=saveDraft(f.s,actor,base);
+  assert.throws(()=>transition(f.s,actor,p.id,"submit",p.version),/60秒/);
+  assert.throws(()=>saveDraft(f.s,actor,{...base,format:"carousel"}),/1つ/);
+  const fb=fixture("facebook");assert.throws(()=>saveDraft(fb.s,actor,{...base,accountId:fb.account.id}),/Instagram/);
+});
+
+test("Instagram sync fetches live and archived stories; missing story access is partial without losing feed data",async()=>{
+ const f=fixture("instagram");
+ const request=(async(_actor:unknown,_account:unknown,route:string)=>{
+  if(route.includes("/stories?")) return {data:[{id:"123456",timestamp:"2026-12-06T00:00:00Z",mediaType:"IMAGE"},{id:"234567",timestamp:"2026-12-01T00:00:00Z",expired:true,metrics:{reach:45}}]};
+  if(route.includes("/insights"))return {data:{source:"live",metrics:{views:32,reach:12}}};
+  if(route.startsWith("analytics/daily"))return {dailyData:[]};
+  return {posts:[],pagination:{pages:1}};
+ }) as ZernioRequest;
+ const result=await runZernioSync(actor,f.account,{store:f.svc.store,request});assert.equal(result.imported,2);
+ assert.equal(f.s.metrics.find(m=>m.key==="views"&&m.postId===f.s.posts.find(p=>p.externalId==="123456")?.id)?.value,32);
+ assert.equal(f.s.posts.find(p=>p.externalId==="234567")?.storyExpired,true);
+ const broken=(async(a:unknown,b:unknown,route:string)=>{if(route.includes("/stories"))throw new Error("unavailable");return request(a as Actor,b as typeof f.account,route);}) as ZernioRequest;
+ await runZernioSync(actor,f.account,{store:f.svc.store,request:broken});assert.equal(f.s.runs.at(-1)?.status,"partial");assert.equal(f.s.posts.filter(p=>p.placement==="story").length,2);
+});

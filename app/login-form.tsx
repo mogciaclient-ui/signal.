@@ -1,6 +1,8 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import Link from "next/link";
+import { loginErrorMessage } from "../lib/login-errors";
 async function api(path: string, body?: unknown) {
   const r = await fetch(
     `/api/${path}`,
@@ -56,6 +58,7 @@ export default function Login({
             setBusy(true);
             setError("");
             setMessage("");
+            let stage: "credentials"|"session" = "credentials";
             try {
               const config = await api("public-config");
               const [
@@ -72,12 +75,11 @@ export default function Login({
                 email,
                 password,
               );
+              stage = "session";
               await api("session", { idToken: await user.user.getIdToken() });
               await onSuccess();
-            } catch {
-              setError(
-                "ログインできませんでしたアカウントと接続設定をご確認ください",
-              );
+            } catch (error) {
+              setError(loginErrorMessage(error,stage));
             } finally {
               setBusy(false);
             }
@@ -131,7 +133,7 @@ export default function Login({
             </p>
           )}
           <button className="button primary" disabled={busy}>
-            {busy ? "ログイン中…" : "ログイン"}
+            {busy ? <SignalLoader size="inline" /> : "ログイン"}
           </button>
         </form>
         </> : <div className="login-qr-pending">

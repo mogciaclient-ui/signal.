@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useState } from "react";
 import type { Access, Notice } from "../lib/operators";
 async function request(path: string, body?: unknown) {
@@ -154,7 +155,7 @@ export default function OperatorConsole({
                   busy || !dirty || (notice.active && !notice.message.trim())
                 }
               >
-                {busy ? "保存中…" : "お知らせを保存"}
+                {busy ? <SignalLoader size="inline" /> : "お知らせを保存"}
               </button>
               <small className="muted">
                 変更履歴と編集したUIDを記録します。担当先のお知らせがある場合は、全体向けより優先します。
@@ -165,37 +166,33 @@ export default function OperatorConsole({
       )}
       <hr />
       <h3>担当ワークスペース</h3>
-      {access.uid && (
-        <p className="muted">
-          あなたのUID：<code>{access.uid}</code>
-        </p>
-      )}
       {access.workspaces.length ? (
         <p>
           左上のワークスペース切り替えから担当先を選び、Studioで投稿を作成して承認依頼を送れます。
         </p>
       ) : (
         <p>
-          まだ担当先がありません。お客さんのオーナーに、Settingsの「運営担当」からあなたのUIDを追加してもらってください。
+          まだ担当先がありません。運営管理者による割り当てをお待ちください。
         </p>
       )}
       <p className="muted">
-        運営担当は下書きと承認依頼まで操作できます。承認・予約・公開、SNSの接続変更はお客さん側で行います。
+        運用代行は担当先の設定・SNS接続・投稿作成を管理します。運営管理者はすべてのワークスペースを管理できます。
       </p>
     </section>
   );
 }
 export function OperatorAssignments() {
-  const [rows, setRows] = useState<{ uid: string }[]>([]),
+  const [rows, setRows] = useState<{ uid: string; name: string }[]>([]),
     [uid, setUid] = useState(""),
+    [available, setAvailable] = useState<{uid:string;name:string}[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   useEffect(() => {
     let active = true;
-    request("workspace/operators")
-      .then((r) => {
-        if (active) setRows(r.operators);
+    Promise.all([request("workspace/operators"),request("operator/registry")])
+      .then(([r,registry]) => {
+        if (active) { setRows(r.operators); setAvailable(registry.operators); }
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -224,10 +221,10 @@ export function OperatorAssignments() {
     }
   }
   return (
-    <section className="panel">
-      <h2>運営担当</h2>
+    <section className="panel operator-assignment-panel">
+      <h2>運用代行の割り当て</h2>
       <p className="muted">
-        登録済みの運営担当に、このワークスペースの投稿作成・承認依頼を許可します。承認・公開の権限は付与しません。
+        現在選択中のワークスペースを担当する運用代行を設定します。この画面は運営管理者だけに表示されます。
       </p>
       {error && (
         <p className="alert error" role="alert">
@@ -246,22 +243,20 @@ export function OperatorAssignments() {
         }}
       >
         <label>
-          運営担当のUID
-          <input
-            required
-            value={uid}
-            maxLength={128}
-            disabled={busy}
-            onChange={(e) => setUid(e.target.value)}
-          />
+          運用代行を選択
+          <select required value={uid} disabled={busy} onChange={(e)=>setUid(e.target.value)}>
+            <option value="">選択してください</option>
+            {available.filter(a=>!rows.some(r=>r.uid===a.uid)).map(a=><option key={a.uid} value={a.uid}>{a.name}</option>)}
+          </select>
         </label>
         <button className="button" disabled={busy || !uid.trim()}>
           担当に追加
         </button>
       </form>
+      {!available.length && <p className="note">登録済みの運用代行はまだありません</p>}
       {rows.map((row) => (
         <div className="operator-assignment" key={row.uid}>
-          <code>{row.uid}</code>
+          <span>{row.name || "運用代行"}</span>
           <button
             className="button small"
             disabled={busy}

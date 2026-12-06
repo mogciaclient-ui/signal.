@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import StrategySelectionsForm from "./strategy-selections";
 import HypothesisBoard from "./hypothesis-board";
 import { selectionBrief } from "../lib/strategy-selections";
@@ -146,7 +147,7 @@ export default function StrategyPlanner({
             </span>
           )}
           <button type="submit" className="button primary" disabled={disabled}>
-            {busy ? "保存中…" : "計画を保存"}
+            {busy ? <SignalLoader size="inline" /> : "計画を保存"}
           </button>
         </div>
       </section>

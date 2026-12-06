@@ -34,7 +34,7 @@ export async function profileForWorkspace(
   };
   const existing = await find();
   if (existing || !create) return existing;
-  assertRole(actor, ["owner"]);
+  assertRole(actor, ["owner", "operator"]);
   if (demo()) throw new AppError(400, "サンプル環境ではSNSに接続できません。");
   try {
     const result = await request<{ profile: Profile }>("profiles", {

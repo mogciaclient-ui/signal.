@@ -8,6 +8,7 @@ Object.assign(process.env, { NODE_ENV: "production", SIGNAL_DEMO: "0" });
 function fixture() {
   const state = seed();
   const actor: Actor = { subject: "owner", role: "owner", workspaceId: crypto.randomUUID() };
+  state.workspace.id=actor.workspaceId;
   const profileId = "a".repeat(24), accountId = "b".repeat(24);
   const saved = new Map<string,{subject:string;workspaceId:string}>();
   const paths: string[] = [];
@@ -60,7 +61,7 @@ test("cancellation and expired sessions do not import accounts",async()=>{
   assert.equal(f.state.accounts.length,count);
   await assert.rejects(finishSocialConnect("owner",url,start.nonce,f.svc),/有効期限/);
 });
-test("only owners can start or complete connect, demo and invalid redirects are blocked",async()=>{
+test("only customers with owner access or assigned managers can start or complete connect, demo and invalid redirects are blocked",async()=>{
   const f=fixture();
   await assert.rejects(startSocialConnect({...f.actor,subject:"editor"},"facebook","https://signal-tool.com",f.svc),/権限/);
   await assert.rejects(startSocialConnect(f.actor,"unknown","https://signal-tool.com",f.svc),/SNS/);
@@ -130,14 +131,22 @@ test("Instagram login method cannot be changed in a callback",async()=>{
     await assert.rejects(finishSocialConnect("owner",url,start.nonce,f.svc),/有効期限/);
   }
 });
-test("new Instagram Login leaves existing Meta connection and its posts intact",async()=>{
+test("new Instagram Login replaces the active connection while preserving historical posts",async()=>{
   const f=fixture();const original=structuredClone(f.state.accounts[0]);const postAccountId=f.state.posts[0].accountId;
   f.svc.accounts=async()=>[{_id:f.accountId,platform:"instagram",username:original.username,profileId:f.profileId}];
   const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc);
   const url=f.url();url.searchParams.set("connected","instagram");
   await finishSocialConnect("owner",url,start.nonce,f.svc);
-  assert.deepEqual(f.state.accounts[0],original);
+  assert.deepEqual(f.state.accounts[0],{...original,status:"disconnected",replacedBy:f.state.accounts.at(-1)!.id});
   assert.equal(f.state.posts[0].accountId,postAccountId);
   assert.equal(f.state.accounts.at(-1)?.provider,"zernio");
   assert.notEqual(f.state.accounts.at(-1)?.id,original.id);
+});
+
+test("reconnect is pinned to the stored account and refuses foreign account IDs",async()=>{
+ const f=fixture();const account=f.state.accounts[0];
+ Object.assign(account,{platform:"facebook",provider:"zernio",zernio:{accountId:f.accountId,profileId:f.profileId}});
+ await startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc,account.id);
+ assert.equal(new URLSearchParams(f.paths[0].split("?")[1]).get("reconnectAccountId"),f.accountId);
+ await assert.rejects(startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc,"foreign-id"),/ワークスペース/);
 });

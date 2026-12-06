@@ -3,6 +3,7 @@ import { validateTikTok } from "./zernio-publish";
 import {
   publishingAvailable,
   accountPlatform,
+  zernioAccount,
 } from "./accounts";
 import {
   Actor,
@@ -55,14 +56,18 @@ export function saveDraft(
     throw new AppError(400, "ハッシュタグは30個以内にしてください。");
   const media = input.media || [];
   const account = state.accounts.find((a) => a.id === accountId)!;
+  if (input.placement !== undefined && input.placement !== "story") throw new AppError(400,"投稿先の形式が正しくありません。");
+  const placement = input.placement;
+  if (placement === "story" && (accountPlatform(account) !== "instagram" || !zernioAccount(account))) throw new AppError(400,"ストーリーズはZernio経由のInstagram接続を選択してください。");
   const format =
     input.format === "video"
       ? "video"
       : input.format === "carousel"
         ? "carousel"
         : "image";
-  if (format === "video" && accountPlatform(account) === "instagram")
+  if (format === "video" && accountPlatform(account) === "instagram" && placement !== "story")
     throw new AppError(400, "Instagramの動画投稿は準備中です。");
+  if (placement === "story" && format === "carousel") throw new AppError(400,"ストーリーズは画像または動画を1つ選択してください。");
   if (media.length > (format === "carousel" ? 10 : 1))
     throw new AppError(400, "選択した投稿タイプの画像枚数を超えています。");
   // Only media already owned by this workspace may be used. Uploaded media is
@@ -161,6 +166,7 @@ export function saveDraft(
       : {}),
     ...(old?.campaignId ? { campaignId: old.campaignId } : {}),
     format,
+    ...(placement ? { placement } : {}),
     media,
     ...(accountPlatform(account) === "tiktok" && input.tiktok
       ? { tiktok: parseTikTokOptions(input.tiktok) }
@@ -302,6 +308,12 @@ export function validatePublish(
   post: Post,
   account?: import("./model").Account,
 ) {
+  if (post.placement === "story") {
+    if (!account || accountPlatform(account) !== "instagram" || !zernioAccount(account)) throw new AppError(400,"ストーリーズの接続先を確認してください。");
+    if (post.format === "carousel" || post.media.length !== 1) throw new AppError(400,"ストーリーズは画像または動画を1つ選択してください。");
+    const m = post.media[0];
+    if (post.format === "video" && (!Number.isFinite(m.duration) || m.duration! < 3 || m.duration! > 60)) throw new AppError(400,"ストーリーズの動画は3〜60秒で選択してください。");
+  }
   if (account && accountPlatform(account) === "tiktok") validateTikTok(post);
   if (
     post.format === "video" &&

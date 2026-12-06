@@ -1,3 +1,4 @@
+import { mergeInstagramStories, type InstagramStory } from "./instagram-stories";
 import {
   AppError,
   jstDay,
@@ -12,7 +13,8 @@ import { zernioRequest } from "./zernio";
 import type { ZernioRequest } from "./zernio-publish";
 type Metrics = Record<string, unknown>;
 type AnalyticsRow = {
-  postId: string;
+  postId?: string;
+  _id?: string;
   latePostId?: string;
   status: string;
   content?: string;
@@ -22,9 +24,11 @@ type AnalyticsRow = {
   syncStatus?: string;
   platformPostUrl?: string;
   mediaType?: string;
+  mediaProductType?: string;
   mediaItems?: { url?: string; type?: string; thumbnail?: string }[];
   thumbnailUrl?: string;
   analytics?: Metrics;
+  platforms?: AnalyticsRow["platformAnalytics"];
   platformAnalytics?: {
     accountId: string;
     platform: string;
@@ -73,7 +77,7 @@ export function mergeZernioAnalytics(
     count = 0;
   const measuredOn = jstDay(new Date(capturedAt));
   for (const row of rows) {
-    const target = row.platformAnalytics?.find(
+    const target = [...(row.platforms || []), ...(row.platformAnalytics || [])].find(
       (p) =>
         p.accountId === account.zernio!.accountId &&
         p.platform === accountPlatform(account),
@@ -113,6 +117,7 @@ export function mergeZernioAnalytics(
         accountId: account.id,
         title: caption.slice(0, 80) || "SNSから取り込んだ投稿",
         caption,
+        ...(row.mediaProductType?.toUpperCase() === "STORY" ? { placement: "story" as const } : {}),
         format:
           row.mediaType === "video"
             ? "video"
@@ -209,6 +214,7 @@ export async function runZernioSync(
   const rows: AnalyticsRow[] = [],
     failures: string[] = [];
   let daily: Daily | undefined;
+  let stories: InstagramStory[] = [];
   try {
     const fromDate = jstDay(new Date(Date.now() - 90 * 86400000)),
       toDate = jstDay();
@@ -254,9 +260,27 @@ export async function runZernioSync(
         "日次データは未取得です。投稿別の取得済みデータを保存しました。",
       );
     }
+    if (accountPlatform(account) === "instagram") {
+      try {
+        const result = await svc.request<{data:InstagramStory[]}>(actor,account,`accounts/${account.zernio!.accountId}/instagram/stories?includeExpired=true&limit=250`);
+        if (!Array.isArray(result.data)) throw new AppError(502,"ストーリーズを読み取れませんでした。");
+        stories = result.data;
+        // Archived metrics are already available; only live stories need individual reads.
+        const live=stories.filter(x=>!x.expired && typeof x.id === "string" && /^\d{1,100}$/.test(x.id));
+        for(let offset=0;offset<live.length;offset+=5) {
+          const results=await Promise.allSettled(live.slice(offset,offset+5).map(async story=>{
+            const insights=await svc.request<{data:{source:string;metrics:Record<string,unknown>}}>(actor,account,`accounts/${account.zernio!.accountId}/instagram/stories/${encodeURIComponent(story.id)}/insights`);
+            if (["live","archived","cached"].includes(insights.data?.source)) story.metrics=insights.data.metrics;
+          }));
+          if(results.some(r=>r.status === "rejected") && !failures.includes("一部のストーリーズの指標は未取得です。")) failures.push("一部のストーリーズの指標は未取得です。");
+        }
+      } catch { failures.push("ストーリーズは未取得です。接続権限を確認して再同期してください。"); }
+    }
     return await svc.store(actor, true, (s) => {
       const result = mergeZernioAnalytics(s, account, rows, daily, at),
         run = s.runs.find((r) => r.id === id)!;
+      const storyResult=mergeInstagramStoriesSafe(s,account,stories,at);
+      result.imported+=storyResult.imported;result.metrics+=storyResult.metrics;
       run.status = failures.length ? "partial" : "success";
       run.finishedAt = new Date().toISOString();
       run.error = failures.join(" ") || null;
@@ -288,3 +312,5 @@ export async function runZernioSync(
     );
   }
 }
+
+function mergeInstagramStoriesSafe(s:State,a:Account,stories:InstagramStory[],at:string) { return accountPlatform(a)==="instagram" ? mergeInstagramStories(s,a,stories,at) : {imported:0,metrics:0}; }

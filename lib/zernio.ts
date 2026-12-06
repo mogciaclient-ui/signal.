@@ -53,7 +53,7 @@ export function importZernioAccounts(
   accounts: ZernioAccount[],
   options: { instagramLogin?: boolean } = {},
 ) {
-  assertRole(actor, ["owner"]);
+  assertRole(actor, ["owner", "operator"]);
   for (const remote of accounts) {
     if (
       !/^[a-f\d]{24}$/i.test(remote._id) ||
@@ -85,7 +85,7 @@ export function importZernioAccounts(
       };
       if (existing.provider === "zernio") {
         existing.username = remote.username;
-        existing.status =
+        if (!existing.replacedBy) existing.status =
           remote.isActive === false ? "disconnected" : "connected";
       }
       continue;

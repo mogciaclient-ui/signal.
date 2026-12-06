@@ -1,3 +1,4 @@
+import { firebaseProjectId } from "./firebase-project";
 import { googleAuth } from "./google-auth";
 import { cookies } from "next/headers";
 import { getApps, initializeApp } from "firebase-admin/app";
@@ -6,8 +7,10 @@ import { OAuth2Client } from "google-auth-library";
 import { Actor, AppError, demo } from "./model";
 import { DEMO_WORKSPACE } from "./seed";
 export function adminAuth() {
-  if (!getApps().length)
-    initializeApp({
+  const projectId = firebaseProjectId();
+  const name = `signal-auth-${projectId}`;
+  const existing = getApps().find((app) => app.name === name);
+  const app = existing || initializeApp({
       credential: {
         getAccessToken: async () => {
           const client = await googleAuth().getClient();
@@ -27,9 +30,9 @@ export function adminAuth() {
           };
         },
       },
-      projectId: process.env.GOOGLE_CLOUD_PROJECT,
-    });
-  return getAuth();
+      projectId,
+    }, name);
+  return getAuth(app);
 }
 export async function sessionSubject(): Promise<string> {
   if (demo()) return "demo-owner";

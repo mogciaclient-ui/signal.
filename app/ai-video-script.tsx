@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import { aiApi, useAIConfig } from "./ai-client";
 import type { StrategySlot } from "../lib/model";
@@ -74,7 +75,7 @@ export default function AIVideoScript({
           disabled={disabled || busy || !title.trim() || !config?.ready}
           onClick={generate}
         >
-          {busy ? "台本を提案中…" : "AIで台本と説明文を提案"}
+          {busy ? <SignalLoader size="inline" /> : "AIで台本と説明文を提案"}
         </button>
       </div>
       <p className="note">

@@ -18,6 +18,7 @@ const owner: Actor = {
   workspaceId: DEMO_WORKSPACE,
   role: "owner",
 };
+const admin: Actor = { ...owner, subject: "test-platform-admin-00000001", role:"admin" };
 const operatorUid = "operator-user-0000000000001",
   second = "22222222-2222-4222-8222-222222222222";
 async function fixture() {
@@ -37,6 +38,10 @@ async function fixture() {
   );
   await db.exec(migration);
   await db.exec(migration);
+  const managed = await readFile(new URL("../supabase/migrations/20261206023907_managed_settings_roles.sql",import.meta.url),"utf8");
+  await db.exec(managed);
+  await db.exec(managed);
+  await db.query("INSERT INTO signal_operator.operators(auth_subject,active,can_manage_notices,is_admin,display_name) VALUES($1,true,true,true,'Test administrator')",[admin.subject]);
   await db.query(
     "INSERT INTO workspaces(id,name) VALUES($1,'one'),($2,'two')",
     [DEMO_WORKSPACE, second],
@@ -72,14 +77,14 @@ test("Operator can log in without customer membership, but cannot select unassig
         { uid: operatorUid, action: "assign" },
         pool,
       ),
-      /オーナー/,
+      /運営管理者/,
     );
     assert.equal((await accessFor("unregistered-user", pool)).operator, false);
   } finally {
     await db.close();
   }
 });
-test("Only each customer's owner can assign/revoke a registered operator; audit is scoped and revocation removes access", async () => {
+test("Only platform administrators can assign/revoke an agency; audit is scoped and revocation removes access", async () => {
   const { db, pool } = await fixture();
   try {
     await assert.rejects(
@@ -88,18 +93,18 @@ test("Only each customer's owner can assign/revoke a registered operator; audit 
         { uid: operatorUid, action: "assign" },
         pool,
       ),
-      /オーナー/,
+      /運営管理者/,
     );
     await assert.rejects(
       workspaceOperators(
-        owner,
+        admin,
         { uid: "unknown-user-00000000000001", action: "assign" },
         pool,
       ),
       /登録済み/,
     );
     const rows = await workspaceOperators(
-      owner,
+      admin,
       { uid: operatorUid, action: "assign" },
       pool,
     );
@@ -116,7 +121,7 @@ test("Only each customer's owner can assign/revoke a registered operator; audit 
       0,
     );
     await workspaceOperators(
-      owner,
+      admin,
       { uid: operatorUid, action: "revoke" },
       pool,
     );
@@ -176,7 +181,7 @@ test("Notice editing is reserved to operators, supports scoped overrides, audits
       /担当/,
     );
     await workspaceOperators(
-      owner,
+      admin,
       { uid: operatorUid, action: "assign" },
       pool,
     );
@@ -370,10 +375,13 @@ test("Atomic migration switches to the existing owner only inside its transactio
     await db.exec(
       "BEGIN; GRANT signal_v2_migrate TO postgres WITH SET TRUE;" +
         sql.slice(0, first) +
+        "CREATE SCHEMA signal_identity AUTHORIZATION signal_v2_migrate;" +
         "SET LOCAL ROLE signal_v2_migrate;" +
         rest.slice(0, split) +
         "INSERT INTO signal_operator.operators(auth_subject,can_manage_notices) VALUES('migration-test-operator',true);" +
         rest.slice(split) +
+        await readFile(new URL("../supabase/migrations/20261206023907_managed_settings_roles.sql",import.meta.url),"utf8") +
+        await readFile(new URL("../supabase/migrations/20261206041203_kagimo_management_readonly.sql",import.meta.url),"utf8") +
         "RESET ROLE; REVOKE signal_v2_migrate FROM postgres GRANTED BY postgres; COMMIT;",
     );
     const options = await db.query<{
@@ -412,4 +420,17 @@ test("Atomic migration switches to the existing owner only inside its transactio
   } finally {
     await db.close();
   }
+});
+
+test("platform administrator sees every workspace; customer owner cannot change assignments or self-promote",async()=>{
+ const {db,pool}=await fixture();
+ try {
+  const access=await accessFor(admin.subject,pool);
+  assert.equal(access.admin,true);assert.equal(access.workspaces.length,2);assert.ok(access.workspaces.every(w=>w.role==="admin"));
+  assert.equal((await accessFor(owner.subject,pool)).admin,false);
+  await assert.rejects(workspaceOperators(owner,{uid:operatorUid,action:"assign"},pool),/運営管理者/);
+  await assert.rejects(db.query("UPDATE signal_operator.operators SET is_admin=true WHERE auth_subject=$1",[operatorUid]),/permission|権限/i);
+  await db.exec("RESET ROLE");await db.query("UPDATE signal_operator.operators SET active=false WHERE auth_subject=$1",[admin.subject]);await db.exec("SET ROLE signal_v2_app");
+  assert.equal((await accessFor(admin.subject,pool)).admin,false);
+ } finally {await db.close();}
 });

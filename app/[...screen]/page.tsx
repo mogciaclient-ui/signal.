@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { SignalLoader } from "../../components/SignalLoader";
 import { redirect } from "next/navigation";
 import { socialRoute } from "../../lib/social-routing";
 import Workspace from "../workspace";
@@ -14,5 +16,5 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     const target = `${route.platform ? "/"+route.platform : ""}${route.page}`;
     redirect(`${target}${query.size ? "?"+query : ""}`);
   }
-  return <Workspace />;
+  return <Suspense fallback={<SignalLoader size="page" />}><Workspace /></Suspense>;
 }

@@ -1,3 +1,4 @@
+import { replaceConnection } from "./replace-connection";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { AppError, assertRole, demo, type Actor } from "./model";
 import type { SocialPlatform } from "./accounts";
@@ -30,12 +31,13 @@ export function connectPlatform(value: unknown): SocialPlatform {
 export async function startSocialConnect(actor: Actor, input: unknown, origin: string, svc = defaults, accountId?: unknown, methodInput: unknown = "instagram_login") {
   const platform = connectPlatform(input);
   const method = platform === "instagram" ? loginMethod(methodInput) : undefined;
-  const nativeInstagram = await svc.store(actor, false, (s) => {
-    assertRole(actor, ["owner"]);
+  const selected = await svc.store(actor, false, (s) => {
+    assertRole(actor, ["owner", "operator"]);
     const account = s.accounts.find(a => (a.platform || "instagram") === "instagram" && a.provider !== "zernio" && a.status === "connected" && (!accountId || a.id === accountId));
     if (method === "facebook_login" && !account)
       throw new AppError(400, "先にInstagramの投稿・分析用アカウントを接続してください。");
-    return account;
+    if (accountId && !s.accounts.some(a=>a.id===accountId && (a.platform || "instagram")===platform)) throw new AppError(404,"このワークスペースの接続を選択してください。");
+    return accountId ? s.accounts.find(a=>a.id===accountId) : account;
   });
   if (svc.sample()) throw new AppError(400, "サンプル環境ではSNSに接続できません。");
   const profileId = await svc.profile(actor, true);
@@ -49,7 +51,12 @@ export async function startSocialConnect(actor: Actor, input: unknown, origin: s
   });
   if (platform === "instagram") {
     query.set("loginMethod", method!);
-    if (method === "facebook_login") query.set("expectedUsername", nativeInstagram!.username);
+    if (method === "facebook_login") query.set("expectedUsername", selected!.username);
+  }
+  if (accountId && selected?.provider === "zernio") {
+    if(selected.zernio?.profileId!==profileId) throw new AppError(403,"接続先のワークスペースが一致しません。");
+    query.set("reconnectAccountId", selected.zernio.accountId);
+    if(platform==="instagram") query.set("expectedUsername",selected.username);
   }
   const result = await svc.request<{ authUrl: string }>(`connect/${platform}?${query}`);
   let target: URL;
@@ -71,7 +78,7 @@ export async function finishSocialConnect(subject: string, url: URL, cookieNonce
   const workspaceId = await svc.take(digest(platform,nonce, methodParam ? method : undefined), subject);
   if (!workspaceId) throw new AppError(400, "接続の有効期限が切れました。Settingsから接続し直してください。");
   const actor: Actor = { subject, workspaceId, role: "viewer" };
-  await svc.store(actor, false, () => assertRole(actor, ["owner"]));
+  await svc.store(actor, false, () => assertRole(actor, ["owner", "operator"]));
   if (url.searchParams.has("error")) return { workspaceId, platform, status: "cancelled" as const };
   if (url.searchParams.get("connected") !== platform)
     throw new AppError(400, "SNSの接続が完了していません。接続をやり直してください。");
@@ -86,7 +93,11 @@ export async function finishSocialConnect(subject: string, url: URL, cookieNonce
   await svc.store(actor, true, s => {
     if (method === "facebook_login" && !s.accounts.some(a => (a.platform || "instagram") === "instagram" && a.provider !== "zernio" && a.status === "connected" && a.username.toLowerCase() === accounts[0].username.toLowerCase()))
       throw new AppError(409, "投稿・分析用に接続したInstagramと一致しません。同じアカウントを選択してください。");
-    return importZernioAccounts(s,actor,accounts, { instagramLogin: method === "instagram_login" });
+    const imported=importZernioAccounts(s,actor,accounts, { instagramLogin: method === "instagram_login" });
+    const connected=s.accounts.find(a=>a.zernio?.accountId===accounts[0]._id && (method!=="instagram_login" || a.provider==="zernio"));
+    if(method!=="facebook_login" && connected) replaceConnection(s,actor,connected.id);
+    for (const account of s.accounts) if(accounts.some(remote=>remote._id===account.zernio?.accountId)) account.connectionCheck=undefined;
+    return imported;
   });
   return { workspaceId, platform, status: url.searchParams.has("missing_permissions") ? "limited" as const : "connected" as const };
 }

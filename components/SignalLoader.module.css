@@ -1,0 +1,139 @@
+/* Signal. の読み込み表示（A案） */
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  text-align: center;
+  color: #1a1a1a;
+}
+
+/* 画面全体 */
+.page {
+  min-height: 100vh;
+  justify-content: center;
+  padding: 40px;
+  background: #fff;
+}
+.page .mark {
+  width: 170px;
+}
+
+/* 画面の一部 */
+.section {
+  padding: 48px 24px;
+}
+.section .mark {
+  width: 96px;
+}
+.section .title {
+  font-size: 14px;
+}
+
+/* ボタンの中・文字の横 */
+.inline {
+  display: inline-flex;
+  vertical-align: middle;
+  min-width: 28px;
+  min-height: 18px;
+}
+.inline .mark {
+  width: 28px;
+}
+
+.mark {
+  height: auto;
+  color: #1a1a1a;
+  overflow: visible;
+}
+
+.dot {
+  fill: #ff8a15;
+  offset-path: path("M6 36 H20 L27 20 L36 48 L42 36 H56");
+  offset-rotate: 0deg;
+  animation: run 1.8s ease-in-out infinite alternate;
+}
+.dotStill {
+  fill: #ff8a15;
+}
+
+@keyframes run {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+/* 動きを減らす設定の人には、点を止めてロゴの位置に置く */
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+    offset-distance: 100%;
+  }
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 460px;
+}
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.8;
+  color: #555;
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.code {
+  margin: 0;
+  font-size: 12px;
+  color: #555;
+}
+
+/* ボタンは角ばった四角・#FF8A15・白文字（Signal. の共通ルール） */
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 0;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+}
+.primary {
+  border: 0;
+  background: #ff8a15;
+  color: #fff;
+}
+.secondary {
+  border: 1px solid #1a1a1a;
+  background: #fff;
+  color: #1a1a1a;
+}
+
+/* A page loader inside the workspace shell should fit the content area. */
+:global(.main) > .page {
+  min-height: 60vh;
+}
+:global(button) .inline .mark {
+  color: inherit;
+}

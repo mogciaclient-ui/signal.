@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useState } from "react";
 import type {
   AIResult,
@@ -298,7 +299,7 @@ export default function ReviewHandoff({
               改善案を追加
             </button>
             <button type="submit" className="button primary" disabled={locked}>
-              {busy ? "処理中…" : "振り返りを保存"}
+              {busy ? <SignalLoader size="inline" /> : "振り返りを保存"}
             </button>
           </div>
         </fieldset>
@@ -351,7 +352,7 @@ export default function ReviewHandoff({
             })
           }
         >
-          {busy ? "処理中…" : "選んだ内容を翌月へ引き継ぐ"}
+          {busy ? <SignalLoader size="inline" /> : "選んだ内容を翌月へ引き継ぐ"}
         </button>
         {(transferred ||
           nextPlan?.reviewInputs?.some((r) => r.sourceMonth === month)) && (

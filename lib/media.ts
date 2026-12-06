@@ -3,16 +3,16 @@ import path from "node:path";
 import sharp from "sharp";
 import { AppError, demo, type Actor, type Media } from "./model";
 import { storage, signedMedia } from "./platform";
-export async function saveMedia(actor: Actor, bytes: Buffer): Promise<Media> {
+export async function saveMedia(actor: Actor, bytes: Buffer, story = false): Promise<Media> {
   const image = sharp(bytes, { limitInputPixels: 40_000_000 }).rotate();
   const meta = await image.metadata();
   if (
     !meta.width ||
     !meta.height ||
-    meta.width / meta.height < 0.8 ||
+    meta.width / meta.height < (story ? 9 / 16 - 0.01 : 0.8) ||
     meta.width / meta.height > 1.91
   )
-    throw new AppError(400, "画像の縦横比は4:5〜1.91:1にしてください。");
+    throw new AppError(400, story ? "ストーリーズの画像は9:16〜1.91:1にしてください。" : "画像の縦横比は4:5〜1.91:1にしてください。");
   const result = await image
     .resize({ width: 1080, withoutEnlargement: true })
     .jpeg({ quality: 90 })

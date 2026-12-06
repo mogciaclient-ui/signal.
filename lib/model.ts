@@ -1,4 +1,4 @@
-export type Role = "owner" | "editor" | "approver" | "viewer" | "operator";
+export type Role = "admin" | "owner" | "editor" | "approver" | "viewer" | "operator";
 export type Status =
   | "draft"
   | "pending_approval"
@@ -14,9 +14,11 @@ export type Actor = {
   system?: boolean;
 };
 export type Account = {
+  replacedBy?: string;
   platform?: "instagram" | "facebook" | "tiktok";
   provider?: "meta" | "zernio";
   zernio?: { accountId: string; profileId: string; loginMethod?: "instagram_login" | "facebook_login" };
+  connectionCheck?: { checkedAt: string; status: "verified" | "attention" | "unavailable"; message: string; canPost?: boolean; canFetchAnalytics?: boolean };
   id: string;
   username: string;
   externalId: string;
@@ -40,6 +42,8 @@ export type Media = {
   size?: number;
 };
 export type Post = {
+  placement?: "story";
+  storyExpired?: boolean;
   deletedAt?: string;
   id: string;
   accountId: string;
@@ -360,7 +364,7 @@ export class AppError extends Error {
 export const demo = () =>
   process.env.SIGNAL_DEMO === "1" && process.env.NODE_ENV !== "production";
 export function assertRole(actor: Actor, roles: Role[]) {
-  if (!actor.system && !roles.includes(actor.role))
+  if (!actor.system && actor.role !== "admin" && !roles.includes(actor.role))
     throw new AppError(403, "この操作を行う権限がありません。");
 }
 export function event(

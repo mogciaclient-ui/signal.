@@ -43,9 +43,9 @@ export function storedAccount(
   fallback = "",
 ) {
   return (
-    accounts.find((a) => a.id === preferred)?.id ||
-    accounts.find((a) => a.id === fallback)?.id ||
-    accounts[0]?.id ||
+    accounts.find((a) => a.id === preferred && !a.replacedBy)?.id ||
+    accounts.find((a) => a.id === fallback && !a.replacedBy)?.id ||
+    accounts.find(a=>!a.replacedBy)?.id ||
     ""
   );
 }

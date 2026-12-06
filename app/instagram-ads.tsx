@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import type { AdAccount, AdRow } from "../lib/instagram-engagement";
 async function request(path: string, body: unknown) {
@@ -143,10 +144,11 @@ export default function InstagramAds({ accountId }: { accountId: string }) {
             disabled={busy || !selected}
             onClick={() => void load()}
           >
-            成果を取得
+            {busy ? <SignalLoader size="inline" /> : "成果を取得"}
           </button>
         </div>
       )}
+      {busy && !report && <SignalLoader size="section" />}
       {report && (
         <>
           <p>

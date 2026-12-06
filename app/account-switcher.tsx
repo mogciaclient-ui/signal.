@@ -19,6 +19,7 @@ export default function AccountSwitcher({ accounts, value, busy, onChange, platf
 }) {
   const root = useRef<HTMLDetailsElement>(null);
   const id = useId();
+  accounts = accounts.filter(a=>!a.replacedBy);
   const selected = accounts.find(a => a.id === value);
   useEffect(() => {
     function outside(event: PointerEvent) {

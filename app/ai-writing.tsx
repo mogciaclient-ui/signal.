@@ -1,4 +1,5 @@
 "use client";
+import { SignalLoader } from "../components/SignalLoader";
 import { contentFor } from "../lib/social-content";
 import type { SocialPlatform } from "../lib/accounts";
 import { useState } from "react";
@@ -71,7 +72,7 @@ export default function AIWriting({
           }
         }}
       >
-        {busy ? "文章を調整中…" : "AIで文章を整える"}
+        {busy ? <SignalLoader size="inline" /> : "AIで文章を整える"}
       </button>
       <small className="muted">
         {contentFor(platform).name}向け · 元の文章から事実を追加せずに調整

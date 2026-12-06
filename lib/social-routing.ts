@@ -20,6 +20,7 @@ export function socialUrl(platform: SocialPlatform, href: string, accountId?: st
   return `/${platform}${page}${u.search}${u.hash}`;
 }
 export function routeAccount(accounts: Account[], platform: SocialPlatform | undefined, requested: string | null, preferred: string): string {
-  const choices = platform ? accounts.filter(a => accountPlatform(a) === platform) : accounts;
+  const active = accounts.filter(a=>!a.replacedBy);
+  const choices = platform ? active.filter(a => accountPlatform(a) === platform) : active;
   return choices.find(a => a.id === requested)?.id || choices.find(a => a.id === preferred)?.id || choices[0]?.id || "";
 }

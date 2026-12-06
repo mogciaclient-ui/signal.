@@ -2,7 +2,7 @@ import type { Account, Post, Role } from "./model";
 import { accountPlatform, zernioAccount } from "./accounts";
 
 export function canDeleteFacebookPost(account: Account | undefined, post: Post, role: Role) {
-  return ["owner", "editor"].includes(role) && accountPlatform(account) === "facebook" &&
+  return ["admin", "owner", "editor"].includes(role) && accountPlatform(account) === "facebook" &&
     zernioAccount(account) && !!post.zernioPostId && post.status === "published" && !post.deletedAt;
 }
 
