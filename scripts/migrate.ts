@@ -21,6 +21,7 @@ try {
     await client.query(await readFile(new URL("../supabase/migrations/20261206023907_managed_settings_roles.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../supabase/migrations/20261206041203_kagimo_management_readonly.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("../supabase/migrations/20261206090000_common_profile.sql", import.meta.url), "utf8"));
+    await client.query(await readFile(new URL("../supabase/migrations/20261206061915_kagimo_login_pilot.sql", import.meta.url), "utf8"));
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");

@@ -3,6 +3,8 @@ import { saveProfile } from "../../../lib/business-profile";
 import { importWebsite } from "../../../lib/website-profile";
 import { reviewDirection } from "../../../lib/creative-direction";
 import { sessionVerificationError } from "../../../lib/session-errors";
+import {hasKagimoSession,readKagimoSession,startKagimo,finishKagimo,logoutKagimo} from "../../../lib/kagimo";
+import {intersectRole} from "../../../lib/kagimo-policy";
 import { checkConnection } from "../../../lib/connection-health";
 import { setApprovalPolicy } from "../../../lib/workspace-policy";
 import { startSocialConnect, finishSocialConnect, connectPlatform } from "../../../lib/social-connect";
@@ -91,6 +93,12 @@ async function handler(req: Request, context: Context) {
         503,
         "データ移行中です。しばらくしてから再度お試しください。",
       );
+    if(route==='kagimo/start'&&req.method==='GET')return NextResponse.redirect(await startKagimo());
+    if(route==='kagimo/callback'&&req.method==='GET'){
+      try{return NextResponse.redirect(await finishKagimo(req));}
+      catch(error){console.error('kagimo_callback_failed',error instanceof Error?error.name:'unknown');return NextResponse.redirect(new URL('/kagimo?error=login',process.env.APP_URL||req.url));}
+    }
+    if(route==='kagimo/logout'&&req.method==='POST'){originCheck(req);await logoutKagimo();return NextResponse.redirect(new URL('/kagimo',process.env.APP_URL||req.url),303);}
     if (route === "session" && req.method === "POST") {
       originCheck(req);
       const body = await req.json();
@@ -101,6 +109,7 @@ async function handler(req: Request, context: Context) {
       if (!access.workspaces.length && !access.operator)
         throw new AppError(403, "ワークスペースへの招待が必要です。");
       const jar = await cookies();
+      await logoutKagimo();
       jar.set("signal-session", body.idToken, {
         httpOnly: true,
         sameSite: "lax",
@@ -178,7 +187,7 @@ async function handler(req: Request, context: Context) {
     }
     if (route === "access") {
       const subject = await sessionSubject(),
-        access = await accessFor(subject);
+        access = await pilotAccess(subject);
       if (!access.workspaces.length && !access.operator)
         throw new AppError(403, "ワークスペースへの招待が必要です。");
       const current = (await cookies()).get("signal-workspace")?.value;
@@ -196,7 +205,7 @@ async function handler(req: Request, context: Context) {
     if (route === "workspaces/select" && req.method === "POST") {
       originCheck(req);
       const subject = await sessionSubject(),
-        access = await accessFor(subject);
+        access = await pilotAccess(subject);
       const id = requireAssigned(access, (await req.json()).workspaceId);
       (await cookies()).set("signal-workspace", id, {
         httpOnly: true,
@@ -205,6 +214,9 @@ async function handler(req: Request, context: Context) {
         path: "/",
       });
       return NextResponse.json({ ok: true });
+    }
+    if(route.startsWith('operator/')&&await hasKagimoSession()){
+      const s=await readKagimoSession();if(!s.workspaces.some(w=>w.role==='owner'))throw new AppError(403,'管理操作は許可されていません');
     }
     if (route === "operator/notice" && req.method === "POST") {
       originCheck(req);
@@ -229,6 +241,7 @@ async function handler(req: Request, context: Context) {
     if (route === "operator/registry" && req.method === "GET") return NextResponse.json({ operators: await registeredOperators(await sessionSubject()) });
     const a = await actor();
     if (req.method === "POST") originCheck(req);
+    if(a.authAt&&['disconnect','oauth/start','oauth/connect','integrations/zernio','connections/start'].includes(route)&&Date.now()-Date.parse(a.authAt)>600000)throw new AppError(401,'kagimo.でもう一度本人確認してください');
     if (route.startsWith("instagram/") && req.method === "POST") {
       const input = await req.json();
       if (!input || typeof input !== "object" || Array.isArray(input))
@@ -601,3 +614,9 @@ async function handler(req: Request, context: Context) {
 }
 export const GET = handler;
 export const POST = handler;
+
+async function pilotAccess(subject:string){
+ const access=await accessFor(subject);if(!await hasKagimoSession())return access;
+ const session=await readKagimoSession();
+ return {...access,admin:access.admin&&session.workspaces.some(w=>w.role==='owner'),canManageNotices:access.canManageNotices&&session.workspaces.some(w=>w.role==='owner'),workspaces:access.workspaces.flatMap(w=>{const grant=session.workspaces.find(g=>g.id===w.id);return grant?[{...w,role:intersectRole(w.role,grant.role)}]:[];})};
+}

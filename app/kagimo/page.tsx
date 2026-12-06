@@ -1,0 +1,2 @@
+export const metadata={title:'kagimo. ログイン確認',robots:{index:false,follow:false}};
+export default function KagimoPilot(){return <main className="login-page"><section className="login-card"><h1>kagimo. でログイン</h1><p>ログイン連携の確認用ページです</p><p>許可されたアカウントでのみ利用できます</p><p><a href="/api/kagimo/start">パスキーでログインする</a></p><p><a href="/">通常のログインへ戻る</a></p><form action="/api/kagimo/logout" method="post"><button type="submit">kagimo. からログアウト</button></form></section></main>}

@@ -1,4 +1,5 @@
 import { sessionVerificationError } from "./session-errors";
+import {hasKagimoSession,readKagimoSession} from "./kagimo";
 import { firebaseProjectId } from "./firebase-project";
 import { googleAuth } from "./google-auth";
 import { cookies } from "next/headers";
@@ -37,6 +38,7 @@ export function adminAuth() {
 }
 export async function sessionSubject(): Promise<string> {
   if (demo()) return "demo-owner";
+  if(await hasKagimoSession())return (await readKagimoSession()).subject;
   const token = (await cookies()).get("signal-session")?.value;
   if (!token) throw new AppError(401, "Signalにログインしてください。");
   try {
@@ -53,6 +55,12 @@ export async function actor(): Promise<Actor> {
       role: "owner",
     };
   const jar = await cookies();
+  if(await hasKagimoSession()){
+    const session=await readKagimoSession();const workspaceId=jar.get('signal-workspace')?.value;
+    const grant=session.workspaces.find(w=>w.id===workspaceId);
+    if(!workspaceId||!grant)throw new AppError(403,'許可されたワークスペースを選択してください');
+    return {subject:session.subject,workspaceId,role:'viewer',roleCap:grant.role,authAt:session.authAt.toISOString()};
+  }
   const session = jar.get("signal-session")?.value;
   const workspaceId = jar.get("signal-workspace")?.value;
   if (!session) throw new AppError(401, "Signalにログインしてください。");

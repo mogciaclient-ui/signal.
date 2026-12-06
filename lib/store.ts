@@ -1,3 +1,4 @@
+import {intersectRole} from "./kagimo-policy";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { Pool, PoolClient } from "pg";
@@ -78,6 +79,7 @@ export async function withState<T>(
         }
       }
     }
+    if(actor.roleCap)actor.role=intersectRole(actor.role,actor.roleCap);
     const workspace = await client.query(
       `SELECT id,name,approval_required,strategies,common_profile FROM workspaces WHERE id=$1 ${mutate ? "FOR UPDATE" : ""}`,
       [actor.workspaceId],
