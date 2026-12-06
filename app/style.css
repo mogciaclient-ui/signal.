@@ -2056,3 +2056,5 @@ td:first-child {
 @media(max-width:800px) { .login-page { padding:20px 24px 16px; } .login-layout { display:flex; flex-direction:column; width:380px; flex:1; justify-content:center; margin:24px auto; gap:24px; } .login-intro { align-self:stretch; padding:0; } .login-intro h1 { font-size:44px; margin:0 0 10px; } .login-intro h2 { font-size:16px; margin-bottom:8px; } .login-intro p { font-size:11px; line-height:1.8; } .login-card { width:100%; } .login-panel { padding:20px 24px; } .login-footer { align-items:flex-end; } .login-wave { top:50%; left:25%; opacity:.5; } }
 
 @media(min-width:1151px) { .login-card { position:relative; left:-64px; } }
+
+.post-delete { color:#b42318; }

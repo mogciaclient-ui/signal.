@@ -148,7 +148,7 @@ export function mergeZernioAnalytics(
       s.posts.push(post);
       imported++;
     }
-    if (post.status !== "published") continue;
+    if (post.status !== "published" || post.deletedAt) continue;
     const values = target?.analytics || row.analytics;
     const syncStatus = target?.syncStatus || row.syncStatus;
     if (values && syncStatus === "synced")

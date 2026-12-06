@@ -140,7 +140,7 @@ export function validateHypotheses(
             (p) =>
               p.id === id &&
               p.accountId === accountId &&
-              p.status === "published",
+              !p.deletedAt && p.status === "published",
           ),
       )
     )

@@ -1,4 +1,5 @@
 "use client";
+import { canDeleteFacebookPost, publishedPostUrl } from "../lib/post-actions";
 import CampaignPlanner from "./campaign-planner";
 import AIVideoScript from "./ai-video-script";
 import { contentFor, formatLabel, metricNames } from "../lib/social-content";
@@ -298,13 +299,23 @@ export default function Workspace() {
       ),
     );
   }
-  const posts = data?.posts.filter((p) => p.accountId === accountId) || [];
+  const posts = data?.posts.filter((p) => p.accountId === accountId && !p.deletedAt) || [];
   const metrics = data?.metrics.filter((m) => m.accountId === accountId) || [];
   const edit =
     data?.role === "owner" ||
     data?.role === "editor" ||
     data?.role === "operator";
   const approve = data?.role === "owner" || data?.role === "approver";
+  async function deleteFacebookPost(post: Post) {
+    if (!window.confirm(`「${post.title || "タイトル未設定"}」をFacebookから削除しますか？\n投稿とコメント・リアクションが削除されます。この操作は取り消せません。`)) return;
+    setBusy(true); setError("");
+    try {
+      await api(`posts/${post.id}/delete`, { version: post.version, confirmed: true });
+      setNotice("Facebookの投稿を削除しました");
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "削除できませんでした。Facebookで投稿を確認してください。"); }
+    finally { setBusy(false); }
+  }
   async function act(id: string, action: string, version: number, text = "") {
     setBusy(true);
     setError("");
@@ -1143,6 +1154,14 @@ export default function Workspace() {
                                         編集
                                       </Link>
                                     ) : null}
+                                    {publishedPostUrl(account, p) && (
+                                      <a className="button small" href={publishedPostUrl(account, p)!} target="_blank" rel="noopener noreferrer">
+                                        {platformName(account)}で開く
+                                      </a>
+                                    )}
+                                    {canDeleteFacebookPost(account, p, data.role) && (
+                                      <button className="text-link post-delete" disabled={busy} onClick={() => deleteFacebookPost(p)}>投稿を削除</button>
+                                    )}
                                     {p.status === "scheduled" &&
                                       edit &&
                                       data.role !== "operator" && (

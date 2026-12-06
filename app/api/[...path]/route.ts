@@ -1,3 +1,4 @@
+import { deletePublishedPost } from "../../../lib/delete-post";
 import {
   accessFor,
   noticeFor,
@@ -427,6 +428,10 @@ async function handler(req: Request, context: Context) {
         }
       }
       return NextResponse.json({ post });
+    }
+    if (parts[0] === "posts" && parts[1] && parts[2] === "delete" && parts.length === 3 && req.method === "POST") {
+      const body = await req.json();
+      return NextResponse.json(await deletePublishedPost(a, parts[1], body.version, body.confirmed));
     }
     if (parts[0] === "posts" && parts[1] && req.method === "POST") {
       const b = await req.json();

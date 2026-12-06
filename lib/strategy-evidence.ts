@@ -2,7 +2,7 @@ import type { State, StrategyEvidence } from "./model";
 
 export function strategyEvidence(state: State, accountId: string | null, monthlyPosts: number, now = Date.now(), sampleData = false): StrategyEvidence {
   if (!accountId || sampleData) return {basis:"hypothesis",observedPosts:0,comparablePosts:0,spanDays:0,reference:null};
-  const posts = state.posts.filter(p => p.accountId===accountId && p.status==="published" && p.publishedAt && Date.parse(p.publishedAt)<=now && Date.parse(p.publishedAt)>=now-90*86400000 && !/テスト|検証|\btest\b/i.test(p.title));
+  const posts = state.posts.filter(p => p.accountId===accountId && !p.deletedAt && p.status==="published" && p.publishedAt && Date.parse(p.publishedAt)<=now && Date.parse(p.publishedAt)>=now-90*86400000 && !/テスト|検証|\btest\b/i.test(p.title));
   const comparable = posts.flatMap(p => {
     const published = Date.parse(p.publishedAt!);
     // Only comparable seven-day lifetime observations, not arbitrary-aged totals.

@@ -13,7 +13,7 @@ export function reviewEvidence(
     : state.posts.filter(
         (p) =>
           p.accountId === accountId &&
-          p.status === "published" &&
+          !p.deletedAt && p.status === "published" &&
           p.publishedAt &&
           Date.parse(p.publishedAt) <= now &&
           jstDay(new Date(p.publishedAt)).startsWith(month) &&

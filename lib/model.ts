@@ -40,6 +40,7 @@ export type Media = {
   size?: number;
 };
 export type Post = {
+  deletedAt?: string;
   id: string;
   accountId: string;
   title: string;
