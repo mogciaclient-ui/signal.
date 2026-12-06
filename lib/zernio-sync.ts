@@ -48,12 +48,13 @@ const metricNames: Record<string, string> = {
   likes: "likes",
   comments: "comments",
   shares: "shares",
+  saves: "saved",
 };
 function metricsFor(account: Account, m: Metrics) {
   const allowed =
     accountPlatform(account) === "tiktok"
       ? ["views", "likes", "comments", "shares"]
-      : Object.keys(metricNames);
+      : Object.keys(metricNames).filter(k => k !== "saves" || accountPlatform(account) === "instagram");
   return allowed
     .filter(
       (k) =>

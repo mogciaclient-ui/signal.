@@ -53,7 +53,7 @@ const creator: TikTokCreator = {
     },
   },
 };
-function fixture(platform: "facebook" | "tiktok" = "facebook") {
+function fixture(platform: "instagram" | "facebook" | "tiktok" = "facebook") {
   const s = seed();
   importZernioAccounts(s, actor, [
     {
@@ -332,4 +332,23 @@ test("video validation rejects excessive duration and non-finite dimensions", ()
     videoInfo({ width: 1080, height: 1920, duration: 30 }).duration,
     30,
   );
+});
+
+test("Instagram through Zernio uses the approved publishing path and retains save analytics",async()=>{
+  const f=fixture("instagram");
+  const body=zernioBody(actor,f.account,f.post,["https://media.example.com/test.jpg"]);
+  assert.equal(body.platforms[0].platform,"instagram");
+  assert.equal(body.platforms[0].accountId,f.account.zernio!.accountId);
+  assert.equal("tiktokSettings" in body,false);
+  const result=await runZernioPublish(actor,f.post.id,f.svc);
+  assert.ok("published" in result && result.published);
+  assert.equal(f.post.status,"published");
+  mergeZernioAnalytics(f.s,f.account,[{
+    postId:f.post.externalId!,latePostId:f.post.zernioPostId,status:"published",publishedAt:f.post.publishedAt!,
+    platform:"instagram",accountId:f.account.zernio!.accountId,syncStatus:"synced",
+    analytics:{reach:200,saves:12,shares:4},
+  }],undefined);
+  assert.equal(f.s.metrics.find(m=>m.postId===f.post.id && m.key==="saved")?.value,12);
+  assert.equal(f.s.metrics.find(m=>m.postId===f.post.id && m.key==="reach")?.value,200);
+  assert.throws(()=>saveDraft(f.s,actor,{accountId:f.account.id,format:"video"}),/動画投稿は準備中/);
 });

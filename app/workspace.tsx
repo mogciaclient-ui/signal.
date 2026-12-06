@@ -313,11 +313,11 @@ export default function Workspace() {
     data?.role === "editor" ||
     data?.role === "operator";
   const approve = data?.role === "owner" || data?.role === "approver";
-  async function connectSocial(platform: "instagram" | "facebook" | "tiktok") {
+  async function connectSocial(platform: "instagram" | "facebook" | "tiktok", instagramMethod: "instagram_login" | "facebook_login" = "instagram_login") {
     if (dirty && !window.confirm("保存していない変更があります。SNSの接続画面へ移動しますか？")) return;
     setBusy(true); setError("");
     try {
-      const result = await api("connections/start", { platform, ...(platform === "instagram" ? { accountId: account?.id } : {}) });
+      const result = await api("connections/start", { platform, ...(platform === "instagram" ? { instagramMethod, ...(instagramMethod === "facebook_login" ? { accountId: account?.id } : {}) } : {}) });
       window.location.assign(result.authUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : "SNSの接続を開始できませんでした");
@@ -1070,7 +1070,7 @@ export default function Workspace() {
                                 ? "閲覧数"
                                 : "リーチ"}
                             </th>
-                            <th>{native ? "保存" : "いいね"}</th>
+                            <th>{instagramContext ? "保存" : "いいね"}</th>
                             <th>操作</th>
                           </tr>
                         </thead>
@@ -1136,7 +1136,7 @@ export default function Workspace() {
                                     latestPostMetric(
                                       metrics,
                                       p.id,
-                                      native ? "saved" : "likes",
+                                      instagramContext ? "saved" : "likes",
                                     ),
                                   )}
                                 </td>
@@ -1437,7 +1437,7 @@ export default function Workspace() {
                             {metricKeys.map((key) => (
                               <th key={key}>{metricLabels[key]}</th>
                             ))}
-                            {native && <th>保存率</th>}
+                            {instagramContext && <th>保存率</th>}
                           </tr>
                         </thead>
                         <tbody>
@@ -1485,7 +1485,7 @@ export default function Workspace() {
                                     {fmt(latestPostMetric(metrics, p.id, key))}
                                   </td>
                                 ))}
-                                {native && (
+                                {instagramContext && (
                                   <td>
                                     <b>
                                       {fmt(saveRate(metrics, p.id), 1)}
@@ -1501,7 +1501,7 @@ export default function Workspace() {
                       </table>
                     </div>
                     <p className="note">
-                      {native ? "保存率＝保存数 ÷ リーチ。" : ""}
+                      {instagramContext ? "保存率＝保存数 ÷ リーチ。" : ""}
                       未取得の数値は「—」です。公開日時は日本時間、
                       {native
                         ? "アカウントの日次集計はMetaのUTC日境界で保存します。"
@@ -1560,7 +1560,7 @@ export default function Workspace() {
                   <AccountSettings
                     account={account}
                     selectedPlatform={platform}
-                    onConnect={(social) => void connectSocial(social)}
+                    onConnect={(social, method) => void connectSocial(social, method)}
                     accounts={data.accounts}
                     demo={data.demo}
                     owner={data.role === "owner"}

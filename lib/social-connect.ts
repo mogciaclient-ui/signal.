@@ -4,7 +4,12 @@ import type { SocialPlatform } from "./accounts";
 import { database, withState } from "./store";
 import { importZernioAccounts, listZernioAccounts } from "./zernio";
 import { profileForWorkspace, zernioPlatformRequest } from "./zernio-profiles";
-const digest = (platform: string, nonce: string) => createHash("sha256").update(`signal-connect:${platform}:${nonce}`).digest("hex");
+export type InstagramLoginMethod = "instagram_login" | "facebook_login";
+function loginMethod(value: unknown): InstagramLoginMethod {
+  if (value !== "instagram_login" && value !== "facebook_login") throw new AppError(400, "Instagramの接続方法を選択してください。");
+  return value;
+}
+const digest = (platform: string, nonce: string, method?: InstagramLoginMethod) => createHash("sha256").update(`signal-connect:${platform}:${nonce}${method ? `:${method}` : ""}`).digest("hex");
 const defaults = {
   store: withState, profile: profileForWorkspace, request: zernioPlatformRequest,
   accounts: listZernioAccounts, sample: demo,
@@ -22,12 +27,13 @@ export function connectPlatform(value: unknown): SocialPlatform {
   if (!["instagram", "facebook", "tiktok"].includes(String(value))) throw new AppError(400, "接続するSNSを選択してください。");
   return value as SocialPlatform;
 }
-export async function startSocialConnect(actor: Actor, input: unknown, origin: string, svc = defaults, accountId?: unknown) {
+export async function startSocialConnect(actor: Actor, input: unknown, origin: string, svc = defaults, accountId?: unknown, methodInput: unknown = "instagram_login") {
   const platform = connectPlatform(input);
+  const method = platform === "instagram" ? loginMethod(methodInput) : undefined;
   const nativeInstagram = await svc.store(actor, false, (s) => {
     assertRole(actor, ["owner"]);
     const account = s.accounts.find(a => (a.platform || "instagram") === "instagram" && a.provider !== "zernio" && a.status === "connected" && (!accountId || a.id === accountId));
-    if (platform === "instagram" && !account)
+    if (method === "facebook_login" && !account)
       throw new AppError(400, "先にInstagramの投稿・分析用アカウントを接続してください。");
     return account;
   });
@@ -36,14 +42,14 @@ export async function startSocialConnect(actor: Actor, input: unknown, origin: s
   if (!profileId) throw new AppError(503, "SNSの接続先を準備できませんでした。");
   const nonce = randomBytes(32).toString("base64url");
   const callback = new URL("/api/connections/callback", origin);
-  callback.search = new URLSearchParams({ signal_nonce: nonce, signal_platform: platform }).toString();
+  callback.search = new URLSearchParams({ signal_nonce: nonce, signal_platform: platform, ...(method ? { signal_method: method } : {}) }).toString();
   const query = new URLSearchParams({ profileId, redirect_url: callback.href,
-    scopes: platform === "instagram" ? "analytics,comments,ads" : platform === "facebook" ? "posting,analytics,ads" : "posting,analytics",
+    scopes: platform === "instagram" ? (method === "instagram_login" ? "posting,analytics,comments" : "analytics,comments,ads") : platform === "facebook" ? "posting,analytics,ads" : "posting,analytics",
     welcome: "true", brandName: "Signal.",
   });
   if (platform === "instagram") {
-    query.set("loginMethod", "facebook_login");
-    query.set("expectedUsername", nativeInstagram!.username);
+    query.set("loginMethod", method!);
+    if (method === "facebook_login") query.set("expectedUsername", nativeInstagram!.username);
   }
   const result = await svc.request<{ authUrl: string }>(`connect/${platform}?${query}`);
   let target: URL;
@@ -51,16 +57,18 @@ export async function startSocialConnect(actor: Actor, input: unknown, origin: s
   const allowed = platform === "tiktok" ? ["tiktok.com", "zernio.com"] : ["facebook.com", "instagram.com", "zernio.com"];
   if (target.protocol !== "https:" || target.username || target.password || !allowed.some(d => target.hostname === d || target.hostname.endsWith(`.${d}`)))
     throw new AppError(502, "SNSの認証URLを確認できませんでした。");
-  await svc.put(digest(platform, nonce), actor);
+  await svc.put(digest(platform, nonce, method), actor);
   return { authUrl: target.href, nonce };
 }
 export async function finishSocialConnect(subject: string, url: URL, cookieNonce: string | undefined, svc = defaults) {
   const platform = connectPlatform(url.searchParams.get("signal_platform"));
+  const methodParam = url.searchParams.get("signal_method");
+  const method = platform === "instagram" ? loginMethod(methodParam || "facebook_login") : undefined;
   const nonce = url.searchParams.get("signal_nonce") || "";
   if (!/^[\w-]{43}$/.test(nonce) || !cookieNonce || nonce.length !== cookieNonce.length ||
     !timingSafeEqual(Buffer.from(nonce), Buffer.from(cookieNonce)))
     throw new AppError(400, "接続元を確認できません。Settingsから接続をやり直してください。");
-  const workspaceId = await svc.take(digest(platform,nonce), subject);
+  const workspaceId = await svc.take(digest(platform,nonce, methodParam ? method : undefined), subject);
   if (!workspaceId) throw new AppError(400, "接続の有効期限が切れました。Settingsから接続し直してください。");
   const actor: Actor = { subject, workspaceId, role: "viewer" };
   await svc.store(actor, false, () => assertRole(actor, ["owner"]));
@@ -76,9 +84,9 @@ export async function finishSocialConnect(subject: string, url: URL, cookieNonce
     (typeof a.profileId === "string" ? a.profileId : a.profileId?._id) === profileId);
   if (accounts.length !== 1) throw new AppError(409, "接続したSNSを確認できません。Settingsから接続状況を更新してください。");
   await svc.store(actor, true, s => {
-    if (platform === "instagram" && !s.accounts.some(a => (a.platform || "instagram") === "instagram" && a.provider !== "zernio" && a.status === "connected" && a.username.toLowerCase() === accounts[0].username.toLowerCase()))
+    if (method === "facebook_login" && !s.accounts.some(a => (a.platform || "instagram") === "instagram" && a.provider !== "zernio" && a.status === "connected" && a.username.toLowerCase() === accounts[0].username.toLowerCase()))
       throw new AppError(409, "投稿・分析用に接続したInstagramと一致しません。同じアカウントを選択してください。");
-    return importZernioAccounts(s,actor,accounts);
+    return importZernioAccounts(s,actor,accounts, { instagramLogin: method === "instagram_login" });
   });
   return { workspaceId, platform, status: url.searchParams.has("missing_permissions") ? "limited" as const : "connected" as const };
 }

@@ -2,7 +2,6 @@ import { assertContentEditor } from "./model";
 import { validateTikTok } from "./zernio-publish";
 import {
   publishingAvailable,
-  directInstagram,
   accountPlatform,
 } from "./accounts";
 import {
@@ -62,7 +61,7 @@ export function saveDraft(
       : input.format === "carousel"
         ? "carousel"
         : "image";
-  if (format === "video" && directInstagram(account))
+  if (format === "video" && accountPlatform(account) === "instagram")
     throw new AppError(400, "Instagramの動画投稿は準備中です。");
   if (media.length > (format === "carousel" ? 10 : 1))
     throw new AppError(400, "選択した投稿タイプの画像枚数を超えています。");

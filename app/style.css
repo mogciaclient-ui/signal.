@@ -2075,3 +2075,9 @@ td:first-child {
 .social-connect-row form { margin:0; }
 .social-engagement-connect { margin:22px 0; padding-top:18px; border-top:1px solid var(--line); }
 .social-engagement-connect p { font-size:12px; line-height:1.8; }
+
+.instagram-connect-choices { display:grid; grid-template-columns:1fr 1fr; gap:16px; width:100%; }
+.instagram-connect-choices .button { width:100%; justify-content:center; }
+.instagram-connect-choices small { display:block; color:var(--muted); font-size:11px; line-height:1.8; margin-top:8px; }
+.instagram-connect-choices form { margin:0; }
+@media(max-width:1100px) { .instagram-connect-choices { grid-template-columns:1fr; } }

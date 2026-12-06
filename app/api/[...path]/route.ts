@@ -248,7 +248,7 @@ async function handler(req: Request, context: Context) {
     }
     if (route === "connections/start" && req.method === "POST") {
       const body = await req.json();
-      const result = await startSocialConnect(a, body.platform, process.env.APP_URL || url.origin, undefined, body.accountId);
+      const result = await startSocialConnect(a, body.platform, process.env.APP_URL || url.origin, undefined, body.accountId, body.instagramMethod);
       (await cookies()).set("signal-connect", result.nonce, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 600 });
       return NextResponse.json({ authUrl: result.authUrl });
     }

@@ -51,6 +51,7 @@ export function importZernioAccounts(
   state: State,
   actor: Actor,
   accounts: ZernioAccount[],
+  options: { instagramLogin?: boolean } = {},
 ) {
   assertRole(actor, ["owner"]);
   for (const remote of accounts) {
@@ -65,9 +66,11 @@ export function importZernioAccounts(
       typeof remote.profileId === "string"
         ? remote.profileId
         : remote.profileId._id;
+    const candidates = options.instagramLogin && remote.platform === "instagram"
+      ? state.accounts.filter(a => a.provider === "zernio") : state.accounts;
     const existing =
-      state.accounts.find((a) => a.zernio?.accountId === remote._id) ||
-      state.accounts.find(
+      candidates.find((a) => a.zernio?.accountId === remote._id) ||
+      candidates.find(
         (a) =>
           accountPlatform(a) === remote.platform &&
           (a.username.toLowerCase() === remote.username.toLowerCase() ||
@@ -76,7 +79,10 @@ export function importZernioAccounts(
       );
     if (existing) {
       existing.platform = remote.platform;
-      existing.zernio = { accountId: remote._id, profileId };
+      existing.zernio = { accountId: remote._id, profileId,
+        ...(existing.zernio?.accountId === remote._id && existing.zernio.loginMethod ? { loginMethod: existing.zernio.loginMethod } : {}),
+        ...(remote.platform === "instagram" && options.instagramLogin ? { loginMethod: "instagram_login" as const } : {}),
+      };
       if (existing.provider === "zernio") {
         existing.username = remote.username;
         existing.status =
@@ -96,7 +102,7 @@ export function importZernioAccounts(
       scopes: [],
       tokenExpiresAt: null,
       lastSyncedAt: null,
-      zernio: { accountId: remote._id, profileId },
+      zernio: { accountId: remote._id, profileId, ...(remote.platform === "instagram" && options.instagramLogin ? { loginMethod: "instagram_login" as const } : {}) },
     };
     state.accounts.push(account);
   }

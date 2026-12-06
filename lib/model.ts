@@ -16,7 +16,7 @@ export type Actor = {
 export type Account = {
   platform?: "instagram" | "facebook" | "tiktok";
   provider?: "meta" | "zernio";
-  zernio?: { accountId: string; profileId: string };
+  zernio?: { accountId: string; profileId: string; loginMethod?: "instagram_login" | "facebook_login" };
   id: string;
   username: string;
   externalId: string;

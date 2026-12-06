@@ -76,13 +76,13 @@ test("only owners can start or complete connect, demo and invalid redirects are 
 });
 test("Instagram extra connection requires direct Instagram and never changes its publishing provider",async()=>{
   const f=fixture();f.svc.accounts=async()=>[{_id:f.accountId,platform:"instagram",username:f.state.accounts[0].username,profileId:f.profileId}];
-  const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc);
+  const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc,undefined,"facebook_login");
   assert.match(f.paths[0],/loginMethod=facebook_login/);
   const url=f.url();url.searchParams.set("connected","instagram");
   await finishSocialConnect("owner",url,start.nonce,f.svc);
   assert.notEqual(f.state.accounts[0].provider,"zernio");assert.equal(f.state.accounts[0].zernio?.profileId,f.profileId);
   f.state.accounts=[];
-  await assert.rejects(startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc),/先にInstagram/);
+  await assert.rejects(startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc,undefined,"facebook_login"),/先にInstagram/);
 });
 test("tenant profiles resolve by exact workspace key, not the shared operator profile",async()=>{
   const actor:Actor={subject:"owner",role:"owner",workspaceId:crypto.randomUUID()};
@@ -106,4 +106,38 @@ test("profile creation recovers by exact tenant key after a lost response",async
   const id="e".repeat(24),externalId=`signal:${actor.workspaceId}`;
   const api=(async(_r:string,body?:unknown)=>{if(body){created=true;throw new Error("timeout");}return{profiles:created?[{_id:id,externalId}]:[]};}) as ZernioPlatformAPI;
   assert.equal(await profileForWorkspace(actor,true,api),id);
+});
+
+test("Instagram Login connects a brand-new account without Facebook and requests no ads scopes", async () => {
+  const f=fixture(); f.state.accounts=[];
+  f.svc.accounts=async()=>[{_id:f.accountId,platform:"instagram",username:"creator_without_facebook",profileId:f.profileId}];
+  const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc);
+  const query=new URLSearchParams(f.paths[0].split("?")[1]);
+  assert.equal(query.get("loginMethod"),"instagram_login");
+  assert.equal(query.get("scopes"),"posting,analytics,comments");
+  assert.equal(query.has("expectedUsername"),false);
+  const url=f.url();url.searchParams.set("connected","instagram");
+  await finishSocialConnect("owner",url,start.nonce,f.svc);
+  assert.equal(f.state.accounts.length,1);
+  assert.equal(f.state.accounts[0].provider,"zernio");
+  assert.equal(f.state.accounts[0].zernio?.loginMethod,"instagram_login");
+});
+test("Instagram login method cannot be changed in a callback",async()=>{
+  for(const method of ["facebook_login",""]){
+    const f=fixture();const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc);
+    const url=f.url();url.searchParams.set("connected","instagram");
+    if(method) url.searchParams.set("signal_method",method); else url.searchParams.delete("signal_method");
+    await assert.rejects(finishSocialConnect("owner",url,start.nonce,f.svc),/有効期限/);
+  }
+});
+test("new Instagram Login leaves existing Meta connection and its posts intact",async()=>{
+  const f=fixture();const original=structuredClone(f.state.accounts[0]);const postAccountId=f.state.posts[0].accountId;
+  f.svc.accounts=async()=>[{_id:f.accountId,platform:"instagram",username:original.username,profileId:f.profileId}];
+  const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc);
+  const url=f.url();url.searchParams.set("connected","instagram");
+  await finishSocialConnect("owner",url,start.nonce,f.svc);
+  assert.deepEqual(f.state.accounts[0],original);
+  assert.equal(f.state.posts[0].accountId,postAccountId);
+  assert.equal(f.state.accounts.at(-1)?.provider,"zernio");
+  assert.notEqual(f.state.accounts.at(-1)?.id,original.id);
 });

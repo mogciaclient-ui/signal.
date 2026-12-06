@@ -55,7 +55,7 @@ export function zernioAccount(account?: Account) {
     !!account &&
     account.provider === "zernio" &&
     !!account.zernio &&
-    ["facebook", "tiktok"].includes(accountPlatform(account))
+    ["instagram", "facebook", "tiktok"].includes(accountPlatform(account))
   );
 }
 export function publishingAvailable(account?: Account) {

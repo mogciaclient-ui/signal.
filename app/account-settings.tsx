@@ -10,6 +10,21 @@ import {
   platformNames,
   type SocialPlatform,
 } from "../lib/accounts";
+type InstagramMethod = "instagram_login" | "facebook_login";
+function InstagramConnectionChoices({ disabled, instagramReady, onConnect }: {
+  disabled: boolean; instagramReady: boolean; onConnect: (platform: SocialPlatform, method?: InstagramMethod) => void;
+}) {
+  return <div className="instagram-connect-choices">
+    <div>
+      <button type="button" className="button primary" disabled={disabled || !instagramReady} onClick={() => onConnect("instagram", "instagram_login")}>Instagramで接続</button>
+      <small>Facebook不要 · ビジネス／クリエイターアカウント</small>
+    </div>
+    <div>
+      <form action="/api/oauth/start" method="get"><button type="submit" className="button" disabled={disabled}>Facebookで接続</button></form>
+      <small>Instagramと連携したFacebookページを選択</small>
+    </div>
+  </div>;
+}
 export default function AccountSettings({
   account,
   accounts,
@@ -33,13 +48,15 @@ export default function AccountSettings({
   onSync: () => void;
   onDisconnect: () => void;
   selectedPlatform: SocialPlatform;
-  onConnect: (platform: SocialPlatform) => void;
+  onConnect: (platform: SocialPlatform, method?: InstagramMethod) => void;
 }) {
   const name = platformNames[selectedPlatform],
     native = directInstagram(account),
     supported = publishingAvailable(account),
     platform = selectedPlatform,
-    engagement = platform === "instagram" && !!account?.zernio && zernioReady;
+    engagement = platform === "instagram" && !!account?.zernio && zernioReady,
+    adsAvailable = platform === "instagram" && accounts.some(a => accountPlatform(a) === "facebook" && a.status === "connected" && !!a.zernio) && zernioReady;
+  const capabilityAvailable = (i: number) => i === 0 || (supported && i < 3) || (i === 3 && engagement) || (i === 4 && adsAvailable);
   return (
     <section className="panel">
       <div className="section-title">
@@ -87,6 +104,7 @@ export default function AccountSettings({
                   : "未取得"}
               </b>
             </div>
+            {platform === "instagram" && account && <div><small>接続方法</small><b>{native ? "Facebook連携" : "Instagramログイン"}</b></div>}
             {native && (
               <div>
                 <small>Facebookページ</small>
@@ -114,26 +132,27 @@ export default function AccountSettings({
             <div className="capability" key={label}>
               <span>{label}</span>
               <span
-                className={`badge ${i === 0 || (supported && i < 3) || (engagement && i >= 3) ? "published" : "draft"}`}
+                className={`badge ${capabilityAvailable(i) ? "published" : "draft"}`}
               >
                 {i === 0
                   ? "利用中"
-                  : (supported && i < 3) || (engagement && i >= 3)
+                  : capabilityAvailable(i)
                     ? "利用中"
                     : "連携準備中"}
               </span>
             </div>
           ))}
-          {engagement && (
+          {(engagement || adsAvailable) && (
             <div className="settings-actions">
-              <Link className="button" href="/inbox">
+              {engagement && <Link className="button" href="/inbox">
                 コメントを確認
-              </Link>
-              <Link className="button" href="/insight/ads">
+              </Link>}
+              {adsAvailable && <Link className="button" href="/insight/ads">
                 広告の成果を見る
-              </Link>
+              </Link>}
             </div>
           )}
+          {platform === "instagram" && !adsAvailable && <p className="note">広告の成果レポートを利用する場合は、Facebookアカウントの追加接続が必要です</p>}
           {!supported && (
             <p className="note">
               接続済みアカウントの切り替えと、計画・制作・下書き保存が利用できます。
@@ -143,11 +162,7 @@ export default function AccountSettings({
           {owner && (supported || platform === "instagram" || zernioReady) && (
             <div className="settings-actions">
               {platform === "instagram" ? (
-                <form action="/api/oauth/start" method="get">
-                  <button type="submit" className="button primary" disabled={busy || demo}>
-                    {native && account?.status === "connected" ? "Instagramを再接続" : "Instagramを接続"}
-                  </button>
-                </form>
+                <InstagramConnectionChoices disabled={busy || demo} instagramReady={zernioReady} onConnect={onConnect} />
               ) : (
                 <button className="button primary" disabled={busy || demo || !zernioReady} onClick={() => onConnect(platform)}>
                   {name}{account?.status === "connected" ? "のアカウントを追加・再接続" : "を接続"}
@@ -181,12 +196,12 @@ export default function AccountSettings({
                 <div className="social-connect-row" key={social}>
                   <img src={`/social/${social}.png`} alt="" width="30" height="30" />
                   <div><b>{platformNames[social]}</b><small>{accounts.some(a => accountPlatform(a) === social && a.status === "connected") ? "接続中" : "未接続"}</small></div>
-                  {social === "instagram" ? <form action="/api/oauth/start" method="get"><button type="submit" className="button small" disabled={busy || demo}>接続する</button></form> : <button type="button" className="button small" disabled={busy || demo || !zernioReady} onClick={() => onConnect(social)}>接続する</button>}
+                  {social === "instagram" ? <Link className="button small" href={{ pathname: "/instagram/settings" }}>接続方法を選ぶ</Link> : <button type="button" className="button small" disabled={busy || demo || !zernioReady} onClick={() => onConnect(social)}>接続する</button>}
                 </div>
               ))}
             </div>}
-            {native && owner && <div className="social-engagement-connect"><b>Instagramのコメント・広告</b><p>返信と広告の成果レポートを使うための追加連携です</p><button type="button" className="button small" disabled={busy || demo || !zernioReady} onClick={() => onConnect("instagram")}>{engagement ? "追加連携を更新" : "コメント・広告を連携"}</button></div>}
-            {owner && !demo && !zernioReady && <p className="note">Facebook・TikTokの接続は運営の設定待ちです</p>}
+            {native && owner && <div className="social-engagement-connect"><b>Instagramのコメント・広告</b><p>返信と広告の成果レポートを使うための追加連携です</p><button type="button" className="button small" disabled={busy || demo || !zernioReady} onClick={() => onConnect("instagram", "facebook_login")}>{engagement ? "追加連携を更新" : "コメント・広告を連携"}</button></div>}
+            {owner && !demo && !zernioReady && <p className="note">Instagramログイン・Facebook・TikTokの接続は運営の設定待ちです</p>}
             <ul className="connected-social-list">
               {accounts.map((a) => (
                 <li key={a.id}>

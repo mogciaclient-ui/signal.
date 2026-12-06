@@ -8,7 +8,7 @@ function AccountLabel({ account, fallback }: { account?: Account; fallback?: Soc
   return <>
     <span className={`avatar social-logo social-logo-${platform}`} aria-hidden="true"><img src={`/social/${platform}.png`} alt="" width="32" height="32" /></span>
     <span className="account-switch-copy">
-      <small>{platformNames[platform]}</small>
+      <small>{platformNames[platform]}{platform === "instagram" && account ? account.provider === "zernio" ? " · IG" : " · FB" : ""}</small>
       <b title={account?.username}>{account ? `${platform === "facebook" ? "" : "@"}${account.username}` : "未接続"}</b>
     </span>
   </>;
