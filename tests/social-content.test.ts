@@ -76,7 +76,7 @@ test("planning formats and strategy schema match supported SNS formats and obser
     );
   }
   assert.throws(() => parseVariants(variant("saved", "video"), 1, "tiktok"));
-  assert.throws(() => parseVariants(variant("reach", "video"), 1, "instagram"));
+  assert.equal(parseVariants(variant("reach", "video"), 1, "instagram")[0].posts[0].format,"video");
   assert.equal(
     parseVariants(variant("views", "video"), 1, "tiktok")[0].posts[0].format,
     "video",
@@ -95,10 +95,12 @@ test("server validates planning formats using the selected account, not client a
     monthlyPosts: 1,
   };
   const slots = planSlots(plan, "2099-01-01", "tiktok");
-  assert.throws(() => saveStrategy(s, actor, { ...plan, slots }));
+  const saved = saveStrategy(s, actor, { ...plan, slots });
+  assert.equal(saved.slots[0].format,"video");
+  assert.throws(() => saveStrategy(s, actor, { ...plan, slots: slots.map(slot=>({...slot,format:"unsupported"})) }));
   s.accounts[0].platform = "tiktok";
   assert.equal(
-    saveStrategy(s, actor, { ...plan, slots }).slots[0].format,
+    saveStrategy(s, actor, { ...saved, slots }).slots[0].format,
     "video",
   );
 });

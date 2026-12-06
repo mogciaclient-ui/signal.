@@ -30,7 +30,8 @@ export function database() {
   }
   return pool;
 }
-const file = path.join(process.cwd(), ".local", "demo.json");
+const demoName = process.env.SIGNAL_DEMO_FILE;
+const file = path.join(process.cwd(), ".local", demoName && /^[a-z0-9-]+\.json$/.test(demoName) ? demoName : "demo.json");
 let queue: Promise<unknown> = Promise.resolve();
 export async function withState<T>(
   actor: Actor,
@@ -78,7 +79,7 @@ export async function withState<T>(
       }
     }
     const workspace = await client.query(
-      `SELECT id,name,approval_required,strategies FROM workspaces WHERE id=$1 ${mutate ? "FOR UPDATE" : ""}`,
+      `SELECT id,name,approval_required,strategies,common_profile FROM workspaces WHERE id=$1 ${mutate ? "FOR UPDATE" : ""}`,
       [actor.workspaceId],
     );
     if (!workspace.rows[0])
@@ -89,6 +90,7 @@ export async function withState<T>(
         name: workspace.rows[0].name,
         approvalRequired: workspace.rows[0].approval_required,
         strategies: workspace.rows[0].strategies || [],
+        ...(workspace.rows[0].common_profile ? {profile:workspace.rows[0].common_profile} : {}),
       },
       accounts: [],
       posts: [],
@@ -123,6 +125,8 @@ export async function withState<T>(
   }
 }
 async function persist(c: PoolClient, w: string, old: State, state: State) {
+  if (JSON.stringify(old.workspace.profile) !== JSON.stringify(state.workspace.profile))
+    await c.query("UPDATE workspaces SET common_profile=$1 WHERE id=$2",[JSON.stringify(state.workspace.profile || null),w]);
   if (
     JSON.stringify(old.workspace.strategies || []) !==
     JSON.stringify(state.workspace.strategies || [])

@@ -42,6 +42,8 @@ export type Media = {
   size?: number;
 };
 export type Post = {
+  planRef?:{month:string;slotId:string};
+  classification?:{topic:string;purpose:string;source:"manual"|"ai";revision:number;at:string};
   placement?: "story";
   storyExpired?: boolean;
   deletedAt?: string;
@@ -120,6 +122,7 @@ export type Metric = {
   capturedAt: string;
 };
 export type Run = {
+  source?: "manual" | "scheduled";
   id: string;
   job: string;
   accountId: string;
@@ -134,6 +137,7 @@ export type State = {
     name: string;
     approvalRequired: boolean;
     strategies?: StrategyPlan[];
+    profile?: import("./business-profile").BusinessProfile;
   };
   accounts: Account[];
   posts: Post[];
@@ -141,7 +145,13 @@ export type State = {
   metrics: Metric[];
   runs: Run[];
 };
+export type StrategyEvent = { id:string;date:string;kind:string;title?:string;timing?:"before"|"after" };
 export type StrategySlot = {
+  sourcePostId?:string;
+  eventId?:string;
+  time?:string;
+  basis?:"placeholder"|"manual"|"event"|"carry"|"ai"|"published";
+  carryFrom?:{month:string;slotId:string};
   id: string;
   date: string;
   theme: string;
@@ -150,9 +160,11 @@ export type StrategySlot = {
   note: string;
 };
 export type StrategySelections = {
+  audienceDetail?: string;
   version: 1;
   goal: string;
   industry: string;
+  industryOther?: string;
   ages: string[];
   genders: string[];
   region: string;
@@ -171,7 +183,7 @@ export type StrategySelections = {
   duration: string;
   keywords: string[];
   themes: string[];
-  events: { id: string; date: string; kind: string }[];
+  events: StrategyEvent[];
   supplement: string;
 };
 export type StrategyHypothesis = {
@@ -187,7 +199,20 @@ export type StrategyHypothesis = {
   referencePostIds: string[];
   updatedAt: string | null;
 };
+export type CreativeDirection = {
+  status: "draft" | "pending" | "approved" | "changes_requested";
+  approvedRevision?: number;
+  message: string;
+  actor: string;
+  at: string;
+};
 export type Campaign = {
+  planRef?: {month:string;slotId:string};
+  profileSnapshot?: import("./business-profile").BusinessProfile;
+  tone?: string;
+  outline?: string;
+  direction?: CreativeDirection;
+  directionHistory?: (CreativeDirection & {revision:number})[];
   id: string;
   revision: number;
   month: string;
@@ -224,6 +249,9 @@ export type ReviewHandoff = {
   at: string;
 };
 export type StrategyPlan = {
+  cadence?:{frequency:4|8|12|"daily";weekdays:number[];time:string};
+  profileLedger?: true;
+  profileSnapshot?: import("./business-profile").BusinessProfile;
   review?: MonthlyReview;
   reviewInputs?: ReviewHandoff[];
   campaigns?: Campaign[];
@@ -253,7 +281,7 @@ export type StrategyPlan = {
   aiRequests?: AIRequest[];
   aiResults?: AIResult[];
 };
-export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image";
+export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image" | "profile" | "classify";
 export type AIRequest = {
   id: string;
   key: string;
@@ -291,6 +319,7 @@ export type AIResult = {
   variants?: StrategyVariant[];
   text?: string;
   draft?: StudioDraft;
+  profileDraft?: Partial<import("./business-profile").ProfileData>;
   media?: Media;
   reviewActions?: ReviewAction[];
   evidence: StrategyEvidence;

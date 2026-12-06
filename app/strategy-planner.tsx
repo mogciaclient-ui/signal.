@@ -1,4 +1,7 @@
 "use client";
+import { planWithProfile, initialProfilePlan, type BusinessProfile } from "../lib/business-profile";
+import {editorialSlots,monthDays,relatedPost,inheritPreviousInputs} from "../lib/editorial-plan";
+import {persistStrategyDraft,restoreStrategyDraft} from "../lib/strategy-drafts";
 import { SignalLoader } from "../components/SignalLoader";
 import StrategySelectionsForm from "./strategy-selections";
 import HypothesisBoard from "./hypothesis-board";
@@ -10,9 +13,12 @@ import type { SocialPlatform } from "../lib/accounts";
 import StrategyAI from "./strategy-ai";
 import Link from "./social-link";
 import type { StrategyPlan, StrategySlot } from "../lib/model";
-import { blankStrategy, planSlots } from "../lib/strategy";
+import { blankStrategy } from "../lib/strategy";
 
 export default function StrategyPlanner({
+  profile,
+  learning,
+  workspaceId,
   plans,
   initialMonth,
   posts = [],
@@ -24,6 +30,9 @@ export default function StrategyPlanner({
   onSave,
   onDirtyChange,
 }: {
+  learning?: ReturnType<typeof import("../lib/post-classification-view").classificationEvidence>;
+  profile?: BusinessProfile;
+  workspaceId:string;
   onDirtyChange?: (dirty: boolean) => void;
   initialMonth?: string;
   plans: StrategyPlan[];
@@ -36,15 +45,19 @@ export default function StrategyPlanner({
   onSave: (plan: StrategyPlan) => Promise<StrategyPlan>;
 }) {
   const content = contentFor(platform);
-  const [plan, setPlan] = useState(
-    () =>
-      plans.find((p) => p.month === initialMonth) ||
-      (/^20\d{2}-(0[1-9]|1[0-2])$/.test(initialMonth || "")
-        ? blankStrategy(initialMonth)
-        : plans.find((p) => p.month === blankStrategy().month) ||
-          blankStrategy()),
-  );
-  const [dirty, setDirty] = useState(false);
+  function initialPlan(month?:string) {
+    const key = /^20\d{2}-(0[1-9]|1[0-2])$/.test(month || "") ? month : blankStrategy().month;
+    const existing=plans.find(p=>p.month===key);
+    if(existing && (existing.updatedAt || existing.objective || existing.slots.length)) return existing;
+    const base=inheritPreviousInputs(existing && profile ? planWithProfile(existing,profile,platform) : initialProfilePlan(key,profile,platform),plans);
+    try {return {...base,slots:editorialSlots(base,undefined,platform,plans,posts).filter(s=>s.eventId||s.carryFrom||s.sourcePostId)}}catch{return base}
+  }
+  const key=(month:string)=>`signal.strategy.draft.${workspaceId}.${accountId||platform}.${month}`;
+  const storage=()=>{try{return typeof window!=="undefined"?window.sessionStorage:undefined}catch{return undefined}};
+  const [initial]=useState(()=>{const base=initialPlan(initialMonth);return restoreStrategyDraft(storage(),key(base.month),base)});
+  const [plan,setPlan]=useState(initial.plan);
+  const [dirty,setDirty]=useState(initial.dirty);
+  useEffect(()=>{persistStrategyDraft(storage(),`signal.strategy.draft.${workspaceId}.${accountId||platform}.${plan.month}`,plan,dirty)},[plan,dirty,workspaceId,accountId,platform]);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -61,34 +74,21 @@ export default function StrategyPlanner({
   }
   function slotChange(id: string, patch: Partial<StrategySlot>) {
     change({
-      slots: plan.slots.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      slots: plan.slots.map((s) => (s.id === id ? { ...s, ...patch,basis:s.eventId || s.carryFrom ? s.basis : "manual" } : s)),
     });
   }
   function chooseMonth(value: string) {
-    if (
-      !value ||
-      value === plan.month ||
-      (dirty &&
-        !window.confirm(
-          "未保存の変更があります。変更を破棄して月を切り替えますか？",
-        ))
-    )
-      return;
-    setPlan(plans.find((p) => p.month === value) || blankStrategy(value));
-    setDirty(false);
+    if(!value || value===plan.month)return;
+    persistStrategyDraft(storage(),key(plan.month),plan,dirty);
+    const recovered=restoreStrategyDraft(storage(),key(value),initialPlan(value));
+    setPlan(recovered.plan);
+    setDirty(recovered.dirty);
     setMessage("");
     setError("");
   }
   function assemble() {
-    if (
-      plan.slots.length &&
-      !window.confirm(
-        "今の投稿枠を、新しい内容で作り直しますか？ 編集した投稿枠も置き換わります。",
-      )
-    )
-      return;
     try {
-      change({ slots: planSlots(plan, undefined, platform) });
+      change({ slots: editorialSlots(plan, undefined, platform,plans,posts) });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -116,19 +116,6 @@ export default function StrategyPlanner({
       }}
     >
       <section className="panel strategy-intro">
-        <div>
-          <span className="eyebrow-label">PLAN FIRST</span>
-          <h2>これからの発信を、ここから。</h2>
-          <p>
-            投稿や分析データがなくても大丈夫。誰に、何を届けるかを決めて、今月の計画をつくりましょう。
-          </p>
-          <small className="muted">
-            選択したSNSアカウントごとに計画を保存します。
-            {platform === "instagram"
-              ? "未接続でも計画を立てられます。"
-              : "接続したSNSアカウントごとに計画を立てます。"}
-          </small>
-        </div>
         <div className="strategy-save">
           <label>
             計画する月
@@ -151,6 +138,11 @@ export default function StrategyPlanner({
           </button>
         </div>
       </section>
+      <section className="panel profile-reference">
+        <div><h3>{plan.profileSnapshot ? `${plan.profileSnapshot.name}の情報を参照中` : "共通プロフィールから始める"}</h3><p className="note">{plan.profileSnapshot ? `トーン：${plan.profileSnapshot.tone || "未設定"}` : "会社・サービス、届けたい相手、強みを保存すると方針に引き継げます"}</p>{plan.profileSnapshot?.avoid && <p className="note">避けたい表現：{plan.profileSnapshot.avoid}</p>}</div>
+        <div className="direction-actions"><Link href="/settings/profile" className="button small">共通プロフィールを確認</Link>{profile && canEdit && (!plan.profileSnapshot || profile.revision!==plan.profileSnapshot.revision) && <button type="button" disabled={busy} className="button small" onClick={()=>{if(window.confirm("共通プロフィールの最新版を方針に取り込みます。入力済みの方針は置き換わります。続けますか？")) {setPlan(planWithProfile(plan,profile,platform));setDirty(true)}}}>最新版を方針に取り込む</button>}</div>
+      </section>
+      {learning && <section className="panel learning-reference"><h3>投稿の蓄積を次の計画に活かす</h3><p className="note">直近90日の公開投稿 {learning.published}件 · 分類済み {learning.classified}件。保存した分類と実績をAI提案で参照します</p><div className="learning-topics">{learning.topics.map(topic=><span key={topic.topic}>{topic.topic} <b>{topic.count}件</b></span>)}</div><Link href="/insight" className="text-link">投稿の分類を確認する</Link></section>}
       {!!plan.reviewInputs?.length && (
         <section className="panel">
           <h2>前月から引き継いだ振り返り</h2>
@@ -225,9 +217,14 @@ export default function StrategyPlanner({
                   <h2>
                     <span className="strategy-step">01</span> 今月の方針
                   </h2>
-                  <span className="muted">途中でも保存できます</span>
+                  <span className="muted">入力はこのタブで保持されます</span>
                 </div>
                 <p className="strategy-help">{content.focus}</p>
+                <div className="strategy-frequency">
+                  <label>今月の投稿本数<select value={plan.cadence?.frequency || ([4,8,12].includes(plan.monthlyPosts)?plan.monthlyPosts:4)} disabled={disabled} onChange={e=>{const frequency=e.target.value==="daily"?"daily":Number(e.target.value) as 4|8|12;change({monthlyPosts:frequency==="daily"?monthDays(plan.month):frequency,cadence:{frequency,weekdays:plan.cadence?.weekdays||[],time:plan.cadence?.time||""}})}}>{[4,8,12].map(n=><option key={n} value={n}>月{n}回</option>)}<option value="daily">毎日</option></select></label>
+                  <label>投稿曜日（任意）<select value={(plan.cadence?.weekdays||[]).join(",")} disabled={disabled} onChange={e=>change({cadence:{frequency:plan.cadence?.frequency||4,time:plan.cadence?.time||"",weekdays:e.target.value?e.target.value.split(",").map(Number):[]}})}><option value="">おまかせ</option>{["日","月","火","水","木","金","土"].map((label,n)=><option key={n} value={n}>{label}曜日</option>)}<option value="1,4">月・木曜日</option><option value="2,5">火・金曜日</option><option value="1,3,5">月・水・金曜日</option>{plan.cadence?.weekdays.length && !["0","1","2","3","4","5","6","1,4","2,5","1,3,5"].includes(plan.cadence.weekdays.join(","))?<option value={plan.cadence.weekdays.join(",")}>保存した曜日</option>:null}</select></label>
+                  <label>投稿時間（任意）<select value={plan.cadence?.time||""} disabled={disabled} onChange={e=>change({cadence:{frequency:plan.cadence?.frequency||4,weekdays:plan.cadence?.weekdays||[],time:e.target.value}})}><option value="">おまかせ</option>{Array.from({length:48},(_,i)=>`${String(Math.floor(i/2)).padStart(2,"0")}:${i%2?"30":"00"}`).map(time=><option key={time}>{time}</option>)}</select></label>
+                </div>
                 <StrategySelectionsForm
                   plan={plan}
                   platform={platform}
@@ -292,8 +289,8 @@ export default function StrategyPlanner({
                   onClick={assemble}
                 >
                   {plan.slots.length
-                    ? "方針から投稿枠を作り直す"
-                    : "方針から投稿枠をつくる"}{" "}
+                    ? "空いている投稿枠を埋める"
+                    : "イベント・方針から投稿枠をつくる"}{" "}
                   <span aria-hidden="true">→</span>
                 </button>
               </section>
@@ -302,26 +299,8 @@ export default function StrategyPlanner({
                   <h2>
                     <span className="strategy-step">02</span> 投稿計画
                   </h2>
-                  <span className="muted">{plan.slots.length} 件の投稿枠</span>
+                  <span className="muted">{plan.slots.length} / {plan.monthlyPosts} 件の投稿枠</span>
                 </div>
-                <label className="strategy-choice-field">
-                  今月の投稿本数{" "}
-                  <select
-                    value={plan.monthlyPosts}
-                    disabled={disabled}
-                    onChange={(e) =>
-                      change({ monthlyPosts: Number(e.target.value) })
-                    }
-                  >
-                    {[...new Set([2, 4, 8, 12, plan.monthlyPosts])]
-                      .sort((a, b) => a - b)
-                      .map((n) => (
-                        <option value={n} key={n}>
-                          月{n}件
-                        </option>
-                      ))}
-                  </select>
-                </label>
                 <p className="strategy-help">
                   テーマ・切り口・日付は自由に編集できます。ここで決めた日付は計画用で、公開の予約はStudioで行います。
                 </p>
@@ -347,7 +326,7 @@ export default function StrategyPlanner({
                     {plan.slots.map((slot, i) => (
                       <article className="strategy-slot" key={slot.id}>
                         <header>
-                          <b>POST {String(i + 1).padStart(2, "0")}</b>
+                          <b>POST {String(i + 1).padStart(2, "0")}</b>{slot.carryFrom && <small className="slot-origin">{slot.carryFrom.month}から持ち越し</small>}{slot.eventId && <small className="slot-origin">イベント投稿</small>}{slot.sourcePostId && <small className="slot-origin">公開済み</small>}
                           <label>
                             予定日
                             <input
@@ -363,10 +342,11 @@ export default function StrategyPlanner({
                                 if (e.target.value !== slot.date)
                                   slotChange(slot.id, { date: e.target.value });
                               }}
-                              disabled={disabled}
+                              disabled={disabled || !!slot.sourcePostId}
                             />
                           </label>
                         </header>
+                        <label className="strategy-field">投稿時間<input type="time" step={60} value={slot.time||""} disabled={disabled || !!slot.sourcePostId} onChange={e=>slotChange(slot.id,{time:e.target.value})}/></label>
                         <label className="strategy-field">
                           発信テーマ
                           <input
@@ -375,7 +355,7 @@ export default function StrategyPlanner({
                             onChange={(e) =>
                               slotChange(slot.id, { theme: e.target.value })
                             }
-                            disabled={disabled}
+                            disabled={disabled || !!slot.sourcePostId}
                           />
                         </label>
                         <label className="strategy-field">
@@ -386,7 +366,7 @@ export default function StrategyPlanner({
                             onChange={(e) =>
                               slotChange(slot.id, { title: e.target.value })
                             }
-                            disabled={disabled}
+                            disabled={disabled || !!slot.sourcePostId}
                           />
                         </label>
                         <div className="strategy-slot-bottom">
@@ -394,16 +374,16 @@ export default function StrategyPlanner({
                             形式
                             <select
                               aria-label={`投稿${i + 1}の形式`}
-                              value={slot.format}
+                              value={platform === "instagram" && slot.format === "carousel" ? "image" : platform === "tiktok" && slot.format === "image" ? "carousel" : slot.format}
                               onChange={(e) =>
                                 slotChange(slot.id, {
                                   format: e.target
                                     .value as StrategySlot["format"],
                                 })
                               }
-                              disabled={disabled}
+                              disabled={disabled || !!slot.sourcePostId}
                             >
-                              {content.formats.map((format) => (
+                              {content.formats.filter(format => platform === "instagram" ? format !== "carousel" : platform === "tiktok" ? format !== "image" : true).map((format) => (
                                 <option value={format} key={format}>
                                   {formatLabel(platform, format)}
                                 </option>
@@ -411,21 +391,9 @@ export default function StrategyPlanner({
                             </select>
                           </label>
                           {canEdit && connected && !dirty && plan.updatedAt ? (
-                            <Link
-                              className="button small"
-                              href={`/studio/new?planMonth=${plan.month}&planSlot=${slot.id}`}
-                            >
-                              Studioで作成 →
-                            </Link>
-                          ) : (
-                            <small className="muted">
-                              {!connected
-                                ? "SNS接続後に投稿を作成できます"
-                                : dirty
-                                  ? "保存するとStudioに引き継げます"
-                                  : "計画を閲覧中"}
-                            </small>
-                          )}
+                            relatedPost(posts,plan.month,slot,plans) ? <Link className="button small" href={relatedPost(posts,plan.month,slot,plans)!.status === "published" ? "/insight" : `/studio/new?edit=${relatedPost(posts,plan.month,slot,plans)!.id}&planMonth=${plan.month}&planSlot=${slot.id}`}>{relatedPost(posts,plan.month,slot,plans)!.status === "published" ? "成績を見る" : "下書きを開く"}</Link> : <Link className="button small" href={`/strategy/briefs?planMonth=${plan.month}&planSlot=${slot.id}`}>制作ラフを確認 →</Link>
+                          ) : <small className="muted">{!connected ? "SNS接続後に制作ラフを作れます" : dirty ? "計画を保存すると制作ラフへ進めます" : "計画を閲覧中"}</small>}
+
                         </div>
                         <label className="strategy-field">
                           制作メモ

@@ -1,9 +1,13 @@
+import { classificationEvidence } from "./post-classification";
+import { editorialSlots, relatedPost } from "./editorial-plan";
+import { profileContext } from "./business-profile";
+import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
 import { reviewActions } from "./review-handoff";
 import { selectionReady } from "./strategy-selections";
 import { hypothesisMetrics, newHypothesis } from "./strategy-hypotheses";
 import { contentFor } from "./social-content";
-import { findAccountPlan, platformName, accountPlatform } from "./accounts";
+import { findAccountPlan, plansForAccount, platformName, accountPlatform } from "./accounts";
 import { createHash } from "node:crypto";
 import {
   AppError,
@@ -93,9 +97,9 @@ export function reserveAI(
     ).length >= 3
   )
     throw new AppError(429, "今月の深掘りは3回までです。");
-  let plan = findAccountPlan(state, month, accountId);
+  let plan = operation === "profile" ? plans.find(p=>p.profileLedger && p.month===month) : findAccountPlan(state, month, accountId);
   if (!plan) {
-    plan = { ...blankStrategy(month), ...(accountId ? { accountId } : {}) };
+    plan = { ...blankStrategy(month), ...(operation === "profile" ? {profileLedger:true as const} : {}), ...(accountId ? { accountId } : {}) };
     plans.push(plan);
     state.workspace.strategies = plans;
   }
@@ -148,7 +152,7 @@ export async function generateAI(
     throw new AppError(400, "深掘りはStrategyで選択してください。");
   if (
     (input.text !== undefined &&
-      (typeof input.text !== "string" || input.text.length > 2200)) ||
+      (typeof input.text !== "string" || input.text.length > (input.operation === "draft" ? 6000 : 2200))) ||
     (input.instruction !== undefined &&
       (typeof input.instruction !== "string" || input.instruction.length > 300))
   )
@@ -172,12 +176,12 @@ export async function generateAI(
       if (!selectionReady(p))
         throw new AppError(
           400,
-          "目的・業種・届けたい相手・強み・発信テーマ・運用体制を選んで保存してください。",
+          "目的・業種・届けたい相手・強み・発信テーマを選んで保存してください。",
         );
-      if (p.monthlyPosts > 12)
+      if (p.monthlyPosts > 31)
         throw new AppError(
           400,
-          "AI計画は月12件までです。手動の投稿枠は31件まで作れます。",
+          "AI計画は月31件までです。",
         );
       if (p.revision !== input.revision)
         throw new AppError(
@@ -195,11 +199,11 @@ export async function generateAI(
       : undefined;
     if (
       input.campaignId &&
-      (input.operation !== "draft" ||
+      (!["draft","rewrite"].includes(input.operation) ||
         !campaign ||
         campaign.month !== input.month ||
         !campaign.targets.some(
-          (t) => t.accountId === input.accountId && t.format === input.format,
+          (t) => t.accountId === input.accountId && (input.operation === "rewrite" || t.format === input.format || (t.format !== "video" && input.format !== "video" && ["image","carousel"].includes(input.format || ""))),
         ))
     )
       throw new AppError(400, "共通企画と展開先を確認してください。");
@@ -281,7 +285,15 @@ export async function generateAI(
         },
       ];
     }
+    if (campaign) assertDirectionApproved(campaign);
+    const editorial=input.operation === "strategy" ? editorialSlots({...p,slots:p.slots.filter(slot=>slot.eventId||slot.carryFrom||slot.sourcePostId||slot.basis==="manual")},undefined,platform,plansForAccount(s,input.accountId),s.posts.filter(post=>post.accountId===input.accountId)) : [];
+    const openCount=editorial.filter(slot=>!slot.eventId&&!slot.carryFrom&&!slot.sourcePostId&&slot.basis!=="manual").length;
+    const ideaCount=Math.min(12,input.operation === "strategy" ? openCount : p.monthlyPosts);
+    if(input.operation === "strategy" && !ideaCount) throw new AppError(409,"イベント・持ち越し・公開済みの投稿で枠が埋まっています。投稿計画を確認してください");
     const context = {
+      postLearning: classificationEvidence(s,input.accountId),
+      editorialPlan: input.operation === "strategy" ? {openSlots:openCount,slots:editorial.map(slot=>({date:slot.date,time:slot.time,title:slot.title,locked:!!(slot.eventId||slot.carryFrom||slot.sourcePostId||slot.basis==="manual")}))} : undefined,
+      commonProfile: profileContext(campaign ? campaign.profileSnapshot : p.profileSnapshot || (!p.updatedAt ? s.workspace.profile : undefined)),
       operation: input.operation,
       platform: platformName(s.accounts.find((a) => a.id === input.accountId)),
       platformGuidance: {
@@ -296,6 +308,8 @@ export async function generateAI(
             objective: campaign.objective,
             audience: campaign.audience,
             facts: campaign.facts,
+            tone: campaign.tone,
+            outline: campaign.outline,
             cta: campaign.cta,
           }
         : undefined,
@@ -304,11 +318,11 @@ export async function generateAI(
       brief,
       evidence: input.operation === "review" ? undefined : evidence,
       review,
-      text: campaign ? "" : input.text || "",
+      text: campaign && input.operation === "draft" ? "" : input.text || "",
       instruction: input.instruction || "",
       task:
         input.operation === "strategy"
-          ? `認知・信頼・相談の3案を作成。各案に${p.monthlyPosts}件の投稿を用意し、各投稿の役割・要点・CTAを具体化。案ごとに異なる狙いと流れにし、同じタイトルを使い回さない。期待する変化は数字を含めず仮説として表現。brief.reviewInputsは前月から人が採用した振り返り。stopの内容は繰り返さず、continueとadjustは検証する計画へ反映。前月の所見を今月の実績として扱わない。実績が不足する場合は検証前と明記。根拠は入力された商材・相手・強みのどれと関係するかを説明。`
+          ? `認知・信頼・相談の3案を作成。各案に${ideaCount}件の投稿候補を用意し、各投稿の役割・要点・CTAを具体化。案ごとに異なる狙いと流れにし、同じタイトルを使い回さない。期待する変化は数字を含めず仮説として表現。brief.reviewInputsは前月から人が採用した振り返り。stopの内容は繰り返さず、continueとadjustは検証する計画へ反映。前月の所見を今月の実績として扱わない。実績が不足する場合は検証前と明記。根拠は入力された商材・相手・強みのどれと関係するかを説明。`
           : input.operation === "draft"
             ? input.format === "video"
               ? "動画の説明文captionと、公開されない制作台本scriptを分けて作成。台本は冒頭のつかみ、展開、締め、各場面の映像・字幕・ナレーションと尺の目安を含める。用意が必要な撮影素材を明記し、素材や出演者が存在すると断定しない。説明文に台本を混ぜない。入力にない実績・料金・商品仕様を追加しない。動画そのものや音源は生成しない。"
@@ -317,6 +331,7 @@ export async function generateAI(
               ? "元の事実・条件を変えず、指定に沿って自然な投稿文へ整える。実績・料金・事例を追加しない。"
               : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。briefがnullなら保存済みの計画・目標は未設定。投稿数の初期値を目標として比較しない。提案する投稿数は今後の仮案と明記。actionsには翌月に向けた「continue（続ける）・adjust（調整して試す）・stop（やめる）」を最大6件、titleと検証指標metric・判定方法criterion付きで整理。確定した成果ではなく改善仮説とする。captionTruncatedがtrueの投稿は末尾やCTAの有無を判断しない。",
     };
+    context.task = "commonProfileは人が確認した会社の共通情報です。トーンと避けたい表現を守り、計画・投稿ラフの目的を優先してください。そこにない実績や価格は補わないでください。" + context.task;
     if (campaign)
       context.task =
         "campaignは保存済みの共通企画であり、今回の原稿の主題・対象・目的・確定事実・CTAの一次資料です。campaign.title・factsの内容を中心に、指定SNSへ表現を変えて展開してください。briefは月間方針の参考に限り、別のテーマ・商材・対象・CTAに置き換えないでください。campaign.ctaが対応不要なら、プロフィールへの誘導や相談CTAを追加しないでください。企画にない価格・機能・実績・行き先を追加しないでください。" +
@@ -398,7 +413,8 @@ export async function generateAI(
       formats: allowedFormats,
       evidence,
       revision: p.revision,
-      count: p.monthlyPosts,
+      campaignRevision: campaign?.revision,
+      count: ideaCount,
       fingerprint: createHash("sha256").update(strategyBrief(p)).digest("hex"),
     };
   });
@@ -470,6 +486,11 @@ export async function generateAI(
       assertContentEditor(actor);
       const p = findAccountPlan(s, input.month, input.accountId)!;
       const request = p.aiRequests!.find((r) => r.id === claim.request.id)!;
+      if (input.campaignId) {
+        const current = (s.workspace.strategies || []).flatMap(p=>p.campaigns || []).find(c=>c.id===input.campaignId);
+        if (!current || current.revision !== claim.campaignRevision) throw new AppError(409,"生成中に制作ラフが更新されました。方向性を確認して、もう一度生成してください。");
+        assertDirectionApproved(current);
+      }
       Object.assign(request, {
         status: "success",
         actualUsd: actual,
@@ -558,13 +579,13 @@ export function selectAI(
     );
   const variant = p.ai.variants.find((v) => v.kind === input.kind);
   if (!variant) throw new AppError(400, "採用する案を選んでください。");
-  p.slots = planSlots(p).map((slot, i) => ({
-    ...slot,
-    theme: variant.posts[i].theme,
-    title: variant.posts[i].title,
-    format: variant.posts[i].format,
-    note: `狙い：${variant.posts[i].purpose}\n要点：\n${variant.posts[i].points.map((x) => `・${x}`).join("\n")}\nCTA：${variant.posts[i].cta}`,
-  }));
+  const protectedSlots=p.slots.filter(slot=>slot.eventId||slot.carryFrom||slot.sourcePostId||slot.basis==="manual"||relatedPost(s.posts,p.month,slot,plansForAccount(s,input.accountId))||(s.workspace.strategies||[]).some(plan=>plan.slots.some(s=>s.carryFrom?.month===p.month&&s.carryFrom.slotId===slot.id)));
+  let ideaIndex=0;
+  p.slots = editorialSlots({...p,slots:protectedSlots},undefined,accountPlatform(s.accounts.find(account=>account.id===input.accountId)),(s.workspace.strategies||[]).filter(plan=>plan.accountId===p.accountId),s.posts.filter(post=>post.accountId===input.accountId)).map(slot=>{
+    if(slot.eventId||slot.carryFrom||slot.sourcePostId||slot.basis==="manual")return slot;
+    const idea=variant.posts[ideaIndex++%variant.posts.length];
+    return {...slot,basis:"ai",theme:idea.theme,title:idea.title,format:idea.format,note:`狙い：${idea.purpose}\n要点：\n${idea.points.map(x=>`・${x}`).join("\n")}\nCTA：${idea.cta}`};
+  });
   const platform = accountPlatform(
     s.accounts.find((account) => account.id === input.accountId),
   );

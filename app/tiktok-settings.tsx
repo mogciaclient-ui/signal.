@@ -115,7 +115,7 @@ export default function TikTokSettings({
       {creator && (
         <>
           <p className="muted">投稿先：{creator.creator.nickname}</p>
-          <label>
+          <div className="tiktok-core-settings"><label>
             公開範囲
             <select
               aria-label="TikTokの公開範囲"
@@ -149,6 +149,9 @@ export default function TikTokSettings({
               ))}
             </select>
           </label>
+          </div>
+          <p className="note">公開範囲は誰に見せるか、商用区分は自社の紹介・タイアップなどの投稿目的です</p>
+          <details className="tiktok-extra-settings"><summary>コメント・共有・AI表示の設定</summary>
           {(
             [
               ["allow_comment", "allowComment", "コメントを許可する"],
@@ -157,7 +160,7 @@ export default function TikTokSettings({
             ] as const
           ).map(([remote, key, label]) => {
             const control = creator.postingLimits.interactionSettings[remote];
-            return control ? (
+            return control && (video || key === "allowComment") ? (
               <label className="checkbox-row" key={key}>
                 <input
                   type="checkbox"
@@ -183,7 +186,8 @@ export default function TikTokSettings({
               AI画像は、接続方式によってTikTokアプリでの公開・AIラベル設定が必要になる場合があります。
             </p>
           )}
-          <label className="checkbox-row">
+          </details>
+          <div className="tiktok-consents"><label className="checkbox-row">
             <input
               type="checkbox"
               checked={value.previewConfirmed}
@@ -191,7 +195,7 @@ export default function TikTokSettings({
                 change({ previewConfirmed: e.target.checked }, true)
               }
             />
-            画像・動画と原稿のプレビューを確認しました
+            画像・動画と原稿を確認した
           </label>
           <label className="checkbox-row">
             <input
@@ -199,8 +203,8 @@ export default function TikTokSettings({
               checked={value.consentGiven}
               onChange={(e) => change({ consentGiven: e.target.checked }, true)}
             />
-            この内容・公開範囲でTikTokへの投稿・予約に同意します
-          </label>
+            この公開設定で投稿・予約することに同意する
+          </label></div>
         </>
       )}
     </section>

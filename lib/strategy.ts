@@ -1,13 +1,16 @@
+import { editorialSlots, validateCadence, monthDays, eventPool, relatedPost } from "./editorial-plan";
+import { profileSnapshot, profileContext } from "./business-profile";
 import { assertContentEditor } from "./model";
 import { validateSelections, selectionBrief } from "./strategy-selections";
 import { validateHypotheses } from "./strategy-hypotheses";
 import { contentFor } from "./social-content";
 import {
   findAccountPlan,
+  plansForAccount,
   accountPlatform,
   type SocialPlatform,
 } from "./accounts";
-import { Actor, AppError, State, StrategyPlan, jstDay } from "./model";
+import { Actor, AppError, State, StrategyPlan, StrategySlot, jstDay } from "./model";
 
 export function strategyBrief(
   plan: Pick<
@@ -22,6 +25,8 @@ export function strategyBrief(
     | "notes"
     | "selections"
     | "reviewInputs"
+    | "profileSnapshot"
+    | "cadence"
   >,
 ) {
   return JSON.stringify({
@@ -31,10 +36,12 @@ export function strategyBrief(
     offer: plan.offer,
     pillars: plan.pillars,
     monthlyPosts: plan.monthlyPosts,
+    ...(plan.cadence ? {cadence:plan.cadence} : {}),
     cta: plan.cta,
     notes: plan.notes,
     ...(plan.reviewInputs?.length ? { reviewInputs: plan.reviewInputs } : {}),
     ...(plan.selections ? { selections: plan.selections } : {}),
+    ...(plan.profileSnapshot ? {profileSnapshot:profileContext(plan.profileSnapshot)} : {}),
   });
 }
 
@@ -113,9 +120,16 @@ export function saveStrategy(
           accountId,
           old?.hypotheses,
         );
+  const cadence=validateCadence(input.cadence ?? old?.cadence);
   const ids = new Set<string>();
+  const sourceRefs=new Set<string>();
+  for(const value of input.slots as Record<string,unknown>[]) {if(!value || typeof value!=="object")throw new AppError(400,"投稿枠を確認してください");
+ if(value.eventId && !(value.carryFrom || !plansForAccount(state,accountId).filter(p=>p.month!==key).some(p=>p.slots.some(slot=>slot.eventId===value.eventId))))throw new AppError(409,"このイベントは別の月の投稿枠に割り当て済みです");
+ if(value.sourcePostId && !state.posts.some(p=>p.id===value.sourcePostId&&p.accountId===accountId&&p.status==="published"&&!p.deletedAt&&p.publishedAt&&jstDay(new Date(p.publishedAt)).startsWith(key)))throw new AppError(400,"公開済みの投稿を確認してください");
+ const ref=value.carryFrom as {month?:string;slotId?:string}|undefined;const source=ref?`carry:${ref.month}:${ref.slotId}`:value.eventId?`event:${value.eventId}`:value.sourcePostId?`post:${value.sourcePostId}`:null;if(source&&sourceRefs.has(source))throw new AppError(400,"同じ企画が投稿枠に重複しています");if(source)sourceRefs.add(source)}
   const plan: StrategyPlan = {
     month: key,
+    profileSnapshot: profileSnapshot(state,(input.profileSnapshot as {revision?:unknown}|undefined)?.revision,old?.profileSnapshot,!old),
     ...(accountId ? { accountId } : {}),
     revision: (old?.revision || 0) + 1,
     objective: text(brief.objective, 500),
@@ -128,7 +142,8 @@ export function saveStrategy(
       .filter(Boolean),
     ...(selections ? { selections } : {}),
     ...(hypotheses ? { hypotheses } : {}),
-    monthlyPosts: Number(input.monthlyPosts),
+    monthlyPosts: cadence?.frequency === "daily" ? monthDays(key) : cadence?.frequency || Number(input.monthlyPosts),
+    ...(cadence ? {cadence} : {}),
     slots: input.slots.map((value: unknown) => {
       if (!value || typeof value !== "object")
         throw new AppError(400, "投稿枠の形式が正しくありません。");
@@ -154,6 +169,11 @@ export function saveStrategy(
       return {
         id,
         date,
+        ...(typeof slot.sourcePostId === "string" && state.posts.some(p=>p.id===slot.sourcePostId&&p.accountId===accountId&&p.status==="published"&&!p.deletedAt) ? {sourcePostId:slot.sourcePostId} : {}),
+        ...(typeof slot.time === "string" && (slot.time === "" || /^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time)) ? {time:slot.time} : {}),
+        ...(typeof slot.eventId === "string" && eventPool({...old,month:key,selections} as StrategyPlan,plansForAccount(state,accountId)).some(e=>e.id===slot.eventId) ? {eventId:slot.eventId} : {}),
+        ...(["placeholder","manual","event","carry","ai","published"].includes(String(slot.basis)) ? {basis:slot.basis as StrategySlot["basis"]} : {}),
+        ...(validCarry(state,accountId,key,slot.carryFrom) ? {carryFrom:slot.carryFrom as StrategySlot["carryFrom"]} : {}),
         theme: text(slot.theme, 120),
         title: text(slot.title, 200),
         format: slot.format as "image" | "carousel" | "video",
@@ -176,6 +196,8 @@ export function saveStrategy(
   // reset the generation limit through ordinary plan saves.
   if (old?.review) plan.review = old.review;
   if (old?.reviewInputs) plan.reviewInputs = old.reviewInputs;
+  else if(!old){const previous=plansForAccount(state,accountId).filter(p=>p.month<key&&p.review?.summary).sort((a,b)=>b.month.localeCompare(a.month))[0];if(previous?.review)plan.reviewInputs=[{id:crypto.randomUUID(),sourceMonth:previous.month,reviewRevision:previous.review.revision,summary:previous.review.summary,actions:structuredClone(previous.review.actions),at:new Date().toISOString()}]}
+
   if (old?.campaigns) plan.campaigns = old.campaigns;
   if (old?.aiRequests) plan.aiRequests = old.aiRequests;
   if (old?.aiResults) plan.aiResults = old.aiResults;
@@ -188,48 +210,15 @@ export function planSlots(
   today = jstDay(),
   platform: SocialPlatform = "instagram",
 ): StrategyPlan["slots"] {
-  month(plan.month);
-  if (
-    !plan.objective.trim() ||
-    !plan.audience.trim() ||
-    !plan.pillars.some((p) => p.trim())
-  )
-    throw new AppError(
-      400,
-      "目的・届けたい相手・発信テーマを入力してください。",
-    );
-  if (
-    !Number.isInteger(plan.monthlyPosts) ||
-    plan.monthlyPosts < 1 ||
-    plan.monthlyPosts > 31
-  )
-    throw new AppError(400, "月の投稿数は1〜31件です。");
-  if (plan.selections && !plan.selections.formats.length)
-    throw new AppError(400, "使う形式を1つ以上選んでください。");
-  const [year, m] = plan.month.split("-").map(Number);
-  const last = new Date(Date.UTC(year, m, 0)).getUTCDate();
-  const first = today.startsWith(plan.month + "-") ? Number(today.slice(8)) : 1;
-  const themes = plan.pillars.filter((p) => p.trim());
-  const angles = [
-    "よくある疑問に答える",
-    "選ぶときのポイントを伝える",
-    "具体例や使い方を紹介する",
-    "サービス・商品の案内をする",
-  ];
-  return Array.from({ length: plan.monthlyPosts }, (_, i) => ({
-    id: crypto.randomUUID(),
-    date: `${plan.month}-${String(first + Math.floor((i * (last - first + 1)) / plan.monthlyPosts)).padStart(2, "0")}`,
-    theme: themes[i % themes.length],
-    title: `${themes[i % themes.length]}｜${angles[i % angles.length]}`,
-    format: plan.selections?.formats.length
-      ? plan.selections.formats[i % plan.selections.formats.length]
-      : platform === "tiktok"
-        ? ("video" as const)
-        : platform === "facebook"
-          ? (["image", "carousel", "video"] as const)[i % 3]
-          : i % 2
-            ? ("carousel" as const)
-            : ("image" as const),
-    note: "",
-  }));
+  return editorialSlots(plan,today,platform);
+}
+
+function validCarry(state:State,accountId:string|undefined,target:string,value:unknown){
+ if(value===undefined)return false;
+ const v=value as {month:string;slotId:string};
+ const source=plansForAccount(state,accountId).find(p=>p.month===v.month && p.month<target)?.slots.find(s=>s.id===v.slotId);
+ if(!source)throw new AppError(400,"持ち越す投稿枠を確認してください");
+ if(relatedPost(state.posts,v.month,source,plansForAccount(state,accountId))?.status?.match(/^(published|scheduled|publishing|pending_approval)$/))throw new AppError(409,"この投稿枠は公開・予約・承認依頼済みです");
+ if(plansForAccount(state,accountId).filter(p=>p.month!==target).some(p=>p.slots.some(s=>s.carryFrom?.month===v.month&&s.carryFrom?.slotId===v.slotId)))throw new AppError(409,"この投稿枠は別の月へ引き継ぎ済みです");
+ return true;
 }

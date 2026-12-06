@@ -6,7 +6,7 @@ export const socialContent = {
     metrics: ["reach", "views", "saved", "shares"],
     primaryMetric: "reach",
     rankingMetric: "saved",
-    formats: ["image", "carousel"] as ContentFormat[],
+    formats: ["image", "carousel", "video"] as ContentFormat[],
     defaultFormat: "image" as ContentFormat,
     formatLabels: {
       image: "フィード",
@@ -29,7 +29,7 @@ export const socialContent = {
     captionPlaceholder:
       "最初の一文で関心を引き、役立つ情報と保存・プロフィールへの導線を。",
     aiRules:
-      "Instagram向け。画像1枚とカルーセルのみ作成可能。カルーセルは表紙の約束、役立つ情報、まとめとCTAの順。本文リンクをクリックできる導線として提案しない。保存・シェア・プロフィールへの誘導を目的に合わせて使い分ける。リールとストーリーズの公開は未対応なので計画の形式に含めない。",
+      "Instagram向け。画像1枚・カルーセル・リールに対応。カルーセルは表紙の約束、役立つ情報、まとめとCTAの順。本文リンクをクリックできる導線として提案しない。保存・シェア・プロフィールへの誘導を目的に合わせて使い分ける。リールは冒頭のつかみ・展開・締めと撮影素材・字幕・ナレーションを具体化する。ストーリーズは計画の形式に含めない。",
     checkMetrics: [
       "reach",
       "views",
@@ -89,9 +89,9 @@ export const socialContent = {
     formats: ["video", "carousel", "image"] as ContentFormat[],
     defaultFormat: "video" as ContentFormat,
     formatLabels: {
-      image: "写真1枚",
-      carousel: "写真スライド",
-      video: "ショート動画",
+      image: "写真",
+      carousel: "写真",
+      video: "動画",
     },
     focus: "冒頭のつかみから、最後まで見たくなる一本へ。",
     publishGuide:

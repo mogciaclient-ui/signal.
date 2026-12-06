@@ -260,7 +260,7 @@ export default function InstagramComments({
               onClick={() => void thread(post)}
             >
               <span className="comment-post-title">{post.content.trim().split(/\r?\n/).find(Boolean)?.slice(0,90) || "投稿"}</span>
-              <span className="comment-post-meta"><span>Instagram</span><span className={post.commentCount > 0 ? "comment-count has-comments" : "comment-count"}>{post.commentCount}件</span></span>
+              <span className="comment-post-meta"><span className={post.commentCount > 0 ? "comment-count has-comments" : "comment-count"}>{post.commentCount}件</span></span>
             </button>
           ))}
           {!visiblePosts.length && <div className="inbox-list-empty">{!loaded ? "取得すると投稿がここに表示されます。" : search ? "一致する投稿はありません。" : onlyComments ? "取得した投稿にコメントはありません。「すべて」で投稿を確認できます。" : "取得できる投稿はありません。"}</div>}

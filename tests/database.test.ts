@@ -80,3 +80,22 @@ test("Supabase API roles cannot read Signal data or encrypted credentials", asyn
     await db.close();
   }
 });
+
+test("common profile migration is additive, rerunnable and inherits workspace isolation",async()=>{
+ const db=new PGlite();
+ try {
+   await db.exec(await readFile(new URL("../db/001_core.sql",import.meta.url),"utf8"));
+   const sql=await readFile(new URL("../supabase/migrations/20261206090000_common_profile.sql",import.meta.url),"utf8");
+   await db.exec(sql);await db.exec(sql);
+   const first="11111111-1111-4111-8111-111111111111",second="22222222-2222-4222-8222-222222222222";
+   await db.query("INSERT INTO workspaces(id,name) VALUES($1,'first'),($2,'second')",[first,second]);
+   await db.exec("ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY; ALTER TABLE workspaces FORCE ROW LEVEL SECURITY; CREATE POLICY profile_workspace ON workspaces USING(id::text=current_setting('signal.workspace_id',true)) WITH CHECK(id::text=current_setting('signal.workspace_id',true)); CREATE ROLE profile_app NOBYPASSRLS; GRANT SELECT,UPDATE ON workspaces TO profile_app; SET ROLE profile_app");
+   await db.query("SELECT set_config('signal.workspace_id',$1,false)",[first]);
+   await db.query("UPDATE workspaces SET common_profile=$1 WHERE id=$2",[JSON.stringify({revision:1,name:"saved"}),first]);
+   assert.equal((await db.query("SELECT common_profile FROM workspaces")).rows.length,1);
+   assert.equal((await db.query("UPDATE workspaces SET common_profile='{}' WHERE id=$1 RETURNING id",[second])).rows.length,0);
+   await assert.rejects(db.query("UPDATE workspaces SET common_profile='[]' WHERE id=$1",[first]),/check constraint/);
+   await db.query("SELECT set_config('signal.workspace_id',$1,false)",[second]);
+   assert.equal((await db.query<{common_profile:unknown}>("SELECT common_profile FROM workspaces")).rows[0].common_profile,null);
+ } finally {await db.close()}
+});

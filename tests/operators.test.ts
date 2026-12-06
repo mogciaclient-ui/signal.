@@ -302,7 +302,7 @@ test("Operator-created drafts always require customer approval, including worksp
   transition(s, op, p.id, "submit", p.version);
   transition(s, owner, p.id, "reject", p.version, "修正してください");
   p = saveDraft(s, op, { ...p, caption: "修正後" }, p.version);
-  transition(s, op, p.id, "submit", p.version);
+  transition(s, op, p.id, "submit", p.version, "依頼された内容を修正しました");
   transition(s, owner, p.id, "approve", p.version);
   assert.equal(p.status, "scheduled");
   assert.throws(() => saveDraft(s, op, { ...p }, p.version));

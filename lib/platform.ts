@@ -1,3 +1,4 @@
+import { validatePublish } from "./workflow";
 import { KeyManagementServiceClient } from "@google-cloud/kms";
 import { googleAuthOptions } from "./google-auth";
 import { Storage } from "@google-cloud/storage";
@@ -84,11 +85,15 @@ export const instagram: PlatformAdapter = {
   capabilities(a) {
     return a.status === "connected" &&
       requiredScopes.every((s) => a.scopes.includes(s))
-      ? ["profile", "image", "carousel", "insights"]
+      ? ["profile", "image", "carousel", "video", "insights"]
       : [];
   },
   async createContainer(a, p) {
+    validatePublish(p,a);
     const token = await reveal(a.tokenEncrypted!);
+    if (p.format === "video") return (await graph<{id:string}>(`${a.externalId}/media`, token, {
+      media_type: "REELS", video_url: await signedMedia(p.media[0].path), caption: p.caption, share_to_feed: "true",
+    })).id;
     const ids: string[] = [];
     for (const m of p.media) {
       const item = await graph<{ id: string }>(`${a.externalId}/media`, token, {

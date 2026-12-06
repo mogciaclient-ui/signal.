@@ -1,3 +1,5 @@
+import { profileSnapshot } from "./business-profile";
+import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
 import { Actor, AppError, Campaign, State } from "./model";
 import { accountPlatform, findAccountPlan } from "./accounts";
@@ -50,6 +52,7 @@ export function saveCampaign(
     const a = state.accounts.find((a) => a.id === t.accountId);
     if (
       !a ||
+      a.replacedBy ||
       a.status !== "connected" ||
       seen.has(accountPlatform(a)) ||
       !contentFor(accountPlatform(a)).formats.includes(t.format)
@@ -67,23 +70,37 @@ export function saveCampaign(
   if (old)
     for (const post of state.posts.filter((p) => p.campaignId === old.id)) {
       const target = targets.find((t) => t.accountId === post.accountId);
-      if (!target || target.format !== post.format)
+      if (!target || (target.format !== post.format && (target.format === "video" || post.format === "video")))
         throw new AppError(
           400,
           "下書き作成済みの展開先・投稿形式は変更できません。共通企画の文章は編集できます。",
         );
     }
+  let planRef=old?.planRef;
+  if(input.planRef){
+    const ref=input.planRef as Campaign["planRef"];
+    const slot=ref && findAccountPlan(state,ref.month,sourceAccountId)?.slots.find(s=>s.id===ref.slotId);
+    if(!slot || ref!.month!==month || (old?.planRef && (old.planRef.month!==ref!.month||old.planRef.slotId!==ref!.slotId)))throw new AppError(400,"引き継ぎ元の投稿計画を確認してください");
+    if(campaigns(state).some(c=>c.id!==old?.id&&c.sourceAccountId===sourceAccountId&&c.planRef?.month===ref!.month&&c.planRef.slotId===ref!.slotId))throw new AppError(409,"この投稿枠のラフは作成済みです。保存したラフを開いてください");
+    planRef={month:ref!.month,slotId:ref!.slotId};
+  }
   const c: Campaign = {
+    ...(planRef?{planRef}:{}),
     id: old?.id || crypto.randomUUID(),
     revision: (old?.revision || 0) + 1,
     month,
     sourceAccountId,
+    profileSnapshot:profileSnapshot(state,(input.profileSnapshot as {revision?:unknown}|undefined)?.revision,old?.profileSnapshot,!old),
     title: field(input.title, 100, true),
     objective: field(input.objective, 200, true),
-    audience: field(input.audience, 300, true),
+    audience: field(input.audience, 500, true),
     facts: field(input.facts, 1000, true),
     cta: field(input.cta, 200),
     targets,
+    tone: field(input.tone ?? old?.tone ?? "", 500),
+    outline: field(input.outline ?? old?.outline ?? "", 1500),
+    direction: {status:"draft", message:"", actor:actor.subject, at:new Date().toISOString()},
+    directionHistory: old?.directionHistory || [],
     updatedAt: new Date().toISOString(),
   };
   let plan = findAccountPlan(state, month, sourceAccountId);
@@ -114,6 +131,7 @@ export async function expandCampaign(
     const existing = s.posts.find(
       (p) => p.campaignId === c.id && p.accountId === target.accountId,
     );
+    if (!existing) assertDirectionApproved(c);
     return { c: structuredClone(c), target, existing };
   });
   // A retry never overwrites an edited, approved, or published child.
@@ -152,6 +170,7 @@ export async function expandCampaign(
       )
     )
       throw new AppError(409, "展開先が切断されました。");
+    assertDirectionApproved(current);
     const existing = s.posts.find(
       (p) => p.campaignId === c.id && p.accountId === target.accountId,
     );
@@ -162,6 +181,7 @@ export async function expandCampaign(
       caption: draft.caption,
       format: target.format,
       media: [],
+      ...(target.accountId===c.sourceAccountId && c.planRef ? {planRef:c.planRef} : {}),
       ...(target.format === "video"
         ? { videoScript: draft.videoScript }
         : { studioDraft: { ...draft, id: crypto.randomUUID() } }),

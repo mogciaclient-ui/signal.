@@ -31,3 +31,20 @@ test("settings stays scoped to the selected SNS and account",()=>{
  assert.equal(socialUrl("instagram","/settings","ig1"),"/instagram/settings?account=ig1");
  assert.equal(socialUrl("facebook","/instagram/settings?connection=connected&account=ig1"),"/facebook/settings?connection=connected");
 });
+
+test("Instagram-only Inbox switches other networks to their dashboard",()=>{
+ assert.equal(socialUrl("tiktok","/instagram/inbox?account=ig1"),"/tiktok/dashboard");
+ assert.equal(socialUrl("facebook","/inbox"),"/facebook/dashboard");
+});
+
+test("legacy campaign links now open the creative brief under Strategy",()=>{
+ assert.deepEqual(socialRoute("/instagram/studio/campaigns"),{platform:"instagram",page:"/strategy/briefs"});
+ assert.equal(socialUrl("tiktok","/studio/campaigns?campaign=rough-1"),"/tiktok/strategy/briefs?campaign=rough-1");
+});
+
+test("Common profile lives under Settings for every social platform and old profile links resolve there",()=>{
+ for(const platform of ["instagram","facebook","tiktok"] as const){
+  assert.deepEqual(socialRoute(`/${platform}/strategy/profile`),{platform,page:"/settings/profile"});
+  assert.equal(socialUrl(platform,"/strategy/profile"),`/${platform}/settings/profile`);
+ }
+});

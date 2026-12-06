@@ -28,6 +28,7 @@ export function reviewEvidence(
     .slice(-20)
     .map((p) => ({
       title: p.title.slice(0, 200),
+      ...(p.classification ? {classification:{topic:p.classification.topic,purpose:p.classification.purpose,source:p.classification.source}} : {}),
       caption: p.caption.slice(0, 400),
       captionTruncated: p.caption.length > 400,
       publishedAt: p.publishedAt,

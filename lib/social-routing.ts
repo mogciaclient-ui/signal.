@@ -5,15 +5,15 @@ export function socialRoute(path: string): { platform?: SocialPlatform; page: st
   const [first, ...rest] = path.replace(/^\//, "").split("/");
   if (platforms.includes(first as SocialPlatform)) {
     const page = rest.join("/");
-    return { platform: first as SocialPlatform, page: page === "studio/comments" ? "/inbox" : page ? `/${page}` : "/dashboard" };
+    return { platform: first as SocialPlatform, page: page === "strategy/profile" ? "/settings/profile" : page === "studio/campaigns" ? "/strategy/briefs" : page === "studio/comments" ? "/inbox" : page ? `/${page}` : "/dashboard" };
   }
-  return { page: path === "/studio/comments" ? "/inbox" : path };
+  return { page: path === "/strategy/profile" ? "/settings/profile" : path === "/studio/campaigns" ? "/strategy/briefs" : path === "/studio/comments" ? "/inbox" : path };
 }
 export function socialUrl(platform: SocialPlatform, href: string, accountId?: string): string {
   if (!href.startsWith("/") || href.startsWith("//")) return href;
   const u = new URL(href, "https://signal.invalid");
   const route = socialRoute(u.pathname);
-  const page = route.page;
+  const page = route.page === "/inbox" && platform !== "instagram" ? "/dashboard" : route.page;
   if (!["dashboard", "strategy", "studio", "inbox", "insight", "review", "settings"].includes(page.split("/")[1])) return href;
   if (accountId) u.searchParams.set("account", accountId);
   else u.searchParams.delete("account");

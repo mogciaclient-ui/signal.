@@ -18,7 +18,7 @@ export const selectionOptions = {
     "宿泊",
     "小売",
     "住宅・不動産",
-    "士業・サービス",
+    "サービス",
     "医療・介護",
     "その他",
   ],
@@ -104,7 +104,7 @@ export const keywordOptions: Record<string, string[]> = {
   宿泊: ["旅行", "宿泊", "客室紹介", "観光", "ホテル"],
   小売: ["商品紹介", "使い方", "選び方", "新商品", "ギフト"],
   "住宅・不動産": ["家づくり", "物件紹介", "住まい", "間取り", "リフォーム"],
-  "士業・サービス": [
+  "サービス": [
     "仕事のコツ",
     "よくある質問",
     "業務改善",
@@ -167,10 +167,12 @@ export function validateSelections(
   platform: SocialPlatform,
   month: string,
 ): StrategySelections {
-  const v = object(value);
+  const v = {...object(value)};
+  if (v.industry === "士業・サービス") v.industry = "サービス";
   if (v.version !== 1)
     throw new AppError(400, "選択式の方針を更新してください。");
   const s = emptySelections(platform);
+  if (v.audienceDetail !== undefined) { if(typeof v.audienceDetail !== "string" || v.audienceDetail.length > 500) throw new AppError(400,"届けたい相手は500文字以内で入力してください"); s.audienceDetail=v.audienceDetail.trim(); }
   for (const key of [
     "goal",
     "industry",
@@ -190,8 +192,12 @@ export function validateSelections(
     s[key] = one(v[key], selectionOptions[key]);
   s.ages = many(v.ages, selectionOptions.ages, 7);
   s.genders = many(v.genders, selectionOptions.genders, 3);
-  s.strengths = many(v.strengths, selectionOptions.strengths, 3);
-  s.themes = many(v.themes, selectionOptions.themes, 6);
+  const candidates = strategyCandidates(s.industry, s.goal);
+  s.strengths = many(v.strengths, [...new Set([...candidates.strengths,...selectionOptions.strengths])], 3);
+  s.themes = many(v.themes, [...new Set([...candidates.themes,...selectionOptions.themes])], 6);
+  const other = v.industryOther ?? "";
+  if (typeof other !== "string" || other.length > 100 || /[\r\n]/.test(other)) throw new AppError(400,"業種の補足は100文字以内の1行で入力してください。");
+  if (s.industry === "その他") s.industryOther = other.trim();
   if (
     (s.ages.includes("年代を限定しない") && s.ages.length > 1) ||
     (s.genders.includes("性別を限定しない") && s.genders.length > 1)
@@ -221,13 +227,12 @@ export function validateSelections(
     throw new AppError(400, "Facebook専用の選択内容が混在しています。");
   if (
     typeof v.supplement !== "string" ||
-    v.supplement.length > 200 ||
-    /[\r\n]/.test(v.supplement)
+    v.supplement.length > 1000
   )
-    throw new AppError(400, "補足は200文字以内の1行で入力してください。");
+    throw new AppError(400, "その他は1000文字以内で入力してください。");
   s.supplement = v.supplement.trim();
-  if (!Array.isArray(v.events) || v.events.length > 12)
-    throw new AppError(400, "今月の予定は12件までです。");
+  if (!Array.isArray(v.events) || v.events.length > 31)
+    throw new AppError(400, "イベントは31件までです。");
   const ids = new Set<string>();
   s.events = v.events.map((e) => {
     const event = object(e);
@@ -240,16 +245,17 @@ export function validateSelections(
     ids.add(event.id);
     if (
       typeof event.date !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(event.date) ||
-      !event.date.startsWith(month + "-") ||
+      (event.date !== "" && (!/^\d{4}-\d{2}-\d{2}$/.test(event.date) ||
       !Number.isFinite(Date.parse(event.date)) ||
-      new Date(event.date).toISOString().slice(0, 10) !== event.date
+      new Date(event.date).toISOString().slice(0, 10) !== event.date))
     )
       throw new AppError(400, "今月の予定日を確認してください。");
     return {
       id: event.id,
       date: event.date,
       kind: one(event.kind, selectionOptions.events),
+      ...(event.title !== undefined ? {title:typeof event.title === "string" && event.title.length<=120 ? event.title.trim() : (()=>{throw new AppError(400,"イベント名は120文字以内で入力してください")})()} : {}),
+      ...(event.timing !== undefined ? {timing:one(event.timing,["before","after"]) as "before"|"after"} : {}),
     };
   });
   return s;
@@ -257,11 +263,11 @@ export function validateSelections(
 export function selectionBrief(s: StrategySelections) {
   return {
     objective: s.goal,
-    audience: [...s.ages, ...s.genders, s.region, s.stage]
+    audience: [s.audienceDetail,...s.ages, ...s.genders, s.region, s.stage]
       .filter(Boolean)
       .join("・"),
     offer: [
-      s.industry,
+      s.industry === "その他" ? s.industryOther || "その他" : s.industry === "士業・サービス" ? "サービス" : s.industry,
       s.strengths.length ? `強み：${s.strengths.join("・")}` : "",
     ]
       .filter(Boolean)
@@ -272,10 +278,6 @@ export function selectionBrief(s: StrategySelections) {
         ? `${s.destination}へ案内し、${s.goal || "次の行動"}につなげる`
         : s.role,
     notes: [
-      s.weeklyHours && `週の運用時間：${s.weeklyHours}`,
-      s.team && `担当：${s.team}`,
-      `方向性の期間：${s.horizon}（具体的な投稿枠は今月分）`,
-      `運用ペース：${s.pace}`,
       s.formats.length && `使う形式：${s.formats.join("・")}`,
       s.assets && `素材：${s.assets}`,
       s.role && `SNSの役割：${s.role}`,
@@ -283,11 +285,11 @@ export function selectionBrief(s: StrategySelections) {
       s.appearance && `出演：${s.appearance}`,
       s.duration && `動画の長さ：${s.duration}`,
       s.keywords.length && `検索されたい言葉：${s.keywords.join("・")}`,
-      ...s.events.map((e) => `${e.date}：${e.kind}`),
+      ...s.events.filter(e=>e.date && e.kind).map((e) => `${e.date}：${e.title || e.kind}（${e.timing === "before" ? "事前案内" : "開催後の報告"}）`),
       s.supplement && `補足：${s.supplement}`,
     ]
       .filter(Boolean)
-      .join("\n"),
+      .join("\n").slice(0,2000),
   };
 }
 export function selectionReady(plan: StrategyPlan) {
@@ -295,12 +297,35 @@ export function selectionReady(plan: StrategyPlan) {
     plan.objective.trim() &&
     plan.audience.trim() &&
     plan.offer.trim() &&
-    plan.pillars.length &&
     (!plan.selections ||
       (plan.selections.industry &&
         plan.selections.strengths.length &&
         plan.selections.formats.length &&
-        plan.selections.weeklyHours &&
-        plan.selections.team))
+        (plan.selections.industry !== "その他" || plan.selections.industryOther?.trim())))
   );
+}
+
+
+const industryCandidates: Record<string,{strengths:string[];themes:string[]}> = {
+ "飲食":{strengths:["味・食材へのこだわり","雰囲気・空間","接客","立地","季節・限定","価格"],themes:["メニュー紹介","仕込みの様子","食材のこだわり","店内の雰囲気","お客さまの声","季節の案内"]},
+ "美容・サロン":{strengths:["施術技術","カウンセリング","仕上がり","人・スタッフ","通いやすさ","専門性"],themes:["施術事例","自宅でのケア","施術の流れ","スタッフ紹介","よくある質問","季節の悩み"]},
+ "宿泊":{strengths:["客室・設備","食事","ロケーション","おもてなし","雰囲気・空間","季節・限定"],themes:["客室紹介","滞在プラン","周辺の観光","宿の食事","お客さまの声","季節の案内"]},
+ "小売":{strengths:["品ぞろえ","品質・こだわり","使いやすさ","価格","限定商品","専門性"],themes:["商品紹介","使い方・実演","選ぶポイント","ギフトの提案","新商品","お客さまの声"]},
+ "住宅・不動産":{strengths:["設計・提案力","施工品質","立地","相談のしやすさ","アフターサポート","実績・口コミ"],themes:["物件・施工事例","間取りの工夫","住まいの選び方","費用の考え方","相談の流れ","地域の紹介"]},
+ "サービス":{strengths:["専門性","提案力","対応の早さ","相談のしやすさ","アフターサポート","実績・口コミ"],themes:["課題の解決事例","サービス紹介","選ぶポイント","依頼の流れ","よくある質問","仕事の裏側"]},
+ "医療・介護":{strengths:["安心・安全への配慮","専門性","相談のしやすさ","人・スタッフ","地域との連携","設備・環境"],themes:["施設・設備紹介","日々の取り組み","スタッフ紹介","利用の流れ","よくある質問","地域との関わり"]},
+};
+const goalCandidates: Record<string,{strengths:string[];themes:string[]}> = {
+ "来店・予約を増やす":{strengths:["予約のしやすさ","通いやすさ"],themes:["初めての利用ガイド","アクセス・予約方法"]},
+ "知ってもらう":{strengths:["独自のこだわり","地域とのつながり"],themes:["ブランドの紹介","始めたきっかけ"]},
+ "常連・ファンを増やす":{strengths:["継続サポート","人・スタッフ"],themes:["お客さまとの交流","こだわりの裏側"]},
+ "問い合わせを増やす":{strengths:["課題解決力","相談のしやすさ"],themes:["相談事例","問い合わせ前の疑問"]},
+ "商品を買ってもらう":{strengths:["使いやすさ","購入後のサポート"],themes:["使う場面の提案","購入の流れ"]},
+ "採用につなげる":{strengths:["働く環境","成長の機会","チームの雰囲気"],themes:["社員の一日","社員インタビュー","研修・成長の機会","募集職種・応募方法"]},
+ "イベントに集める":{strengths:["体験できること","参加しやすさ"],themes:["イベントの見どころ","参加方法・当日の流れ"]},
+};
+export function strategyCandidates(industry:string,goal:string){
+ const base=industryCandidates[industry === "士業・サービス" ? "サービス" : industry] || {strengths:[...selectionOptions.strengths],themes:[...selectionOptions.themes]};
+ const purpose=goalCandidates[goal]||{strengths:[],themes:[]};
+ return {strengths:[...new Set([...purpose.strengths,...base.strengths])],themes:[...new Set([...purpose.themes,...base.themes])]};
 }

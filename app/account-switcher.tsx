@@ -19,7 +19,7 @@ export default function AccountSwitcher({ accounts, value, busy, onChange, platf
 }) {
   const root = useRef<HTMLDetailsElement>(null);
   const id = useId();
-  accounts = accounts.filter(a=>!a.replacedBy);
+  accounts = accounts.filter(a=>!a.replacedBy && (a.status === "connected" || a.id === value));
   const selected = accounts.find(a => a.id === value);
   useEffect(() => {
     function outside(event: PointerEvent) {
@@ -38,6 +38,7 @@ export default function AccountSwitcher({ accounts, value, busy, onChange, platf
       document.removeEventListener("keydown", escape);
     };
   }, []);
+  if (accounts.length <= 1) return <div className="account-switch account-switch-static"><AccountLabel account={selected || accounts[0]} fallback={platform}/></div>;
   return <details className="account-switch" ref={root}>
     <summary aria-label={`SNSアカウント: ${platformNames[selected ? accountPlatform(selected) : platform || "instagram"]} ${selected?.username || "未接続"}`} aria-controls={id}>
       <AccountLabel account={selected} fallback={platform} />

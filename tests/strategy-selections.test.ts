@@ -4,6 +4,7 @@ import {
   emptySelections,
   selectionBrief,
   validateSelections,
+  strategyCandidates,
 } from "../lib/strategy-selections";
 import { newHypothesis } from "../lib/strategy-hypotheses";
 import { blankStrategy, saveStrategy, planSlots } from "../lib/strategy";
@@ -19,7 +20,7 @@ function choices() {
   return {
     ...emptySelections("instagram"),
     goal: "問い合わせを増やす",
-    industry: "士業・サービス",
+    industry: "サービス",
     ages: ["30代"],
     genders: ["性別を限定しない"],
     region: "全国",
@@ -76,7 +77,7 @@ test("selected choices compile into a canonical brief and reject fabricated opti
       p.month,
     ),
   );
-  assert.throws(() =>
+  assert.doesNotThrow(() =>
     validateSelections(
       { ...choices(), supplement: "two\nlines" },
       "instagram",
@@ -249,10 +250,11 @@ test("selected formats guide the manual plan and AI schema; AI adoption adds hyp
         fn(s)) as typeof import("../lib/store").withState,
       ready: () => true,
       complete: async (_o, _d, prompt, schema) => {
-        assert.ok(prompt.includes("週の運用時間"));
+        assert.ok(prompt.includes("専門性"));
+        assert.ok(!prompt.includes("週の運用時間"));
         formats = JSON.parse(JSON.stringify(schema)).properties.variants.items
           .properties.posts.items.properties.format.enum;
-        return { value: variant, inputTokens: 100, outputTokens: 100 };
+        return { value: {...variant,variants:variant.variants.map(v=>({...v,posts:v.posts.slice(0,Math.min(12,JSON.parse(prompt).editorialPlan.openSlots))}))}, inputTokens: 100, outputTokens: 100 };
       },
     },
   );
@@ -313,11 +315,26 @@ test("AI output cannot introduce a format the user did not select", async () => 
         store: (async (_a, _w, fn) =>
           fn(s)) as typeof import("../lib/store").withState,
         ready: () => true,
-        complete: async () => ({ value, inputTokens: 100, outputTokens: 100 }),
+        complete: async (_o,_d,prompt) => ({ value:{...value,variants:value.variants.map(v=>({...v,posts:v.posts.slice(0,Math.min(12,JSON.parse(prompt).editorialPlan.openSlots))}))}, inputTokens: 100, outputTokens: 100 }),
       },
     ),
     /投稿形式/,
   );
   assert.equal(saved.ai, undefined);
   assert.equal(saved.aiRequests?.at(-1)?.status, "failed");
+});
+
+
+test("industry and purpose change candidates while legacy industry and custom industry remain usable", () => {
+  const food = strategyCandidates("飲食", "来店・予約を増やす");
+  const hiring = strategyCandidates("サービス", "採用につなげる");
+  assert.ok(food.themes.includes("メニュー紹介"));
+  assert.ok(!hiring.themes.includes("メニュー紹介"));
+  assert.ok(hiring.themes.includes("社員インタビュー"));
+  assert.ok(!strategyCandidates("サービス", "問い合わせを増やす").themes.includes("社員インタビュー"));
+  const legacy = validateSelections({...choices(), industry:"士業・サービス"}, "instagram", "2099-01");
+  assert.equal(legacy.industry,"サービス");
+  const custom = validateSelections({...choices(), industry:"その他", industryOther:" IT・通信 "}, "instagram", "2099-01");
+  assert.ok(selectionBrief(custom).offer.includes("IT・通信"));
+  assert.throws(()=>validateSelections({...choices(), industry:"その他", industryOther:"a".repeat(101)}, "instagram", "2099-01"));
 });

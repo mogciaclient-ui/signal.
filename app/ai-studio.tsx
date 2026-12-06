@@ -14,6 +14,7 @@ const monthNow = () =>
     .slice(0, 7);
 type Props = {
   accountId: string;
+  campaignId?: string;
   accountName: string;
   title: string;
   format: "image" | "carousel";
@@ -91,14 +92,6 @@ export default function AIStudio(p: Props) {
   return (
     <section className="ai-studio">
       <div className="ai-studio-heading">
-        <div>
-          <strong>投稿案から制作する</strong>
-          <p className="muted">
-            {p.plannedSlot || p.draft?.sourceSlotId
-              ? "Strategyの狙い・要点・CTAを原稿に展開"
-              : "タイトルをもとに、文章と画像の構成を提案"}
-          </p>
-        </div>
         <button
           type="button"
           className="button"
@@ -110,6 +103,7 @@ export default function AIStudio(p: Props) {
                 month: p.planMonth || p.draft?.sourceMonth || monthNow(),
                 slotId: p.plannedSlot?.id || p.draft?.sourceSlotId,
                 accountId: p.accountId,
+                campaignId: p.campaignId,
                 text: p.title,
                 format: p.format,
               });
@@ -118,7 +112,7 @@ export default function AIStudio(p: Props) {
             })
           }
         >
-          {busy ? <SignalLoader size="inline" /> : "AIで原稿を作る"}
+          {busy ? <SignalLoader size="inline" /> : "AIで原稿・構成を提案"}
         </button>
       </div>
       {error && (

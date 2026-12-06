@@ -1,30 +1,28 @@
 "use client";
 import { SignalLoader } from "../components/SignalLoader";
-import { contentFor } from "../lib/social-content";
+
 import type { SocialPlatform } from "../lib/accounts";
 import { useState } from "react";
 import { aiApi, useAIConfig } from "./ai-client";
 export default function AIWriting({
   text,
-  platform = "instagram",
   accountId,
+  campaignId,
+  month,
   disabled,
   onApply,
 }: {
   text: string;
   platform?: SocialPlatform;
   accountId: string;
+  campaignId?: string;
+  month?: string;
   disabled: boolean;
   onApply: (text: string) => void;
 }) {
   const { config, setConfig } = useAIConfig();
-  const [instruction, setInstruction] = useState(
-    platform === "tiktok"
-      ? "短く、動画の要点が伝わる説明文に整えて"
-      : platform === "facebook"
-        ? "冒頭に要点を置き、案内と次の行動が伝わる文章に整えて"
-        : "冒頭の一文と保存・プロフィールへの導線を読みやすく整えて",
-  );
+  const [instruction, setInstruction] = useState("読みやすく整える");
+  const choices = ["読みやすく整える", "短くまとめる", "親しみやすくする", "落ち着いた丁寧な文章にする", "冒頭のつかみを強める", "次の行動を明確にする"];
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [source, setSource] = useState("");
@@ -33,12 +31,9 @@ export default function AIWriting({
     <section className="ai-writing">
       <label>
         文章の調整方針
-        <input
-          maxLength={300}
-          value={instruction}
-          onChange={(e) => setInstruction(e.target.value)}
-          disabled={busy || disabled}
-        />
+        <select value={instruction} onChange={e=>setInstruction(e.target.value)} disabled={busy || disabled}>
+          {choices.map(choice=><option key={choice}>{choice}</option>)}
+        </select>
       </label>
       <button
         type="button"
@@ -52,7 +47,7 @@ export default function AIWriting({
           try {
             const r = await aiApi("generate", {
               operation: "rewrite",
-              month: new Intl.DateTimeFormat("en-CA", {
+              month: month || new Intl.DateTimeFormat("en-CA", {
                 timeZone: "Asia/Tokyo",
                 year: "numeric",
                 month: "2-digit",
@@ -60,6 +55,7 @@ export default function AIWriting({
                 .format(new Date())
                 .slice(0, 7),
               accountId,
+              campaignId,
               text,
               instruction,
             });
@@ -72,11 +68,8 @@ export default function AIWriting({
           }
         }}
       >
-        {busy ? <SignalLoader size="inline" /> : "AIで文章を整える"}
+        {busy ? <SignalLoader size="inline" /> : "AIで整える"}
       </button>
-      <small className="muted">
-        {contentFor(platform).name}向け · 元の文章から事実を追加せずに調整
-      </small>
       {config && !config.ready && (
         <p className="note">OpenAIの接続設定が必要です。</p>
       )}

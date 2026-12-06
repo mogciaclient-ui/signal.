@@ -37,7 +37,7 @@ export default function StrategyAI({
   const { config, setConfig } = useAIConfig();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [depth, setDepth] = useState("standard");
+
   const evidence = plan.ai?.evidence;
   const controls = (
     <div className="strategy-ai-controls">
@@ -45,19 +45,6 @@ export default function StrategyAI({
         入力した方針をもとに、投稿の流れ・要点・検証方法を提案します。
       </p>
       <div className="ai-actions">
-        <label>
-          提案の深さ
-          <select
-            value={depth}
-            onChange={(e) => setDepth(e.target.value)}
-            disabled={disabled || busy}
-          >
-            <option value="standard">通常 · Sol</option>
-            <option value="deep">
-              深掘り · Astra（通常より高コスト・月3回まで）
-            </option>
-          </select>
-        </label>
         <button
           type="button"
           className="button primary"
@@ -73,7 +60,7 @@ export default function StrategyAI({
                 month: saved.month,
                 revision: saved.revision,
                 accountId,
-                depth,
+                depth: "standard",
               });
               setConfig((c) => (c ? { ...c, usage: r.usage } : c));
               await onUpdate(r.plan);
@@ -95,7 +82,7 @@ export default function StrategyAI({
       )}
       {!selectionReady(plan) && (
         <p className="note">
-          AIで計画を作るには、目的・相手・強み・テーマを選んでください。選択式では業種・形式・週の時間・担当も必要です。途中の内容は保存できます。
+          AIで計画を作るには、目的・相手・強みを選んでください。テーマが未指定の場合はAIが候補を提案します。業種と投稿形式も選択してください。途中の内容は保存できます。
         </p>
       )}
       {config && !config.ready && (

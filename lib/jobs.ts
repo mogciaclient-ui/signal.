@@ -207,6 +207,7 @@ export async function runSync(actor: Actor, accountId: string) {
     s.runs.push({
       id: runId,
       job: "daily_insights",
+      source: actor.system ? "scheduled" : "manual",
       accountId,
       status: "running",
       startedAt,
@@ -295,7 +296,7 @@ export async function runSync(actor: Actor, accountId: string) {
               "Instagramからの投稿",
             caption: external.caption || "",
             format:
-              external.media_type === "CAROUSEL_ALBUM" ? "carousel" : "image",
+              external.media_type === "CAROUSEL_ALBUM" ? "carousel" : external.media_type === "VIDEO" ? "video" : "image",
             status: "published",
             media: external.media_url
               ? [
@@ -303,7 +304,7 @@ export async function runSync(actor: Actor, accountId: string) {
                     id: crypto.randomUUID(),
                     path: `external/${external.id}`,
                     url: external.media_url,
-                    mime: "image/jpeg",
+                    mime: external.media_type === "VIDEO" ? "video/mp4" : "image/jpeg",
                     width: 0,
                     height: 0,
                   },

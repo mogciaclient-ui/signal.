@@ -204,6 +204,7 @@ export async function runZernioSync(
     s.runs.push({
       id,
       job: "daily_insights",
+      source: actor.system ? "scheduled" : "manual",
       accountId: account.id,
       status: "running",
       startedAt: at,

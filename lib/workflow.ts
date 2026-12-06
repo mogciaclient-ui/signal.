@@ -1,3 +1,5 @@
+import {postNeedsRevision} from "./review-flow";
+import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
 import { validateTikTok } from "./zernio-publish";
 import {
@@ -65,8 +67,6 @@ export function saveDraft(
       : input.format === "carousel"
         ? "carousel"
         : "image";
-  if (format === "video" && accountPlatform(account) === "instagram" && placement !== "story")
-    throw new AppError(400, "Instagramの動画投稿は準備中です。");
   if (placement === "story" && format === "carousel") throw new AppError(400,"ストーリーズは画像または動画を1つ選択してください。");
   if (media.length > (format === "carousel" ? 10 : 1))
     throw new AppError(400, "選択した投稿タイプの画像枚数を超えています。");
@@ -154,7 +154,15 @@ export function saveDraft(
       400,
       "動画の制作台本は6,000文字以内で入力してください。",
     );
+  let planRef=old?.planRef;
+  if(input.planRef) {
+    const ref=input.planRef;
+    if(typeof ref.month!=="string" || typeof ref.slotId!=="string" || !(state.workspace.strategies||[]).some(p=>p.accountId===accountId&&p.month===ref.month&&p.slots.some(s=>s.id===ref.slotId))) throw new AppError(400,"引き継ぐ投稿計画を確認してください");
+    planRef={month:ref.month,slotId:ref.slotId};
+  }
   const post: Post = {
+    ...(planRef ? {planRef} : {}),
+    ...(old?.classification ? {classification:old.classification} : {}),
     id: old?.id || crypto.randomUUID(),
     accountId: accountId!,
     title: String(input.title || "").slice(0, 100),
@@ -209,6 +217,7 @@ export function transition(
   version: number,
   message = "",
 ) {
+  if(typeof message!=="string"||message.length>1000)throw new AppError(400,"確認メモは1000文字以内で入力してください");
   const post = getPost(state, id);
   if (actor.role === "operator" && action !== "submit")
     throw new AppError(
@@ -228,6 +237,11 @@ export function transition(
       409,
       "このSNSの投稿連携は準備中です。下書き保存をご利用ください。",
     );
+  if (post.campaignId && ["submit","approve","schedule"].includes(action)) {
+    const campaign = (state.workspace.strategies || []).flatMap(p=>p.campaigns || []).find(c=>c.id===post.campaignId);
+    if (!campaign) throw new AppError(409,"制作ラフを確認してください。");
+    assertDirectionApproved(campaign);
+  }
   if (action === "submit") {
     assertContentEditor(actor);
     if (!["draft", "rejected"].includes(post.status))
@@ -236,6 +250,7 @@ export function transition(
       post,
       state.accounts.find((a) => a.id === post.accountId),
     );
+    if(postNeedsRevision(state,post.id)&&!message.trim())throw new AppError(400,"修正した内容を入力してから再提出してください");
     post.status = "pending_approval";
   } else if (action === "reject") {
     assertRole(actor, ["owner", "approver"]);
@@ -315,6 +330,12 @@ export function validatePublish(
     if (post.format === "video" && (!Number.isFinite(m.duration) || m.duration! < 3 || m.duration! > 60)) throw new AppError(400,"ストーリーズの動画は3〜60秒で選択してください。");
   }
   if (account && accountPlatform(account) === "tiktok") validateTikTok(post);
+  if (post.format === "video") {
+    const m = post.media[0];
+    if (!m || !Number.isFinite(m.duration) || m.duration! < 3 || m.duration! > 600 ||
+        (m.size !== undefined && (!Number.isSafeInteger(m.size) || m.size <= 0 || m.size > 100 * 1024 * 1024)))
+      throw new AppError(400,"動画は3秒〜10分・100MB以内のMP4を選択してください。");
+  }
   if (
     post.format === "video" &&
     (post.media.length !== 1 || post.media[0]?.mime !== "video/mp4")

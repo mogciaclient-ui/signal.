@@ -1,3 +1,8 @@
+import { classifyPost, classifyPosts } from "../../../lib/post-classification";
+import { saveProfile } from "../../../lib/business-profile";
+import { importWebsite } from "../../../lib/website-profile";
+import { reviewDirection } from "../../../lib/creative-direction";
+import { sessionVerificationError } from "../../../lib/session-errors";
 import { checkConnection } from "../../../lib/connection-health";
 import { setApprovalPolicy } from "../../../lib/workspace-policy";
 import { startSocialConnect, finishSocialConnect, connectPlatform } from "../../../lib/social-connect";
@@ -11,7 +16,7 @@ import {
   requireAssigned,
 } from "../../../lib/operators";
 import { saveMonthlyReview, handoffReview } from "../../../lib/review-handoff";
-import { saveCampaign, expandCampaign } from "../../../lib/campaigns";
+import { campaigns, saveCampaign, expandCampaign } from "../../../lib/campaigns";
 import {
   commentPosts,
   commentThread,
@@ -91,11 +96,7 @@ async function handler(req: Request, context: Context) {
       const body = await req.json();
       let decoded;
       try { decoded = await adminAuth().verifyIdToken(body.idToken); }
-      catch(error) {
-        const code=(error as {code?:string}).code;
-        if(["auth/argument-error","auth/invalid-id-token","auth/id-token-expired","auth/user-disabled"].includes(code||"")) throw new AppError(401,"ログイン情報を確認できません。改めてログインしてください");
-        throw error;
-      }
+      catch(error) { throw sessionVerificationError(error); }
       const access = await accessFor(decoded.sub);
       if (!access.workspaces.length && !access.operator)
         throw new AppError(403, "ワークスペースへの招待が必要です。");
@@ -272,6 +273,18 @@ async function handler(req: Request, context: Context) {
         await withState(a, true, (s) => importZernioAccounts(s, a, accounts.filter(remote=>s.accounts.some(account=>!account.replacedBy && account.zernio?.accountId===remote._id)))),
       );
     }
+    if (route === "posts/classification" && req.method === "POST") {const body=await req.json();return NextResponse.json({classification:await withState(a,true,s=>classifyPost(s,a,body))})}
+    if (route === "posts/classify" && req.method === "POST") return NextResponse.json(await classifyPosts(a,await req.json()));
+    if (route === "profile" && req.method === "POST") {
+      const body=await req.json();
+      if(!body || typeof body!=="object" || Array.isArray(body)) throw new AppError(400,"プロフィールの形式を確認してください");
+      return NextResponse.json({profile:await withState(a,true,s=>saveProfile(s,a,body))});
+    }
+    if (route === "profile/website" && req.method === "POST") {
+      const body=await req.json();
+      if(!body || typeof body!=="object" || Array.isArray(body)) throw new AppError(400,"HPのURLを確認してください");
+      return NextResponse.json(await importWebsite(a,body));
+    }
     if (route === "ai/config")
       return NextResponse.json(
         await withState(a, false, (s) => ({
@@ -362,7 +375,7 @@ async function handler(req: Request, context: Context) {
       const body = await req.json();
       await withState(a, false, (s) => {
         assertContentEditor(a);
-        if (!zernioAccount(s.accounts.find((x) => x.id === body.accountId)))
+        if (!publishingAvailable(s.accounts.find((x) => x.id === body.accountId)))
           throw new AppError(400, "動画の投稿先を選択してください。");
       });
       return NextResponse.json(
@@ -382,7 +395,7 @@ async function handler(req: Request, context: Context) {
       ) {
         await withState(a, false, (s) => {
           if (
-            !zernioAccount(
+            !publishingAvailable(
               s.accounts.find((x) => x.id === form.get("accountId")),
             )
           )
@@ -435,7 +448,7 @@ async function handler(req: Request, context: Context) {
         if (b.action) {
           if (!["submit", "schedule"].includes(b.action))
             throw new AppError(400, "保存時の操作が不正です。");
-          transition(s, a, p.id, b.action, p.version);
+          transition(s, a, p.id, b.action, p.version, b.message);
         }
         return p;
       });
@@ -497,12 +510,17 @@ async function handler(req: Request, context: Context) {
       return NextResponse.json(await runSync(a, id));
     }
     if (
-      (route === "campaigns" || route === "campaigns/expand") &&
+      (route === "campaigns" || route === "campaigns/expand" || route === "campaigns/direction") &&
       req.method === "POST"
     ) {
       const body = await req.json();
       if (!body || typeof body !== "object" || Array.isArray(body))
         throw new AppError(400, "企画の形式が正しくありません。");
+      if (route === "campaigns/direction") return NextResponse.json({campaign:await withState(a,true,s=>{
+        const campaign = campaigns(s).find(c=>c.id===body.id);
+        if (!campaign) throw new AppError(404,"ラフが見つかりません。");
+        return reviewDirection(campaign,a,body.revision,body.action,body.message);
+      })});
       if (route === "campaigns/expand")
         return NextResponse.json(await expandCampaign(a, body));
       return NextResponse.json({

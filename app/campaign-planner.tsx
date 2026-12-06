@@ -1,4 +1,6 @@
 "use client";
+import {roughNeedsRevision} from "../lib/review-flow";
+import { plannedBrief } from "../lib/planned-brief";
 import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import type { Campaign, State } from "../lib/model";
@@ -9,7 +11,7 @@ import {
 } from "../lib/accounts";
 import { contentFor } from "../lib/social-content";
 import { socialUrl } from "../lib/social-routing";
-import { useAIConfig } from "./ai-client";
+import { aiApi, useAIConfig } from "./ai-client";
 import NextLink from "next/link";
 
 export default function CampaignPlanner({
@@ -18,12 +20,16 @@ export default function CampaignPlanner({
   canEdit,
   onSaved,
   selectedId,
+  planMonth,
+  planSlotId,
 }: {
   state: State;
   accountId: string;
   canEdit: boolean;
   onSaved: () => Promise<void>;
   selectedId?: string | null;
+  planMonth?: string | null;
+  planSlotId?: string | null;
 }) {
   const { config } = useAIConfig();
   const all = (state.workspace.strategies || []).flatMap(
@@ -38,16 +44,19 @@ export default function CampaignPlanner({
       .format(new Date())
       .slice(0, 7);
     const plan = findAccountPlan(state, month, accountId);
+    const profile=state.workspace.profile;
     return {
       id: "",
       revision: 0,
       month,
       sourceAccountId: accountId,
       title: "",
-      objective: plan?.objective || "",
-      audience: plan?.audience || "",
-      facts: "",
-      cta: plan?.cta || "",
+      profileSnapshot:profile,
+      tone:profile?.tone || "",
+      objective: plan?.objective || profile?.goal || "",
+      audience: plan?.audience || profile?.audience || "",
+      facts: profile?.services || "",
+      cta: plan?.cta || profile?.cta || "",
       targets: (["instagram", "facebook", "tiktok"] as const).flatMap(
         (platform) => {
           const a =
@@ -55,11 +64,11 @@ export default function CampaignPlanner({
               (a) =>
                 a.id === accountId &&
                 accountPlatform(a) === platform &&
-                a.status === "connected",
+                a.status === "connected" && !a.replacedBy,
             ) ||
             state.accounts.find(
               (a) =>
-                accountPlatform(a) === platform && a.status === "connected",
+                accountPlatform(a) === platform && a.status === "connected" && !a.replacedBy,
             );
           return a
             ? [
@@ -78,12 +87,25 @@ export default function CampaignPlanner({
     };
   };
   const [draft, setDraft] = useState<Campaign>(
-    () => all.find((c) => c.id === selectedId) || empty(),
+    () => all.find((c) => c.id === selectedId) || (planMonth && planSlotId ? all.find(c=>c.sourceAccountId===accountId&&c.planRef?.month===planMonth&&c.planRef.slotId===planSlotId) || {...empty(),...plannedBrief(state,accountId,planMonth,planSlotId)} : empty()),
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState("");
+  const [outlineCandidate, setOutlineCandidate] = useState<{text:string;source:string}>();
+  const roughSource = JSON.stringify({title:draft.title,objective:draft.objective,audience:draft.audience,facts:draft.facts,cta:draft.cta,tone:draft.tone,avoid:draft.profileSnapshot?.avoid});
+  const canReview = ["owner","approver","admin"].includes((state as State & {role?:string}).role || "");
+  const directionLabels = {draft:"作成中",pending:"お客さんの確認待ち",approved:"方向性OK",changes_requested:"修正依頼あり"};
+  async function direction(action:string) {
+    await run(async()=>{
+      const result=await request("/direction",{id:draft.id,revision:draft.revision,action,message:reviewMessage});
+      setDraft(result.campaign);setReviewMessage("");await onSaved();
+      setNotice(action==="submit"?"ラフの確認を依頼しました":action==="approve"?"方向性を確認しました。制作に進めます":"修正を依頼しました");
+    });
+  }
+  const resubmitting=roughNeedsRevision(draft);
   const locked = busy || !canEdit;
   function update(patch: Partial<Campaign>) {
     setDraft((d) => ({ ...d, ...patch }));
@@ -115,9 +137,9 @@ export default function CampaignPlanner({
     <section className="panel campaign-panel">
       <div className="campaign-heading">
         <div>
-          <h2>1つの企画を、各SNSへ</h2>
+          <h2>投稿の構成確認</h2>
           <p className="muted">
-            共通の目的と事実から、SNSごとに切り口を変えた下書きを作ります。
+            1つの投稿ごとに、狙い・トーン・構成を制作前に確認します
           </p>
         </div>
         <button
@@ -126,14 +148,18 @@ export default function CampaignPlanner({
           onClick={() => {
             if (dirty && !window.confirm("保存していない変更を破棄しますか？"))
               return;
+            setOutlineCandidate(undefined);
+            setReviewMessage("");
             setDraft(empty());
             setDirty(false);
             setNotice("");
           }}
         >
-          新しい企画
+          新しいラフ
         </button>
       </div>
+      {draft.planRef && <p className="note">{draft.planRef.month}の投稿計画から、目的・相手・トーン・制作メモを引き継いでいます <NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),`/strategy?month=${draft.planRef.month}`,accountId)}>投稿計画に戻る</NextLink></p>}
+      <div className="profile-reference"><p className="note">{draft.profileSnapshot ? `${draft.profileSnapshot.name}の共通情報を参照します。注意点：${draft.profileSnapshot.avoid || "未設定"}` : "共通プロフィールを保存すると、会社の情報・目的・トーンを引き継げます"}</p><NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),"/settings/profile",accountId)} className="text-link">共通プロフィールを確認</NextLink>{state.workspace.profile && draft.profileSnapshot?.revision!==state.workspace.profile.revision && <button type="button" className="button small" disabled={locked} onClick={()=>{const profile=state.workspace.profile!;if(window.confirm("共通プロフィールを取り込み、目的・相手・事実・トーンを置き換えます。保存後は方向性の再確認が必要です"))update({profileSnapshot:profile,objective:profile.goal,audience:profile.audience,facts:profile.services,cta:profile.cta,tone:profile.tone})}}>最新版を取り込む</button>}</div>
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -144,11 +170,11 @@ export default function CampaignPlanner({
           {notice}
         </p>
       )}
-      <div className="campaign-layout">
-        <aside className="campaign-list" aria-label="保存した企画">
-          <strong>保存した企画</strong>
+      <div className={`campaign-layout ${all.length ? "" : "campaign-layout-empty"}`}>
+        <aside className="campaign-list" aria-label="保存したラフ">
+          <strong>保存したラフ</strong>
           {!all.length && (
-            <p className="muted">まずは共通企画を保存しましょう。</p>
+            <p className="muted">目的と構成をまとめて、最初のラフを保存しましょう</p>
           )}
           {all
             .slice()
@@ -164,6 +190,8 @@ export default function CampaignPlanner({
                     !window.confirm("保存していない変更を破棄しますか？")
                   )
                     return;
+                  setOutlineCandidate(undefined);
+                  setReviewMessage("");
                   setDraft(c);
                   setDirty(false);
                   setNotice("");
@@ -182,13 +210,14 @@ export default function CampaignPlanner({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (draft.id && !dirty) return;
               void run(async () => {
                 const r = await request("", draft);
                 setDraft(r.campaign);
                 setDirty(false);
                 await onSaved();
                 setNotice(
-                  "企画を保存しました。展開先ごとに下書きを作成できます。",
+                  "ラフを保存しました。トーンと構成を確認して、方向性の確認を依頼してください",
                 );
               });
             }}
@@ -200,13 +229,13 @@ export default function CampaignPlanner({
                   <input
                     type="month"
                     value={draft.month}
-                    disabled={!!draft.id || locked}
+                    disabled={!!draft.id || !!draft.planRef || locked}
                     required
                     onChange={(e) => update({ month: e.target.value })}
                   />
                 </label>
                 <label>
-                  企画名
+                  投稿案のタイトル
                   <input
                     value={draft.title}
                     maxLength={100}
@@ -252,18 +281,25 @@ export default function CampaignPlanner({
                   onChange={(e) => update({ cta: e.target.value })}
                 />
               </label>
-              <strong>展開するSNS</strong>
-              <p className="muted">
-                Instagram：画像の見出しと構成 ／ Facebook：説明と会話 ／
-                TikTok：つかみと台本
-              </p>
+              <label>トーン・見せ方<input value={draft.tone || ""} maxLength={500} placeholder="例：親しみやすく、落ち着いた色合い。写真を中心に" onChange={e=>update({tone:e.target.value})}/></label>
+              <label>構成・撮影する内容<textarea value={draft.outline || ""} maxLength={1500} placeholder="例：悩みを提示 → 実演3カット → まとめ。必要な写真・映像も記入" onChange={e=>update({outline:e.target.value})}/></label>
+              <button type="button" className="button" disabled={locked || !config?.ready || !draft.title.trim() || !draft.facts.trim()} onClick={()=>void run(async()=>{
+                const response=await aiApi("generate",{operation:"draft",accountId:draft.sourceAccountId,month:draft.month,format:draft.targets.find(t=>t.accountId===draft.sourceAccountId)?.format || "image",text:roughSource,instruction:"制作前に確認するラフです。提供された事実だけを使い、目的・相手・トーンを踏まえて見出しと流れ、必要な素材を提案。構成は1200字以内。未提供の価格・日付・成果を補わない。"});
+                const proposal=response.result.draft;
+                const text=proposal.videoScript || proposal.slides.map((slide:{headline:string;body:string;imagePrompt:string},i:number)=>`${i+1}. ${slide.headline}\n${slide.body}\n素材：${slide.imagePrompt}`).join("\n\n");
+                setOutlineCandidate({text,source:roughSource});
+              })}>AIで構成案を考える</button>
+              {outlineCandidate && <div className="ai-output"><h3>構成の提案</h3><p className="caption-text">{outlineCandidate.text}</p><button type="button" className="button" disabled={locked || outlineCandidate.source!==roughSource || outlineCandidate.text.length>1500} onClick={()=>{update({outline:outlineCandidate.text});setOutlineCandidate(undefined)}}>ラフに反映</button>{outlineCandidate.source!==roughSource&&<p className="note">内容が変わったため、もう一度提案してください</p>}{outlineCandidate.text.length>1500&&<p className="note">1500文字以内にまとめてから構成欄へ入力してください</p>}</div>}
+
+              <strong>制作するSNS</strong>
+
               <div className="campaign-targets">
-                {(["instagram", "facebook", "tiktok"] as const).map(
+                {(["instagram", "facebook", "tiktok"] as const).filter(platform => state.accounts.some(a => !a.replacedBy && a.status === "connected" && accountPlatform(a) === platform)).map(
                   (platform) => {
                     const accounts = state.accounts.filter(
                       (a) =>
                         accountPlatform(a) === platform &&
-                        a.status === "connected",
+                        a.status === "connected" && !a.replacedBy,
                     );
                     const target = draft.targets.find((t) =>
                       accounts.some((a) => a.id === t.accountId),
@@ -312,7 +348,7 @@ export default function CampaignPlanner({
                           <label>
                             投稿形式
                             <select
-                              value={target.format}
+                              value={target.format === "carousel" ? "image" : target.format}
                               onChange={(e) =>
                                 setTarget(
                                   target.accountId,
@@ -320,7 +356,7 @@ export default function CampaignPlanner({
                                 )
                               }
                             >
-                              {contentFor(platform).formats.map((f) => (
+                              {contentFor(platform).formats.filter(f=>f!=="carousel").map((f) => (
                                 <option key={f} value={f}>
                                   {contentFor(platform).formatLabels[f]}
                                 </option>
@@ -336,12 +372,28 @@ export default function CampaignPlanner({
               <button
                 className="button primary"
                 type="submit"
-                disabled={locked || !draft.targets.length}
+                disabled={locked || !draft.targets.length || (!!draft.id && !dirty)}
               >
-                {busy ? <SignalLoader size="inline" /> : "企画を保存"}
+                {busy ? <SignalLoader size="inline" /> : "ラフを保存"}
               </button>
             </fieldset>
           </form>
+          {draft.id && <section className="direction-review">
+            <h3>{directionLabels[draft.direction?.status || "draft"]}</h3>
+            {draft.direction?.message && <p className="caption-text">{draft.direction.message}</p>}
+            {dirty && <p className="note">変更を保存すると「方向性OK」は解除され、再確認が必要になります</p>}
+            {canEdit && !["pending","approved"].includes(draft.direction?.status || "") && <>
+              {resubmitting && <label>修正した内容<textarea maxLength={1000} value={reviewMessage} onChange={e=>setReviewMessage(e.target.value)} placeholder="依頼された点にどう対応したかを記入"/></label>}
+              <button type="button" className="button" disabled={busy || dirty || (resubmitting&&!reviewMessage.trim())} onClick={()=>void direction("submit")}>{resubmitting?"修正内容を添えて再提出":"お客さんに方向性を確認"}</button>
+            </>}
+
+            {canReview && draft.direction?.status === "pending" && <>
+              <label>修正内容・確認メモ<textarea maxLength={1000} value={reviewMessage} onChange={e=>setReviewMessage(e.target.value)}/></label>
+              <div className="direction-actions"><button type="button" className="button" disabled={busy || !reviewMessage.trim() || dirty} onClick={()=>void direction("request_changes")}>修正を依頼</button><button type="button" className="button primary" disabled={busy || dirty} onClick={()=>void direction("approve")}>方向性OK・制作へ</button></div>
+            </>}
+            {!!draft.directionHistory?.length && <details className="review-history"><summary>確認・修正の履歴</summary>{draft.directionHistory.map((entry,i)=><div className="review-history-item" key={`${entry.revision}-${i}`}><b>{entry.status==="pending"?"確認を依頼":entry.status==="approved"?"方向性OK":"修正依頼"}</b><small>第{entry.revision}版 · {new Date(entry.at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})}</small>{entry.message&&<p className="caption-text">{entry.message}</p>}</div>)}</details>}
+            <p className="note">方向性の確認は、投稿公開の承認とは別です</p>
+          </section>}
           {draft.id && (
             <div className="campaign-children">
               <h3>SNS別の下書き</h3>
@@ -389,7 +441,7 @@ export default function CampaignPlanner({
                     ) : (
                       <button
                         className="button"
-                        disabled={locked || dirty || !config?.ready}
+                        disabled={locked || dirty || !config?.ready || draft.direction?.status !== "approved" || draft.direction.approvedRevision !== draft.revision}
                         onClick={() =>
                           void run(async () => {
                             await request("/expand", {

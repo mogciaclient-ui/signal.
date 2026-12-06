@@ -350,7 +350,7 @@ test("Instagram through Zernio uses the approved publishing path and retains sav
   }],undefined);
   assert.equal(f.s.metrics.find(m=>m.postId===f.post.id && m.key==="saved")?.value,12);
   assert.equal(f.s.metrics.find(m=>m.postId===f.post.id && m.key==="reach")?.value,200);
-  assert.throws(()=>saveDraft(f.s,actor,{accountId:f.account.id,format:"video"}),/動画投稿は準備中/);
+  assert.equal(saveDraft(f.s,actor,{accountId:f.account.id,format:"video"}).format,"video");
 });
 
 test("live analytics platforms payload imports external posts once and rejects foreign accounts",()=>{
@@ -380,7 +380,7 @@ test("Instagram stories pass draft, revision approval, scheduling and idempotent
     transition(f.s,actor,p.id,"reject",p.version,"修正してください");
     const edited=saveDraft(f.s,actor,{...p,title:"Revised story"},p.version);
     assert.equal(edited.approvedVersion,null);
-    transition(f.s,actor,edited.id,"submit",edited.version);
+    transition(f.s,actor,edited.id,"submit",edited.version,"依頼された内容を修正しました");
     transition(f.s,actor,edited.id,"approve",edited.version);
     const body=zernioBody(actor,f.account,edited,["https://media.example.com/story"]);
     assert.equal(body.content,"");assert.equal(body.platforms[0].platformSpecificData?.contentType,"story");assert.equal(body.mediaItems.length,1);
@@ -413,4 +413,24 @@ test("Instagram sync fetches live and archived stories; missing story access is 
  assert.equal(f.s.posts.find(p=>p.externalId==="234567")?.storyExpired,true);
  const broken=(async(a:unknown,b:unknown,route:string)=>{if(route.includes("/stories"))throw new Error("unavailable");return request(a as Actor,b as typeof f.account,route);}) as ZernioRequest;
  await runZernioSync(actor,f.account,{store:f.svc.store,request:broken});assert.equal(f.s.runs.at(-1)?.status,"partial");assert.equal(f.s.posts.filter(p=>p.placement==="story").length,2);
+});
+
+test("Instagram reels use video publishing with revision approval and reject invalid video limits", async()=>{
+ const f=fixture("instagram");
+ const media={...f.post.media[0],mime:"video/mp4",duration:30,width:1080,height:1920,size:8*1024*1024};
+ const p=saveDraft(f.s,actor,{accountId:f.account.id,title:"リールの実演",caption:"公開用の説明",format:"video",media:[media],scheduledAt:new Date(Date.now()+60000).toISOString()});
+ transition(f.s,actor,p.id,"submit",p.version);
+ transition(f.s,actor,p.id,"approve",p.version);
+ p.scheduledAt=new Date(Date.now()-1000).toISOString();
+ const body=zernioBody(actor,f.account,p,["https://cdn.example/reel.mp4"]);
+ assert.equal(body.mediaItems[0].type,"video");
+ assert.equal(body.content,p.caption);
+ assert.ok(!("platformSpecificData" in body.platforms[0]));
+ const result=await runZernioPublish(actor,p.id,f.svc);
+ assert.ok("published" in result && result.published);
+ assert.equal(p.status,"published");
+ const invalid=saveDraft(f.s,actor,{accountId:f.account.id,format:"video",media:[{...media,duration:601}]});
+ assert.throws(()=>transition(f.s,actor,invalid.id,"submit",invalid.version),/動画/);
+ const oversized=saveDraft(f.s,actor,{accountId:f.account.id,format:"video",media:[{...media,size:101*1024*1024}]});
+ assert.throws(()=>transition(f.s,actor,oversized.id,"submit",oversized.version),/動画/);
 });

@@ -1,10 +1,14 @@
 "use client";
+import {postNeedsRevision} from "../lib/review-flow";
+import {ClassificationEditor,ClassifyPostsButton} from "./post-classification";
+import {classificationEvidence} from "../lib/post-classification-view";
+import BusinessProfileForm from "./business-profile";
+import NotificationCenter from "./notification-center";
 import { SignalLoader } from "../components/SignalLoader";
 import { SidebarIcon } from "../components/SidebarIcon";
 import { storyMetricLabels } from "../lib/instagram-stories";
 import { canDeleteFacebookPost } from "../lib/post-actions";
 import CampaignPlanner from "./campaign-planner";
-import AIVideoScript from "./ai-video-script";
 import { contentFor, formatLabel, metricNames } from "../lib/social-content";
 import InstagramComments from "./instagram-comments";
 import InstagramAds from "./instagram-ads";
@@ -14,6 +18,7 @@ import Link, { SocialNavigationContext } from "./social-link";
 import { socialRoute, socialUrl, routeAccount } from "../lib/social-routing";
 import type {
   Media,
+  Campaign,
   Post,
   State,
   Role,
@@ -44,6 +49,7 @@ import AIStudio from "./ai-studio";
 import AIWriting from "./ai-writing";
 import AIReview from "./ai-review";
 import StrategyPlanner from "./strategy-planner";
+import InsightBreakdown from "./insight-breakdown";
 import { dailyTotal, latestPostMetric, saveRate } from "../lib/analytics";
 
 type View = State & {
@@ -135,7 +141,9 @@ export default function Workspace() {
   const [pages, setPages] = useState<
     Array<{ id: string; name: string; hasInstagram: boolean }>
   >([]);
+  const loadRequest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++loadRequest.current;
     try {
       const access = (await api("access")) as Access & {
         selectedWorkspaceId: string | null;
@@ -162,6 +170,8 @@ export default function Workspace() {
             demo: false,
             access,
           };
+      if (request !== loadRequest.current) return;
+      setError("");
       setData(result);
       setLogin(false);
       setAccountId((old) => {
@@ -176,12 +186,14 @@ export default function Workspace() {
         return storedAccount(result.accounts, preferred, old);
       });
     } catch (e) {
+      if (request !== loadRequest.current) return;
       if ((e as { status?: number }).status === 401) setLogin(true);
       else setError((e as Error).message);
     }
   }, []);
   useEffect(() => {
     void load();
+    return () => { loadRequest.current++; };
   }, [load]);
   useEffect(() => {
     if (query.get("selectPage") === "1")
@@ -397,9 +409,11 @@ export default function Workspace() {
     ? "/studio/posts"
     : pathname.startsWith("/insight")
       ? "/insight"
+      : pathname.startsWith("/settings") ? "/settings"
+      : pathname.startsWith("/strategy") ? "/strategy"
       : pathname;
   const currentTab =
-    pathname === "/studio/campaigns"
+    pathname === "/strategy/briefs"
       ? "campaigns"
       : pathname.includes("approvals")
         ? "approvals"
@@ -411,19 +425,14 @@ export default function Workspace() {
     .find((p) => p.month === query.get("planMonth"))
     ?.slots.find((s) => s.id === query.get("planSlot"));
   const chosen =
-    posts.find((p) => p.id === selected) ||
+    posts.find((p) => p.id === (query.get("post") || selected)) ||
     posts.find((p) => ["pending_approval", "rejected"].includes(p.status));
   const tabs = (
     <div className="tabs">
       <Link className={currentTab === "new" ? "on" : ""} href="/studio/new">
         新規作成
       </Link>
-      <Link
-        className={currentTab === "campaigns" ? "on" : ""}
-        href="/studio/campaigns"
-      >
-        企画からつくる
-      </Link>
+
       <Link className={currentTab === "posts" ? "on" : ""} href="/studio/posts">
         投稿一覧
       </Link>
@@ -484,7 +493,7 @@ export default function Workspace() {
                         setDirty(false);
                         setAccountId("");
                         setSelected("");
-                        router.push(pathname === "/settings" ? "/instagram/settings" : "/instagram/dashboard");
+                        router.push(pathname.startsWith("/settings") ? "/instagram/settings" : "/instagram/dashboard");
                         await load();
                       } catch (error) {
                         setError((error as Error).message);
@@ -512,7 +521,7 @@ export default function Workspace() {
               onChange={switchAccount}
             />
             <nav aria-label="メインナビゲーション">
-              {nav.map(([href, icon, en, ja]) => (
+              {nav.filter(([href]) => href !== "/inbox" || platform === "instagram").map(([href, icon, en, ja]) => (
                 <Link
                   key={href}
                   href={href}
@@ -574,7 +583,7 @@ export default function Workspace() {
           </aside>
           <header className="page-header">
             <div>
-              <div className="overline">{pathname === "/settings" ? `${data?.workspace.name || "WORKSPACE"} · ${socialName.toUpperCase()} SETTINGS` : `${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
+              <div className="overline">{pathname.startsWith("/settings") ? `${data?.workspace.name || "WORKSPACE"} · ${socialName.toUpperCase()} SETTINGS` : `${socialName.toUpperCase()} · ${data?.demo ? "SAMPLE WORKSPACE" : "YOUR SOCIAL WORKSPACE"}`}</div>
               <h1>
                 <b className="page-title-name">
                   {pathname === "/operator"
@@ -585,9 +594,9 @@ export default function Workspace() {
                         ? "Inbox"
                         : pathname.startsWith("/insight")
                           ? "Insight"
-                          : pathname === "/settings"
+                          : pathname.startsWith("/settings")
                             ? "Settings"
-                            : pathname === "/strategy"
+                            : pathname.startsWith("/strategy")
                               ? "Strategy"
                               : pathname === "/review"
                                 ? "Review"
@@ -611,9 +620,9 @@ export default function Workspace() {
                           ? pathname === "/insight/ads"
                             ? "広告の成果を読む"
                             : "数字を読む"
-                          : pathname === "/settings"
+                          : pathname.startsWith("/settings")
                             ? "設定・アカウント接続"
-                            : pathname === "/strategy"
+                            : pathname.startsWith("/strategy")
                               ? "戦略を立てる"
                               : pathname === "/review"
                                 ? "振り返り・改善"
@@ -621,16 +630,18 @@ export default function Workspace() {
                 </span>
               </h1>
             </div>
+            <div className="page-header-actions">
+            {data && <NotificationCenter state={data}/>}
             {pathname.startsWith("/studio") ? (
               tabs
             ) : pathname === "/dashboard" ? (
               <div className="header-actions">
                 <span className="today-date">
-                  {new Intl.DateTimeFormat("en-GB", {
+                  {new Intl.DateTimeFormat("ja-JP", {
                     year: "numeric",
                     month: "2-digit",
                     day: "2-digit",
-                    weekday: "short",
+                    timeZone: "Asia/Tokyo",
                   })
                     .format(new Date())
                     .toUpperCase()}
@@ -654,6 +665,7 @@ export default function Workspace() {
                 ))}
               </div>
             ) : null}
+            </div>
           </header>
           {error && data && (
             <div className="alert error" role="alert">
@@ -732,127 +744,14 @@ export default function Workspace() {
                 )}
               {pathname === "/dashboard" && (
                 <>
-                  <div className="notice-banner platform-notice">
-                    <b>{socialName}の運用</b>
-                    <p>{content.focus}</p>
+                  {(posts.some(p => ["failed", "pending_approval"].includes(p.status)) || account?.status !== "connected") && <section className="panel attention">
+                    <h2>要対応</h2>
+                    {account?.status !== "connected" && <div className="attention-row"><span>アカウントが未接続です</span><Link className="button small" href="/settings">接続する</Link></div>}
+                    {posts.filter(p => ["failed", "pending_approval"].includes(p.status)).map(p => <div className="attention-row" key={p.id}><div><b>{p.title || "タイトル未設定"}</b><small>{p.status === "failed" ? "投稿に失敗しました" : "承認待ち"}</small></div><Link className="button small" href={p.status === "failed" ? "/studio/posts" : "/studio/approvals"}>確認する</Link></div>)}
+                  </section>}
+                  <div className="dashboard-stats">
+                    {[["今月の公開",posts.filter(p=>p.status==="published" && p.publishedAt && day(new Date(p.publishedAt)).slice(0,7)===day(new Date()).slice(0,7)).length],["予約済み",posts.filter(p=>p.status==="scheduled").length],["下書き",posts.filter(p=>p.status==="draft").length],["承認待ち",posts.filter(p=>p.status==="pending_approval").length]].map(([label,value])=><Link key={label} href="/studio/posts" className="panel dashboard-stat"><span>{label}</span><strong>{value}<small>件</small></strong></Link>)}
                   </div>
-                  <section className="attention">
-                    <div className="section-title">
-                      <h2>
-                        要対応{" "}
-                        <span className="count">
-                          {posts.filter((p) =>
-                            ["failed", "pending_approval"].includes(p.status),
-                          ).length + (account?.status !== "connected" ? 1 : 0)}
-                        </span>
-                      </h2>
-                      <span className="muted">まずは、ここから。</span>
-                    </div>
-                    {account?.status !== "connected" && (
-                      <div className="attention-row">
-                        <span className="alert-icon">!</span>
-                        <span>{socialName}アカウントの接続が必要です。</span>
-                        <Link className="button small" href="/settings">
-                          接続する
-                        </Link>
-                      </div>
-                    )}
-                    {posts
-                      .filter((p) =>
-                        ["failed", "pending_approval"].includes(p.status),
-                      )
-                      .map((p) => (
-                        <div className="attention-row" key={p.id}>
-                          <span className="alert-icon">
-                            {p.status === "failed" ? "!" : "✓"}
-                          </span>
-                          <div>
-                            <b>{p.title || "タイトル未設定"}</b>
-                            <small>
-                              {p.status === "failed"
-                                ? p.lastError
-                                : "投稿の内容確認・承認をお願いします。"}
-                            </small>
-                          </div>
-                          <Link
-                            className="button small"
-                            href={
-                              p.status === "failed"
-                                ? "/studio/posts"
-                                : "/studio/approvals"
-                            }
-                          >
-                            確認する
-                          </Link>
-                        </div>
-                      ))}
-                    {!posts.some((p) =>
-                      ["failed", "pending_approval"].includes(p.status),
-                    ) &&
-                      account?.status === "connected" && (
-                        <p className="muted">対応が必要な項目はありません。</p>
-                      )}
-                  </section>
-                  <section className="panel cycle">
-                    <div className="section-title">
-                      <h2>今月のサイクル</h2>
-                      <span className="muted">ひとつずつ、前へ。</span>
-                    </div>
-                    <div className="cycle-grid">
-                      {[
-                        [
-                          "01",
-                          "Strategy",
-                          accountPlans.some(
-                            (p) =>
-                              p.month === day(new Date()).slice(0, 7) &&
-                              !!p.updatedAt,
-                          )
-                            ? "計画を保存済み"
-                            : "計画から始める",
-                          content.focus,
-                          "/strategy",
-                        ],
-                        [
-                          "02",
-                          "Studio",
-                          `${posts.filter((p) => p.status === "published").length} 件公開`,
-                          `予約 ${posts.filter((p) => p.status === "scheduled").length} 件・下書き ${posts.filter((p) => p.status === "draft").length} 件`,
-                          "/studio/posts",
-                        ],
-                        [
-                          "03",
-                          "Insight",
-                          account?.lastSyncedAt ? "データ蓄積中" : "未同期",
-                          `最終更新 ${date(account?.lastSyncedAt || null)}`,
-                          "/insight",
-                        ],
-                        [
-                          "04",
-                          "Review",
-                          "振り返り",
-                          content.reviewGuide,
-                          "/review",
-                        ],
-                      ].map(([n, en, v, sub, href]) => (
-                        <Link
-                          key={en}
-                          href={href}
-                          className={
-                            en === "Studio"
-                              ? "cycle-card current"
-                              : "cycle-card"
-                          }
-                        >
-                          <small>
-                            {n} · {en}
-                          </small>
-                          <strong>{v}</strong>
-                          <span>{sub}</span>
-                        </Link>
-                      ))}
-                    </div>
-                  </section>
                   <Summary
                     metrics={metrics}
                     accountId={accountId}
@@ -897,47 +796,14 @@ export default function Workspace() {
                               <Badge status={p.status} />
                             </Link>
                           ))}
-                        {!posts.length && (
-                          <Empty text="最初の投稿をつくってみましょう。" />
+                        {!posts.some(p=>["scheduled","pending_approval","draft"].includes(p.status)) && (
+                          <Empty text="予定している投稿はありません" />
                         )}
                       </div>
                     </section>
-                    <section className="panel">
-                      <div className="section-title">
-                        <h2>運用のチェックポイント</h2>
-                        <span className="eyebrow-label">WORKSPACE GUIDE</span>
-                      </div>
-                      <div className="guide-item">
-                        <span>01</span>
-                        <div>
-                          <h3>投稿前に、ひと呼吸。</h3>
-                          <p>
-                            {content.publishGuide}
-                            {!supported
-                              ? `${socialName}の原稿・画像を下書きに保存して準備できます。`
-                              : data.workspace.approvalRequired
-                                ? "担当者の承認後に、自動で公開されます。"
-                                : "公開日時を設定して予約できます。"}
-                          </p>
-                          <Link className="button small" href="/studio/new">
-                            投稿をつくる
-                          </Link>
-                        </div>
-                      </div>
-                      <div className="guide-item">
-                        <span>02</span>
-                        <div>
-                          <h3>数字は、毎日の積み重ねから。</h3>
-                          <p>
-                            {supported
-                              ? `${content.insightGuide} 取得できない数値は「—」で表示します。`
-                              : `${socialName}のデータ同期は連携準備中です。取得前の数値は「—」で表示します。`}
-                          </p>
-                          <Link className="button small" href="/insight">
-                            分析を見る
-                          </Link>
-                        </div>
-                      </div>
+                    <section className="panel"><div className="section-title"><h2>最近公開した投稿</h2><Link href="/insight" className="text-link">成果を見る</Link></div>
+                      {posts.filter(p=>p.status==="published").sort((a,b)=>(b.publishedAt||"").localeCompare(a.publishedAt||"")).slice(0,5).map(p=><Link key={p.id} href={`/insight?post=${p.id}`} className="agenda-row"><span className="agenda-date">{date(p.publishedAt)}</span><span><small>{p.placement==="story"?"ストーリーズ":formatLabel(platform,p.format)}</small><b>{p.title||"タイトル未設定"}</b></span><strong>{fmt(latestPostMetric(metrics,p.id,content.rankingMetric))}<small className="muted"> {metricLabels[content.rankingMetric]}</small></strong></Link>)}
+                      {!posts.some(p=>p.status==="published") && <Empty text="公開した投稿がここに表示されます"/>}
                     </section>
                   </div>
                 </>
@@ -951,7 +817,7 @@ export default function Workspace() {
                     "保存済みの企画"}
                   　
                   <Link
-                    href={`/studio/campaigns?campaign=${currentEdit.campaignId}`}
+                    href={`/strategy/briefs?campaign=${currentEdit.campaignId}`}
                   >
                     企画とSNS別の下書きを見る
                   </Link>
@@ -969,7 +835,10 @@ export default function Workspace() {
                     storyEnabled={account?.provider === "zernio"}
                     platform={platform}
                     onDirtyChange={setDirty}
+                    revisionRequested={!!currentEdit&&postNeedsRevision(data,currentEdit.id)}
+                    reviewEvents={data.events.filter(e=>e.postId===currentEdit?.id)}
                     initial={currentEdit}
+                    creativeBrief={data.workspace.strategies?.flatMap(p=>p.campaigns || []).find(c=>c.id===currentEdit?.campaignId)}
                     plannedSlot={plannedSlot}
                     planMonth={query.get("planMonth") || undefined}
                     approvalRequired={
@@ -1003,9 +872,14 @@ export default function Workspace() {
                 ) : (
                   <Empty text="投稿を作成する権限がありません。" />
                 ))}
-              {pathname === "/studio/campaigns" && (
+              {pathname.startsWith("/strategy") && <div className="tabs strategy-tabs"><Link className={pathname === "/strategy" ? "on" : ""} href="/strategy">運用計画</Link><Link className={pathname === "/strategy/briefs" ? "on" : ""} href="/strategy/briefs">投稿の構成確認</Link></div>}
+              {pathname.startsWith("/settings") && <div className="tabs"><Link href="/settings" className={pathname === "/settings" ? "on" : ""}>SNS接続・設定</Link><Link href="/settings/profile" className={pathname === "/settings/profile" ? "on" : ""}>共通プロフィール</Link></div>}
+              {pathname === "/settings/profile" && <BusinessProfileForm key={data.workspace.id} profile={data.workspace.profile} canEdit={edit} onSaved={load} onDirtyChange={setDirty}/>}
+              {pathname === "/strategy/briefs" && (
                 <CampaignPlanner
-                  key={`${data.workspace.id}-${accountId}`}
+                  key={`${data.workspace.id}-${accountId}-${query.get("campaign")||""}-${query.get("planMonth")||""}-${query.get("planSlot")||""}`}
+                  planMonth={query.get("planMonth")}
+                  planSlotId={query.get("planSlot")}
                   state={data}
                   accountId={accountId}
                   canEdit={edit}
@@ -1135,10 +1009,7 @@ export default function Workspace() {
                                     )}
                                     <div>
                                       <b>{p.title || "タイトル未設定"}</b>
-                                      <small>
-                                        {p.lastError ||
-                                          `最終更新 ${date(p.updatedAt)}`}
-                                      </small>
+                                      {p.lastError && <small>{p.lastError}</small>}
                                       {p.placement === "story" && <small>{p.storyExpired ? "公開終了" : "ストーリーズ"}</small>}
                                     </div>
                                   </div>
@@ -1180,7 +1051,7 @@ export default function Workspace() {
                                     ) : p.status === "pending_approval" ? (
                                       <Link
                                         className="button small"
-                                        href="/studio/approvals"
+                                        href={`/studio/approvals?post=${p.id}`}
                                         onClick={() => setSelected(p.id)}
                                       >
                                         確認
@@ -1239,7 +1110,7 @@ export default function Workspace() {
                             ))}
                         </tbody>
                       </table>
-                      {!posts.length && (
+                      {!posts.some(p=>["scheduled","pending_approval","draft"].includes(p.status)) && (
                         <Empty text="まだ投稿がありません。新規作成から投稿を追加してください。" />
                       )}
                     </div>
@@ -1268,6 +1139,7 @@ export default function Workspace() {
                           }
                           onClick={() => {
                             setSelected(p.id);
+                            router.replace(pageUrl(`/studio/approvals?post=${p.id}`));
                             setMessage("");
                           }}
                         >
@@ -1351,17 +1223,18 @@ export default function Workspace() {
                           ))}
                       </div>
                       <label className="field-label" htmlFor="approval-message">
-                        コメント{" "}
+                        修正内容・確認メモ{" "}
                         <span>差し戻すときは理由を入力してください</span>
                       </label>
                       <textarea
                         id="approval-message"
+                        maxLength={1000}
                         rows={3}
                         value={message}
                         onChange={(e) => setMessage(e.target.value)}
                         placeholder="確認した内容や修正してほしい点を記入"
                       />
-                      {data.role === "operator" &&
+                      {(data.role === "operator" || chosen.status === "rejected") &&
                         edit &&
                         ["pending_approval", "rejected"].includes(
                           chosen.status,
@@ -1433,10 +1306,8 @@ export default function Workspace() {
                     keys={metricKeys}
                     labels={metricLabels}
                   />
-                  <div className="notice-banner platform-notice">
-                    <b>{socialName}の見方</b>
-                    <p>{content.insightGuide}</p>
-                  </div>
+                  <section className="panel learning-reference"><h2>今月の投稿の内訳</h2><p className="note">{classificationEvidence(data,accountId,day(new Date()).slice(0,7)).classified}件を分類済み。分類した内容は運用計画と振り返りのAI提案に参照します</p><div className="learning-topics">{classificationEvidence(data,accountId,day(new Date()).slice(0,7)).topics.map(topic=><span key={topic.topic}>{topic.topic} <b>{topic.count}件</b></span>)}</div></section>
+                  <InsightBreakdown posts={posts} metrics={metrics} platform={platform} range={range} />
                   <Suspense fallback={<SignalLoader size="section" />}>
                   <Chart
                     key={`${data.workspace.id}-${accountId}`}
@@ -1461,11 +1332,12 @@ export default function Workspace() {
                         期間内公開の投稿・取得済みの最新累計
                       </span>
                     </div>
+                    {edit && <ClassifyPostsButton accountId={accountId} onSaved={load} disabled={busy}/>}
                     <div className="table-scroll">
                       <table>
                         <thead>
                           <tr>
-                            <th>投稿</th>
+                            <th>投稿</th><th>内容の分類・目的</th>
                             {metricKeys.map((key) => (
                               <th key={key}>{metricLabels[key]}</th>
                             ))}
@@ -1512,6 +1384,7 @@ export default function Workspace() {
                                     </div>
                                   </div>
                                 </td>
+                                <td><ClassificationEditor post={p} canEdit={edit} onSaved={load}/></td>
                                 {metricKeys.map((key) => (
                                   <td key={key}>
                                     {fmt(latestPostMetric(metrics, p.id, key))}
@@ -1540,9 +1413,15 @@ export default function Workspace() {
                         : "Zernioの投稿別指標と、受け取った日ごとの増分を保存しています。SNSが提供しない指標は「—」で表示します。"}
                     </p>
                   </section>
-                  <section className="panel">
+
+                </>
+              )}
+
+              {pathname === "/settings" && !!data.workspace.id && (
+                <>
+                  <details className="panel sync-history"><summary>同期履歴</summary>
                     <div className="section-title">
-                      <h2>データ保存の状況</h2>
+                      <h2>直近の同期</h2>
                       <span className="muted">
                         部分的な取得失敗も記録します
                       </span>
@@ -1557,7 +1436,7 @@ export default function Workspace() {
                       .reverse()
                       .map((r) => (
                         <div className="run-row" key={r.id}>
-                          <span>{date(r.startedAt)}</span>
+                          <span>{date(r.startedAt)} {r.source === "manual" ? "· 手動" : r.source === "scheduled" ? "· 自動" : ""}</span>
                           <b>
                             {r.status === "success"
                               ? "保存完了"
@@ -1581,11 +1460,7 @@ export default function Workspace() {
                           : "まだ保存履歴がありません。初回同期後、日次ジョブで蓄積します。"}
                       </p>
                     )}
-                  </section>
-                </>
-              )}
-              {pathname === "/settings" && !!data.workspace.id && (
-                <>
+                  </details>
                   {data.access?.admin && !data.demo && <OperatorAssignments key={data.workspace.id} />}
                   <AccountSettings
                     key={data.workspace.id}
@@ -1665,9 +1540,13 @@ export default function Workspace() {
                   </section>
                 </>
               )}
-              {pathname === "/settings" && !data.workspace.id && <Empty text="担当するワークスペースがまだありません。運営管理者による割り当てをお待ちください。" />}
+              {pathname.startsWith("/settings") && !data.workspace.id && <Empty text="担当するワークスペースがまだありません。運営管理者による割り当てをお待ちください。" />}
+
               {pathname === "/strategy" && (
                 <StrategyPlanner
+                  profile={data.workspace.profile}
+                  workspaceId={data.workspace.id}
+                  learning={classificationEvidence(data,accountId)}
                   initialMonth={query.get("month") || undefined}
                   posts={posts}
                   platform={platform}
@@ -1896,6 +1775,9 @@ function Chart({
   );
 }
 function Composer({
+  revisionRequested,
+  reviewEvents,
+  creativeBrief,
   storyEnabled,
   accountId,
   accountName,
@@ -1910,6 +1792,8 @@ function Composer({
   busy,
   onSave,
 }: {
+  revisionRequested: boolean;
+  reviewEvents: State["events"];
   storyEnabled: boolean;
   accountId: string;
   accountName: string;
@@ -1918,14 +1802,16 @@ function Composer({
   platform: "instagram" | "facebook" | "tiktok";
   onDirtyChange: (dirty: boolean) => void;
   initial?: Post;
+  creativeBrief?: Campaign;
   plannedSlot?: StrategySlot;
   planMonth?: string;
   approvalRequired: boolean;
   busy: boolean;
-  onSave: (p: Partial<Post>, action?: string) => Promise<void>;
+  onSave: (p: Partial<Post>&{message?:string}, action?: string) => Promise<void>;
 }) {
   const content = contentFor(platform);
-  const [videoScript, setVideoScript] = useState(initial?.videoScript || "");
+  const [revisionMessage,setRevisionMessage]=useState("");
+  const [videoScript] = useState(initial?.videoScript || "");
   const [title, setTitle] = useState(
     initial?.title || plannedSlot?.title || "",
   );
@@ -1947,7 +1833,7 @@ function Composer({
   }));
   const [tiktokValid, setTikTokValid] = useState(false);
   const [at, setAt] = useState(
-    initial?.scheduledAt ? localInput(initial.scheduledAt) : "",
+    plannedSlot && (!initial || ["draft", "rejected", "failed"].includes(initial.status)) ? `${plannedSlot.date}T${plannedSlot.time || "12:00"}` : initial?.scheduledAt ? localInput(initial.scheduledAt) : "",
   );
   const [when, setWhen] = useState<"now" | "later">("later");
   const designSnapshot = JSON.stringify({
@@ -1978,12 +1864,14 @@ function Composer({
     media.length >= (format === "carousel" ? 2 : 1) &&
     [...caption].length <= 2200 &&
     hashtags <= 30;
-  function payload(): Partial<Post> {
+  function payload(): Partial<Post>&{message?:string} {
     return {
+      message:revisionMessage,
       id: initial?.id,
       accountId,
       title,
       caption,
+      ...(plannedSlot && planMonth ? {planRef:{month:planMonth,slotId:plannedSlot.id}} : {}),
       studioDraft,
       videoScript,
       ...(platform === "tiktok" ? { tiktok } : {}),
@@ -2006,8 +1894,15 @@ function Composer({
     setUploading(true);
     setError("");
     try {
+      const selected = Array.from(files);
+      const maxFiles = placement !== "story" && format !== "video" ? 10 : 1;
+      if (media.length + selected.length > maxFiles) throw new Error(`メディアは${maxFiles}件まで追加できます`);
+      for (const file of selected) {
+        if (file.size > (format === "video" ? 100 : 8) * 1024 * 1024) throw new Error(format === "video" ? "動画は100MB以内で選択してください" : "画像は1枚8MB以内で選択してください");
+        if (!(format === "video" ? ["video/mp4"] : ["image/jpeg","image/png"]).includes(file.type)) throw new Error("ファイル形式を確認してください");
+      }
       const additions: Media[] = [];
-      for (const file of Array.from(files)) {
+      for (const file of selected) {
         if (format === "video") {
           if (file.type !== "video/mp4")
             throw new Error("MP4動画を選択してください。");
@@ -2029,9 +1924,9 @@ function Composer({
         if (!response.ok) throw new Error(value.error);
         additions.push(value);
       }
-      setMedia((old) =>
-        [...old, ...additions].slice(0, format === "carousel" ? 10 : 1),
-      );
+      const combined = [...media, ...additions].slice(0, placement !== "story" && format !== "video" ? 10 : 1);
+      setMedia(combined);
+      if (placement !== "story" && format !== "video") setFormat(combined.length > 1 ? "carousel" : "image");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -2040,6 +1935,7 @@ function Composer({
     }
   }
   async function save(action?: string) {
+    if(action==="submit"&&revisionRequested&&!revisionMessage.trim()){setError("修正した内容を入力してください");return}
     setError("");
     if (action && !valid) {
       setError("画像とキャプションの入力内容を確認してください。");
@@ -2075,13 +1971,35 @@ function Composer({
           }
           maxLength={100}
         />
+        <label className="composer-type">投稿タイプ
+          <select aria-label="投稿タイプ" value={platform === "instagram" ? placement === "story" ? `story-${format}` : format === "video" ? "reel" : "feed" : format === "video" ? "video" : "photo"} disabled={busy || uploading || aiBusy} onChange={e => {
+            const next = e.target.value;
+            const targetPlacement = next.startsWith("story-") ? "story" : "feed";
+            const targetFormat = next === "reel" || next === "video" || next === "story-video" ? "video" : "image";
+            if (media.length && (targetPlacement !== placement || (targetFormat === "video") !== (format === "video"))) {
+              if (!confirm("投稿タイプを変更すると選択したメディアを外します。変更しますか？")) return;
+              setMedia([]); setSlide(0);
+            }
+            setPlacement(targetPlacement);
+            setFormat(targetFormat === "video" ? "video" : targetPlacement !== "story" && media.length > 1 && format !== "video" ? "carousel" : "image");
+            setStudioDraft(undefined);
+          }}>
+            {platform === "instagram" ? <>
+              <option value="feed">フィード（画像1〜10枚）</option>
+              <option value="reel">リール（動画）</option>
+              <option value="story-image" disabled={!storyEnabled}>ストーリーズ（画像）</option>
+              <option value="story-video" disabled={!storyEnabled}>ストーリーズ（動画）</option>
+            </> : <><option value="photo">写真（1〜10枚）</option><option value="video">動画</option></>}
+          </select>
+        </label>
         {format !== "video" && placement !== "story" && (
           <AIStudio
             accountId={accountId}
+            campaignId={creativeBrief?.id}
             accountName={accountName}
             title={title}
             format={format}
-            planMonth={planMonth}
+            planMonth={creativeBrief?.month || planMonth}
             plannedSlot={plannedSlot}
             draft={studioDraft}
             onDraft={setStudioDraft}
@@ -2114,89 +2032,13 @@ function Composer({
             の投稿連携は準備中です。原稿・画像を制作し、下書きとして保存できます。
           </p>
         )}
-        {format === "video" && placement !== "story" && (
-          <AIVideoScript
-            platform={platform}
-            accountId={accountId}
-            title={title}
-            script={videoScript}
-            planMonth={planMonth}
-            plannedSlot={plannedSlot}
-            disabled={busy}
-            onBusy={setAIBusy}
-            onScript={setVideoScript}
-            onCaption={setCaption}
-          />
-        )}
-        <div className="field-label">投稿タイプ</div>
-        {platform === "instagram" && <div className="format-tabs" aria-label="公開先">
-          {(["feed","story"] as const).map(kind=><button type="button" key={kind} disabled={kind === "story" && !storyEnabled} title={kind === "story" && !storyEnabled ? "ストーリーズにはInstagramで直接接続してください" : undefined} className={placement===kind?"on":""} onClick={()=>{
-            if (placement===kind) return;
-            if(media.length && !confirm("公開先を変更すると選択したメディアを外します。変更しますか？")) return;
-            setPlacement(kind);setFormat("image");setMedia([]);setStudioDraft(undefined);setCaption("");
-          }}>{kind==="feed"?"フィード":"ストーリーズ"}</button>)}
-        </div>}
-        {placement === "story" && <p className="note">画像または動画1つを公開します。縦長9:16推奨 · 動画3〜60秒。文字は画像・動画に入れてください。リンクスタンプは付けられません</p>}
-        <div className="format-tabs">
-          <button
-            type="button"
-            className={format === "image" ? "on" : ""}
-            onClick={() => {
-              if (media.some((m) => m.mime.startsWith("video/"))) {
-                setError("動画を削除してから画像に切り替えてください。");
-                return;
-              }
-              if (media.length > 1) {
-                setError("フィードに変更する前に画像を1枚にしてください。");
-                return;
-              }
-              setFormat("image");
-            }}
-          >
-            {placement === "story" ? "画像" : formatLabel(platform, "image")}
-          </button>
-          {placement !== "story" && <button
-            type="button"
-            className={format === "carousel" ? "on" : ""}
-            onClick={() => {
-              if (media.some((m) => m.mime.startsWith("video/"))) {
-                setError("動画を削除してから画像に切り替えてください。");
-                return;
-              }
-              setFormat("carousel");
-            }}
-          >
-            {formatLabel(platform, "carousel")}
-          </button>}
-          {platform !== "instagram" || placement === "story" ? (
-            <button
-              type="button"
-              className={format === "video" ? "on" : ""}
-              onClick={() => {
-                if (media.length) {
-                  setError("メディアを削除してから動画に切り替えてください。");
-                  return;
-                }
-                setFormat("video");
-              }}
-            >
-              {placement === "story" ? "動画" : formatLabel(platform, "video")}
-            </button>
-          ) : (
-            <span>
-              リール <small>準備中</small>
-            </span>
-          )}
-
-        </div>
+        {format === "video" && videoScript && <details className="video-script-result"><summary>保存した撮影台本を見る</summary><p className="caption-text">{videoScript}</p></details>}
         <div className="field-label">
           メディア{" "}
           <span>
             {format === "video"
               ? placement === "story" ? "MP4 · 1本 · 3〜60秒 · 100MBまで" : "MP4 · 1本 · 3秒〜10分 · 100MBまで"
-              : format === "carousel"
-                ? "JPEG / PNG · 画像2〜10枚 · 8MBまで"
-                : "JPEG / PNG · 画像1枚 · 8MBまで"}
+              : placement === "story" ? "JPEG / PNG · 画像1枚 · 1枚8MBまで" : "JPEG / PNG · 画像1〜10枚 · 1枚8MBまで"}
           </span>
         </div>
         <div className="media-tray" onDragOver={(e) => e.preventDefault()}>
@@ -2252,7 +2094,9 @@ function Composer({
                 <button
                   aria-label={`画像${i + 1}を削除`}
                   onClick={() => {
-                    setMedia(media.filter((x) => x.id !== m.id));
+                    const remaining = media.filter((x) => x.id !== m.id);
+                    setMedia(remaining);
+                    if (placement !== "story" && format !== "video") setFormat(remaining.length > 1 ? "carousel" : "image");
                     setSlide(0);
                   }}
                 >
@@ -2274,7 +2118,7 @@ function Composer({
               </div>
             </div>
           ))}
-          {media.length < (format === "carousel" ? 10 : 1) && (
+          {media.length < (placement !== "story" && format !== "video" ? 10 : 1) && (
             <button
               className="upload-button"
               disabled={uploading}
@@ -2293,7 +2137,7 @@ function Composer({
             hidden
             type="file"
             accept={format === "video" ? "video/mp4" : "image/jpeg,image/png"}
-            multiple={format === "carousel"}
+            multiple={placement !== "story" && format !== "video"}
             onChange={(e) => void upload(e.target.files)}
           />
         </div>
@@ -2324,6 +2168,8 @@ function Composer({
           platform={platform}
           text={caption}
           accountId={accountId}
+          campaignId={creativeBrief?.id}
+          month={creativeBrief?.month}
           disabled={busy}
           onApply={setCaption}
         />
@@ -2345,6 +2191,8 @@ function Composer({
             aiGenerated={!!studioDraft?.slides.some((s) => s.background)}
           />
         )}
+        {!!reviewEvents.length && <details className="review-history"><summary>確認・修正の履歴</summary>{reviewEvents.filter(e=>["submit","reject","approve"].includes(e.kind)).map(e=><div className="review-history-item" key={e.id}><b>{e.kind==="submit"?"公開承認を依頼":e.kind==="reject"?"修正依頼":"公開承認OK"}</b>{e.message&&<p className="caption-text">{e.message}</p>}</div>)}</details>}
+        {revisionRequested&&<label>修正した内容<textarea maxLength={1000} value={revisionMessage} onChange={e=>setRevisionMessage(e.target.value)} placeholder="依頼された点にどう対応したかを記入"/></label>}
         <div className="field-label">公開日時</div>
         <div className="schedule-row">
           {!approvalRequired && (
@@ -2424,18 +2272,16 @@ function Composer({
         </div>
       </section>
       <aside className="preview-column">
-        <h2 className="preview-heading">プレビュー</h2>
+
         <div className={`instagram-preview social-preview preview-${platform}`}>
           <div className="preview-profile">
-            <span className="avatar">
-              {accountName.slice(0, 1).toUpperCase() || "S"}
-            </span>
+            <span className={`avatar social-logo social-logo-${platform}`}><img src={`/social/${platform}.png`} alt={socialName} width={32} height={32}/></span>
             <b>{accountName || socialName}</b>
             <span>•••</span>
           </div>
           {platform === "facebook" && (
             <div className="preview-caption">
-              {caption || content.captionPlaceholder}
+              {caption}
             </div>
           )}
           <div className={`preview-image${placement === "story" ? " story-preview" : ""}`}>
@@ -2487,7 +2333,7 @@ function Composer({
           {platform !== "facebook" && placement !== "story" && (
             <div className="preview-caption">
               <b>{accountName || socialName}</b>{" "}
-              {caption || content.captionPlaceholder}
+              {caption}
             </div>
           )}
         </div>
@@ -2517,9 +2363,7 @@ function Composer({
               : `${socialName}への公開・予約は連携準備中です。`}
           </p>
         </section>
-        <p className="preview-note">
-          表示はイメージです。{socialName}アプリの表示とは異なる場合があります。
-        </p>
+
       </aside>
     </div>
   );

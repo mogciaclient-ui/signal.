@@ -5,7 +5,6 @@ import { aiApi, useAIConfig } from "./ai-client";
 import type { StrategySlot } from "../lib/model";
 import type { SocialPlatform } from "../lib/accounts";
 export default function AIVideoScript({
-  platform,
   accountId,
   title,
   script,
@@ -64,34 +63,16 @@ export default function AIVideoScript({
   return (
     <section className="ai-video-script">
       <div className="section-title">
-        <h3>
-          {platform === "tiktok"
-            ? "冒頭のつかみ・動画台本"
-            : "説明・実演動画の台本"}
-        </h3>
         <button
           type="button"
           className="button"
           disabled={disabled || busy || !title.trim() || !config?.ready}
           onClick={generate}
         >
-          {busy ? <SignalLoader size="inline" /> : "AIで台本と説明文を提案"}
+          {busy ? <SignalLoader size="inline" /> : "撮影前の台本をAIでつくる"}
         </button>
       </div>
-      <p className="note">
-        撮影・編集用のメモです。台本はSNSに公開されません。動画ファイルは撮影・編集して別途アップロードしてください。
-      </p>
-      <label>
-        制作台本
-        <textarea
-          rows={7}
-          maxLength={6000}
-          value={script}
-          disabled={disabled || busy}
-          onChange={(e) => onScript(e.target.value)}
-          placeholder="冒頭のつかみ → 展開 → 締め。映像・字幕・ナレーション・必要な素材を整理。"
-        />
-      </label>
+      {script && <details className="video-script-result"><summary>保存した撮影台本を見る</summary><p className="caption-text">{script}</p></details>}
       {error && (
         <p className="alert error" role="alert">
           {error}

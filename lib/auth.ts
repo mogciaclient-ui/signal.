@@ -1,3 +1,4 @@
+import { sessionVerificationError } from "./session-errors";
 import { firebaseProjectId } from "./firebase-project";
 import { googleAuth } from "./google-auth";
 import { cookies } from "next/headers";
@@ -40,8 +41,8 @@ export async function sessionSubject(): Promise<string> {
   if (!token) throw new AppError(401, "Signalにログインしてください。");
   try {
     return (await adminAuth().verifyIdToken(token)).sub;
-  } catch {
-    throw new AppError(401, "ログインの有効期限が切れました。");
+  } catch (error) {
+    throw sessionVerificationError(error);
   }
 }
 export async function actor(): Promise<Actor> {
@@ -58,8 +59,8 @@ export async function actor(): Promise<Actor> {
   let subject: string;
   try {
     subject = (await adminAuth().verifyIdToken(session)).sub;
-  } catch {
-    throw new AppError(401, "ログインの有効期限が切れました。");
+  } catch (error) {
+    throw sessionVerificationError(error);
   }
   if (!workspaceId || !/^[-a-f0-9]{36}$/i.test(workspaceId))
     throw new AppError(400, "ワークスペースを選択してください。");
