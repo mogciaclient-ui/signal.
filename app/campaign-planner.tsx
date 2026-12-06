@@ -1,9 +1,17 @@
 "use client";
+import DesignPicker from "./design-picker";
+import RoughVisual from "./rough-visual";
+import {defaultDesign} from "../lib/brand-design";
+import {prepareImage} from "./image-upload";
+import {relatedPost} from "../lib/editorial-plan";
 import {roughNeedsRevision} from "../lib/review-flow";
 import { plannedBrief } from "../lib/planned-brief";
 import { SignalLoader } from "../components/SignalLoader";
-import { useState } from "react";
-import type { Campaign, State } from "../lib/model";
+import {useRouter} from "next/navigation";
+import {notify,useToastMessage} from "./toast";
+import AIRemaining from "./ai-remaining";
+import { useEffect,useState } from "react";
+import type { Campaign, State, Post } from "../lib/model";
 import {
   accountPlatform,
   findAccountPlan,
@@ -15,6 +23,7 @@ import { aiApi, useAIConfig } from "./ai-client";
 import NextLink from "next/link";
 
 export default function CampaignPlanner({
+  onDirtyChange,
   state,
   accountId,
   canEdit,
@@ -23,6 +32,7 @@ export default function CampaignPlanner({
   planMonth,
   planSlotId,
 }: {
+  onDirtyChange?:(dirty:boolean)=>void;
   state: State;
   accountId: string;
   canEdit: boolean;
@@ -31,10 +41,11 @@ export default function CampaignPlanner({
   planMonth?: string | null;
   planSlotId?: string | null;
 }) {
+  const router=useRouter();
   const { config } = useAIConfig();
   const all = (state.workspace.strategies || []).flatMap(
     (p) => p.campaigns || [],
-  );
+  ).filter(c=>c.sourceAccountId===accountId||c.targets.some(t=>t.accountId===accountId));
   const empty = (): Campaign => {
     const month = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Tokyo",
@@ -52,11 +63,12 @@ export default function CampaignPlanner({
       sourceAccountId: accountId,
       title: "",
       profileSnapshot:profile,
-      tone:profile?.tone || "",
-      objective: plan?.objective || profile?.goal || "",
-      audience: plan?.audience || profile?.audience || "",
+      design:defaultDesign(profile?.colors),
+      tone:plan?.voice?.tone || "",
+      objective: plan?.objective || "",
+      audience: plan?.audience || "",
       facts: profile?.services || "",
-      cta: plan?.cta || profile?.cta || "",
+      cta: plan?.voice?.cta || plan?.cta || "",
       targets: (["instagram", "facebook", "tiktok"] as const).flatMap(
         (platform) => {
           const a =
@@ -91,9 +103,14 @@ export default function CampaignPlanner({
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useToastMessage();
   const [dirty, setDirty] = useState(false);
+  useEffect(()=>{onDirtyChange?.(dirty||busy)},[dirty,busy,onDirtyChange]);
+  useEffect(()=>()=>onDirtyChange?.(false),[onDirtyChange]);
   const [reviewMessage, setReviewMessage] = useState("");
+  const [createdPost,setCreatedPost]=useState<Post>();
+  const sourcePlan=findAccountPlan(state,draft.month,accountId);
+  const availableSlots=(sourcePlan?.slots||[]).filter(slot=>!slot.sourcePostId&&slot.basis!=="published"&&relatedPost(state.posts,draft.month,slot,state.workspace.strategies||[])?.status!=="published");
   const [outlineCandidate, setOutlineCandidate] = useState<{text:string;source:string}>();
   const roughSource = JSON.stringify({title:draft.title,objective:draft.objective,audience:draft.audience,facts:draft.facts,cta:draft.cta,tone:draft.tone,avoid:draft.profileSnapshot?.avoid});
   const canReview = ["owner","approver","admin"].includes((state as State & {role?:string}).role || "");
@@ -137,9 +154,9 @@ export default function CampaignPlanner({
     <section className="panel campaign-panel">
       <div className="campaign-heading">
         <div>
-          <h2>投稿の構成確認</h2>
+          <h2>制作ラフ</h2>
           <p className="muted">
-            1つの投稿ごとに、狙い・トーン・構成を制作前に確認します
+            参考画像とデザインで見え方を確認してから、制作に進みます
           </p>
         </div>
         <button
@@ -151,6 +168,7 @@ export default function CampaignPlanner({
             setOutlineCandidate(undefined);
             setReviewMessage("");
             setDraft(empty());
+            setCreatedPost(undefined);
             setDirty(false);
             setNotice("");
           }}
@@ -159,7 +177,7 @@ export default function CampaignPlanner({
         </button>
       </div>
       {draft.planRef && <p className="note">{draft.planRef.month}の投稿計画から、目的・相手・トーン・制作メモを引き継いでいます <NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),`/strategy?month=${draft.planRef.month}`,accountId)}>投稿計画に戻る</NextLink></p>}
-      <div className="profile-reference"><p className="note">{draft.profileSnapshot ? `${draft.profileSnapshot.name}の共通情報を参照します。注意点：${draft.profileSnapshot.avoid || "未設定"}` : "共通プロフィールを保存すると、会社の情報・目的・トーンを引き継げます"}</p><NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),"/settings/profile",accountId)} className="text-link">共通プロフィールを確認</NextLink>{state.workspace.profile && draft.profileSnapshot?.revision!==state.workspace.profile.revision && <button type="button" className="button small" disabled={locked} onClick={()=>{const profile=state.workspace.profile!;if(window.confirm("共通プロフィールを取り込み、目的・相手・事実・トーンを置き換えます。保存後は方向性の再確認が必要です"))update({profileSnapshot:profile,objective:profile.goal,audience:profile.audience,facts:profile.services,cta:profile.cta,tone:profile.tone})}}>最新版を取り込む</button>}</div>
+      <div className="profile-reference"><p className="note">{draft.profileSnapshot ? `${draft.profileSnapshot.name}の共通情報を参照します` : "共通プロフィールを保存すると、会社・サービスの事実を参照できます"}</p><NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),"/settings/profile",accountId)} className="text-link">共通プロフィールを確認</NextLink>{state.workspace.profile && draft.profileSnapshot?.revision!==state.workspace.profile.revision && <button type="button" className="button small" disabled={locked} onClick={()=>{const profile=state.workspace.profile!;if(window.confirm("会社・サービスの事実を取り込みます。目的・相手・トーンは保持します。保存後は方向性の再確認が必要です"))update({profileSnapshot:profile,facts:[profile.services,profile.strengthsDetail].filter(Boolean).join("\n").slice(0,1000)})}}>最新版を取り込む</button>}</div>
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -170,49 +188,17 @@ export default function CampaignPlanner({
           {notice}
         </p>
       )}
-      <div className={`campaign-layout ${all.length ? "" : "campaign-layout-empty"}`}>
-        <aside className="campaign-list" aria-label="保存したラフ">
-          <strong>保存したラフ</strong>
-          {!all.length && (
-            <p className="muted">目的と構成をまとめて、最初のラフを保存しましょう</p>
-          )}
-          {all
-            .slice()
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-            .map((c) => (
-              <button
-                key={c.id}
-                className={`campaign-item ${draft.id === c.id ? "selected" : ""}`}
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    dirty &&
-                    !window.confirm("保存していない変更を破棄しますか？")
-                  )
-                    return;
-                  setOutlineCandidate(undefined);
-                  setReviewMessage("");
-                  setDraft(c);
-                  setDirty(false);
-                  setNotice("");
-                }}
-              >
-                <strong>{c.title}</strong>
-                <small>
-                  {c.month} · 下書き{" "}
-                  {state.posts.filter((p) => p.campaignId === c.id).length} /{" "}
-                  {c.targets.length}
-                </small>
-              </button>
-            ))}
-        </aside>
+      {createdPost&&createdPost.campaignId===draft.id&&<div className="created-draft-notice" role="status"><b>下書きを作成しました</b><NextLink className="button primary" href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===createdPost.accountId)),`/studio/new?edit=${createdPost.id}`,createdPost.accountId)}>作成した下書きを開く →</NextLink></div>}
+      {all.length>0&&<label className="saved-rough-select">保存したラフを選ぶ<select value={draft.id||""} onChange={e=>{if(dirty&&!window.confirm("未保存の変更を破棄して切り替えますか？"))return;const c=all.find(c=>c.id===e.target.value);{setDraft(c||empty());setDirty(false);setNotice("");setCreatedPost(undefined);setOutlineCandidate(undefined);setReviewMessage("")}}}><option value="">新しいラフ</option>{all.slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(c=><option key={c.id} value={c.id}>{c.month} · {c.title}</option>)}</select></label>}
+      <div className="campaign-layout campaign-layout-empty">
+
         <div>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (draft.id && !dirty) return;
               void run(async () => {
-                const r = await request("", draft);
+                const r = await request("", {...draft,referenceImage:draft.referenceImage||null});
                 setDraft(r.campaign);
                 setDirty(false);
                 await onSaved();
@@ -223,6 +209,7 @@ export default function CampaignPlanner({
             }}
           >
             <fieldset disabled={locked} className="campaign-fields">
+              <label>今月の投稿案から選ぶ<select value={draft.planRef?.slotId||""} disabled={locked||!!draft.id} onChange={e=>{const inherited=plannedBrief(state,accountId,draft.month,e.target.value);if(inherited)update(inherited);else update({planRef:undefined})}}><option value="">投稿案を選ぶ（選ばずに作成もできます）</option>{availableSlots.map(slot=><option key={slot.id} value={slot.id}>{slot.date.slice(5)} · {slot.title}</option>)}</select></label>
               <div className="form-grid">
                 <label>
                   企画する月
@@ -288,11 +275,12 @@ export default function CampaignPlanner({
                 const proposal=response.result.draft;
                 const text=proposal.videoScript || proposal.slides.map((slide:{headline:string;body:string;imagePrompt:string},i:number)=>`${i+1}. ${slide.headline}\n${slide.body}\n素材：${slide.imagePrompt}`).join("\n\n");
                 setOutlineCandidate({text,source:roughSource});
-              })}>AIで構成案を考える</button>
+              })}>AIで構成案を考える</button><AIRemaining/>
               {outlineCandidate && <div className="ai-output"><h3>構成の提案</h3><p className="caption-text">{outlineCandidate.text}</p><button type="button" className="button" disabled={locked || outlineCandidate.source!==roughSource || outlineCandidate.text.length>1500} onClick={()=>{update({outline:outlineCandidate.text});setOutlineCandidate(undefined)}}>ラフに反映</button>{outlineCandidate.source!==roughSource&&<p className="note">内容が変わったため、もう一度提案してください</p>}{outlineCandidate.text.length>1500&&<p className="note">1500文字以内にまとめてから構成欄へ入力してください</p>}</div>}
 
               <strong>制作するSNS</strong>
 
+              <div className={`rough-design-layout ${draft.id?"saved-design":""}`}><div><label className="reference-upload">参考画像<input type="file" accept="image/jpeg,image/png" disabled={locked} onChange={e=>{const input=e.currentTarget,file=input.files?.[0];if(!file)return;void run(async()=>{const form=new FormData();form.set("file",await prepareImage(file,true));form.set("placement","story");form.set("accountId",accountId);const response=await fetch("/api/upload",{method:"POST",body:form}),image=await response.json();if(!response.ok)throw Error(image.error);update({referenceImage:image});input.value=""})}}/></label>{draft.referenceImage&&<button type="button" className="button small" disabled={locked} onClick={()=>update({referenceImage:undefined})}>参考画像を外す</button>}<DesignPicker value={draft.design||defaultDesign(draft.profileSnapshot?.colors)} disabled={locked} onChange={design=>update({design})}/></div>{!draft.id&&<RoughVisual draft={draft}/>}</div>
               <div className="campaign-targets">
                 {(["instagram", "facebook", "tiktok"] as const).filter(platform => state.accounts.some(a => !a.replacedBy && a.status === "connected" && accountPlatform(a) === platform)).map(
                   (platform) => {
@@ -323,7 +311,7 @@ export default function CampaignPlanner({
                         ],
                       });
                     return (
-                      <div key={platform} className="campaign-target">
+                      <details key={platform} className="campaign-target" open={platform===accountPlatform(state.accounts.find(a=>a.id===accountId))?true:undefined}><summary>{platform===accountPlatform(state.accounts.find(a=>a.id===accountId))?"このSNSで作る":"他のSNSでも作る · "+platform}</summary>
                         <label>
                           {platform === "instagram"
                             ? "Instagram"
@@ -364,7 +352,7 @@ export default function CampaignPlanner({
                             </select>
                           </label>
                         )}
-                      </div>
+                      </details>
                     );
                   },
                 )}
@@ -378,20 +366,21 @@ export default function CampaignPlanner({
               </button>
             </fieldset>
           </form>
-          {draft.id && <section className="direction-review">
+          {draft.id && <section className="direction-review"><RoughVisual draft={draft}/>
             <h3>{directionLabels[draft.direction?.status || "draft"]}</h3>
             {draft.direction?.message && <p className="caption-text">{draft.direction.message}</p>}
             {dirty && <p className="note">変更を保存すると「方向性OK」は解除され、再確認が必要になります</p>}
             {canEdit && !["pending","approved"].includes(draft.direction?.status || "") && <>
               {resubmitting && <label>修正した内容<textarea maxLength={1000} value={reviewMessage} onChange={e=>setReviewMessage(e.target.value)} placeholder="依頼された点にどう対応したかを記入"/></label>}
-              <button type="button" className="button" disabled={busy || dirty || (resubmitting&&!reviewMessage.trim())} onClick={()=>void direction("submit")}>{resubmitting?"修正内容を添えて再提出":"お客さんに方向性を確認"}</button>
+              <button type="button" className="button" disabled={busy || dirty || !draft.referenceImage || (resubmitting&&!reviewMessage.trim())} onClick={()=>void direction("submit")}>{resubmitting?"修正内容を添えて再提出":"お客さんに方向性を確認"}</button>
             </>}
 
             {canReview && draft.direction?.status === "pending" && <>
               <label>修正内容・確認メモ<textarea maxLength={1000} value={reviewMessage} onChange={e=>setReviewMessage(e.target.value)}/></label>
-              <div className="direction-actions"><button type="button" className="button" disabled={busy || !reviewMessage.trim() || dirty} onClick={()=>void direction("request_changes")}>修正を依頼</button><button type="button" className="button primary" disabled={busy || dirty} onClick={()=>void direction("approve")}>方向性OK・制作へ</button></div>
+              <div className="direction-actions"><button type="button" className="button" disabled={busy || !reviewMessage.trim() || dirty} onClick={()=>void direction("request_changes")}>修正を依頼</button><button type="button" className="button primary" disabled={busy || dirty || !draft.referenceImage} onClick={()=>void direction("approve")}>方向性OK・制作へ</button></div>
             </>}
             {!!draft.directionHistory?.length && <details className="review-history"><summary>確認・修正の履歴</summary>{draft.directionHistory.map((entry,i)=><div className="review-history-item" key={`${entry.revision}-${i}`}><b>{entry.status==="pending"?"確認を依頼":entry.status==="approved"?"方向性OK":"修正依頼"}</b><small>第{entry.revision}版 · {new Date(entry.at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})}</small>{entry.message&&<p className="caption-text">{entry.message}</p>}</div>)}</details>}
+            {!draft.referenceImage&&<p className="note">確認依頼の前に、参考画像を追加してください</p>}
             <p className="note">方向性の確認は、投稿公開の承認とは別です</p>
           </section>}
           {draft.id && (
@@ -410,7 +399,7 @@ export default function CampaignPlanner({
                 if (!a) return null;
                 const post = state.posts.find(
                   (p) =>
-                    p.campaignId === draft.id && p.accountId === t.accountId,
+                    !p.deletedAt && p.campaignId === draft.id && p.accountId === t.accountId,
                 );
                 return (
                   <div className="campaign-child" key={t.accountId}>
@@ -444,15 +433,18 @@ export default function CampaignPlanner({
                         disabled={locked || dirty || !config?.ready || draft.direction?.status !== "approved" || draft.direction.approvedRevision !== draft.revision}
                         onClick={() =>
                           void run(async () => {
-                            await request("/expand", {
+                            const result=await request("/expand", {
                               id: draft.id,
                               revision: draft.revision,
                               accountId: t.accountId,
                             });
+                            setCreatedPost(result.post);
+                            notify("下書きを作成しました");
                             await onSaved();
                             setNotice(
                               `${platformName(a)}向けの下書きを保存しました。`,
                             );
+                            router.push(socialUrl(accountPlatform(a),`/studio/new?edit=${result.post.id}`,a.id));
                           })
                         }
                       >
@@ -468,7 +460,7 @@ export default function CampaignPlanner({
                 </p>
               )}
               <p className="muted">
-                生成ボタンを押したSNSごとに1回のAI生成を行います。既存の月間利用上限が適用されます。
+                生成ボタンを押したSNSごとに1回のAI生成を行います。
               </p>
             </div>
           )}

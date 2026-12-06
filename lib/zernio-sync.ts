@@ -282,6 +282,7 @@ export async function runZernioSync(
         run = s.runs.find((r) => r.id === id)!;
       const storyResult=mergeInstagramStoriesSafe(s,account,stories,at);
       result.imported+=storyResult.imported;result.metrics+=storyResult.metrics;
+      run.counts={imported:result.imported,metrics:result.metrics,unavailable:failures.length};
       run.status = failures.length ? "partial" : "success";
       run.finishedAt = new Date().toISOString();
       run.error = failures.join(" ") || null;

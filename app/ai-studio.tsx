@@ -1,4 +1,8 @@
 "use client";
+import AIRemaining from "./ai-remaining";
+import {useToastMessage} from "./toast";
+import DesignPicker from "./design-picker";
+import {defaultDesign} from "../lib/brand-design";
 import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useRef, useState } from "react";
 import type { Media, StrategySlot, StudioDraft } from "../lib/model";
@@ -13,6 +17,7 @@ const monthNow = () =>
     .format(new Date())
     .slice(0, 7);
 type Props = {
+  colors?:string[];
   accountId: string;
   campaignId?: string;
   accountName: string;
@@ -38,7 +43,7 @@ export default function AIStudio(p: Props) {
   });
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useToastMessage();
   const [page, setPage] = useState(0),
     [brand, setBrand] = useState(p.draft?.signature ?? p.accountName);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -49,7 +54,7 @@ export default function AIStudio(p: Props) {
     // Draw into an offscreen canvas so an old async image load cannot overwrite a newer preview.
     const target = document.createElement("canvas");
     if (slide)
-      drawStudioSlide(target, slide, brand, p.draft?.logo)
+      drawStudioSlide(target, slide, brand, p.draft?.logo,p.draft?.design)
         .then(() => {
           if (active && canvas.current) {
             canvas.current.width = 1080;
@@ -64,7 +69,7 @@ export default function AIStudio(p: Props) {
     return () => {
       active = false;
     };
-  }, [slide, brand, p.draft?.logo]);
+  }, [slide, brand, p.draft?.logo,p.draft?.design]);
   const locked = p.disabled || busy;
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -113,7 +118,7 @@ export default function AIStudio(p: Props) {
           }
         >
           {busy ? <SignalLoader size="inline" /> : "AIで原稿・構成を提案"}
-        </button>
+        </button><AIRemaining/>
       </div>
       {error && (
         <p role="alert" className="alert error">
@@ -151,6 +156,8 @@ export default function AIStudio(p: Props) {
                 ...candidate,
                 id: crypto.randomUUID(),
                 signature: brand,
+                design:p.draft?.design||defaultDesign(p.colors),
+                slides:candidate.slides.map((slide,i)=>({...slide,background:p.draft?.slides[i]?.background||p.draft?.slides[0]?.background})),
                 logo: p.draft?.logo,
                 sourceMonth: p.plannedSlot ? p.planMonth : p.draft?.sourceMonth,
                 sourceSlotId: p.plannedSlot?.id || p.draft?.sourceSlotId,
@@ -188,6 +195,7 @@ export default function AIStudio(p: Props) {
                 </button>
               ))}
             </div>
+            <DesignPicker value={p.draft.design||defaultDesign(p.colors)} disabled={locked} onChange={design=>p.onDraft({...p.draft!,design})}/>
             <label>
               見出し
               <input
@@ -337,7 +345,7 @@ export default function AIStudio(p: Props) {
               onClick={() =>
                 void run(async () => {
                   const target = document.createElement("canvas");
-                  await drawStudioSlide(target, slide, brand, p.draft?.logo);
+                  await drawStudioSlide(target, slide, brand, p.draft?.logo,p.draft?.design);
                   const blob = await new Promise<Blob>((resolve, reject) =>
                     target.toBlob(
                       (b) =>

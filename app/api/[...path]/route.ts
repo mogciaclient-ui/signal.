@@ -1,3 +1,15 @@
+import {publicStrategy,publicPlanResult} from "../../../lib/public-strategy";
+import {reviewNotifications} from "../../../lib/review-flow";
+import {socialUrl} from "../../../lib/social-routing";
+import {prepareMonthlyReports} from "../../../lib/monthly-report-job";
+import {dashboardData} from "../../../lib/dashboard";
+import {requestGeneration,runGeneration} from "../../../lib/strategy-generation";
+import {enqueueGeneration} from "../../../lib/jobs";
+import {jstDay} from "../../../lib/model";
+import {createMonthlyReport,updateMonthlyReport,visibleReports,reportSettings,saveReportSettings,requireReportManager} from "../../../lib/monthly-reports";
+import {deleteDraft} from "../../../lib/delete-draft";
+import {cleanupMedia} from "../../../lib/media-retention";
+import {downloadMedia} from "../../../lib/media-download";
 import { classifyPost, classifyPosts } from "../../../lib/post-classification";
 import { saveProfile } from "../../../lib/business-profile";
 import { importWebsite } from "../../../lib/website-profile";
@@ -27,7 +39,7 @@ import {
   adReport,
 } from "../../../lib/instagram-engagement";
 import { tiktokCreator } from "../../../lib/zernio";
-import { publishingAvailable, zernioAccount } from "../../../lib/accounts";
+import { accountPlatform, publishingAvailable, zernioAccount } from "../../../lib/accounts";
 import {
   importZernioAccounts,
   listZernioAccounts,
@@ -38,6 +50,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
   saveMedia,
+  mediaUrl,
   mediaBytes,
   videoUploadStart,
   completeVideo,
@@ -135,6 +148,9 @@ async function handler(req: Request, context: Context) {
       if (req.method !== "POST") throw new AppError(405, "POSTが必要です。");
       if (parts[1] === "publish" && parts[2])
         return NextResponse.json(await runPublish(a, parts[2]));
+      if(parts[1]==="strategy"&&parts[2])return NextResponse.json(await runGeneration(a,parts[2]));
+      if(parts[1]==="reports")return NextResponse.json(await prepareMonthlyReports(a));
+      if(parts[1]==="media-cleanup")return NextResponse.json(await cleanupMedia(a));
       if (parts[1] === "sync") {
         const accounts = await withState(a, false, (s) =>
           s.accounts
@@ -149,7 +165,9 @@ async function handler(req: Request, context: Context) {
             results.push({ status: "rejected", accountId: id });
           }
         }
-        return NextResponse.json({ results });
+        const mediaCleanup=await cleanupMedia(a);
+        const reports=jstDay().endsWith("-01")?await prepareMonthlyReports(a):null;
+        return NextResponse.json({ results,mediaCleanup,reports });
       }
       if (parts[1] === "dispatch") {
         const posts = await withState(a, false, (s) =>
@@ -286,6 +304,7 @@ async function handler(req: Request, context: Context) {
         await withState(a, true, (s) => importZernioAccounts(s, a, accounts.filter(remote=>s.accounts.some(account=>!account.replacedBy && account.zernio?.accountId===remote._id)))),
       );
     }
+    if(parts[0]==="posts"&&parts[2]==="reaction"&&parts.length===3&&req.method==="POST") {const target=await withState(a,false,s=>s.posts.find(p=>p.id===parts[1]&&!p.deletedAt&&p.status==="published"&&p.publishedAt));if(!target)throw new AppError(404,"公開済みの投稿を選んでください");return NextResponse.json(publicPlanResult(await generateAI(a,{operation:"review",analysisPostId:target.id,accountId:target.accountId,month:jstDay(new Date(target.publishedAt!)).slice(0,7)})));}
     if (route === "posts/classification" && req.method === "POST") {const body=await req.json();return NextResponse.json({classification:await withState(a,true,s=>classifyPost(s,a,body))})}
     if (route === "posts/classify" && req.method === "POST") return NextResponse.json(await classifyPosts(a,await req.json()));
     if (route === "profile" && req.method === "POST") {
@@ -315,7 +334,7 @@ async function handler(req: Request, context: Context) {
           { error: "生成中に計画が変更されました。再読み込みしてください。" },
           { status: 409 },
         );
-      return NextResponse.json(result);
+      return NextResponse.json(publicPlanResult(result));
     }
     if (route === "ai/image" && req.method === "POST") {
       const b = await req.json();
@@ -328,7 +347,7 @@ async function handler(req: Request, context: Context) {
       if (!b || typeof b !== "object")
         throw new AppError(400, "入力形式が正しくありません。");
       return NextResponse.json({
-        plan: await withState(a, true, (s) => selectAI(s, a, b)),
+        plan: publicStrategy(await withState(a, true, (s) => selectAI(s, a, b))),
       });
     }
     if (route === "oauth/start") {
@@ -362,13 +381,33 @@ async function handler(req: Request, context: Context) {
         ),
       });
     }
+    if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plans=s.workspace.strategies||[];const jobs=plans.flatMap(p=>p.generation?.status==="complete"?[{id:p.generation.id,label:"AIの3案ができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),`/strategy?month=${p.month}`,p.accountId)}]:[]);const reports=["admin","operator"].includes(a.role)?plans.flatMap(p=>p.monthlyReport?.status==="review"?[{id:p.monthlyReport.id,label:"月次レポートができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),"/review",p.accountId)}]:[]):[];return {items:[...reports,...jobs,...reviewNotifications(s)].slice(0,30),pending:plans.some(p=>p.generation&&["queued","running"].includes(p.generation.status))};}));
+    if(route==="dashboard"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>dashboardData(s,a,url.searchParams.get("accountId")||"")));
+    if(route==="ai/strategy-job"&&req.method==="POST") {
+      const input=await req.json();const job=await withState(a,true,s=>requestGeneration(s,a,input));
+      try {await enqueueGeneration(a.workspaceId,job.id);}catch{await withState(a,true,s=>{const current=s.workspace.strategies?.map(p=>p.generation).find(j=>j?.id===job.id);if(current&&current.status==="queued"){current.status="failed";current.percent=100;current.error="生成処理を開始できませんでした。しばらくして再実行してください"}});throw new AppError(503,"生成処理を開始できませんでした");}
+      if(demo())void runGeneration({...a,system:true},job.id).catch(()=>{});
+      return NextResponse.json({job});
+    }
+    if(route==="ai/strategy-job"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plan=s.workspace.strategies?.find(p=>p.accountId===url.searchParams.get("accountId")&&p.month===url.searchParams.get("month"));const safe=plan?publicStrategy(plan):undefined;return {job:plan?.generation?{...plan.generation,actor:undefined}:null,plan:safe};}));
+    if(parts[0]==="reports") {
+      if(route==="reports/settings") {
+        const body=req.method==="POST"?await req.json():null;
+        return NextResponse.json({settings:await withState(a,!!body,s=>{requireReportManager(a);return body?saveReportSettings(s,a,body):reportSettings(s)})});
+      }
+      if(route==="reports/handoff"&&req.method==="POST"){const input=await req.json();return NextResponse.json(await withState(a,true,s=>{requireReportManager(a);const plan=s.workspace.strategies?.find(p=>p.accountId===input.accountId&&p.month===input.month);const report=plan?.monthlyReport;if(!report||report.status==="review"||report.revision!==input.revision||!plan?.review||plan.review.summary!==report.nextActions)throw new AppError(409,"確認済みのレポートを読み込み直してください");const target=new Date(Date.UTC(Number(report.month.slice(0,4)),Number(report.month.slice(5)),1)).toISOString().slice(0,7);const next=s.workspace.strategies?.find(p=>p.accountId===report.accountId&&p.month===target);return publicPlanResult(handoffReview(s,a,{month:report.month,accountId:report.accountId,reviewRevision:plan.review.revision,actionIds:plan.review.actions.map(action=>action.id),targetRevision:next?.revision||0}));}));}
+      if(req.method==="GET"&&route==="reports")return NextResponse.json(await withState(a,false,s=>({reports:visibleReports(s,a,url.searchParams.get("accountId")||"")})));
+      if(req.method==="POST"&&["reports/create","reports/update"].includes(route)) {const body=await req.json();return NextResponse.json({report:await withState(a,true,s=>route==="reports/create"?createMonthlyReport(s,a,body.accountId,body.month):updateMonthlyReport(s,a,body))});}
+      throw new AppError(405,"この操作は利用できません");
+    }
     if (route === "state") {
       const state = await withState(a, false, (s) => structuredClone(s));
-      const media = state.posts.flatMap((p) => p.media);
-      if (!demo())
-        for (const m of media)
-          if (m.path.startsWith(`workspaces/${a.workspaceId}/`))
-            m.url = await signedMedia(m.path);
+      // Report drafts, recipients and forecast visibility are server-owned.
+      state.workspace.strategies=(state.workspace.strategies||[]).filter(p=>!p.reportLedger).map(publicStrategy);
+      const media = [...state.posts.flatMap(p=>[...p.media,...(p.studioDraft?.logo?[p.studioDraft.logo]:[]),...(p.studioDraft?.slides.flatMap(s=>s.background?[s.background]:[])||[])]),...(state.workspace.strategies||[]).flatMap(p=>(p.campaigns||[]).flatMap(c=>c.referenceImage?[c.referenceImage]:[]))];
+      const paths=[...new Set(media.filter(m=>!m.removedAt&&m.path.startsWith(`workspaces/${a.workspaceId}/`)).map(m=>m.path))];
+      const urls=new Map(await Promise.all(paths.map(async path=>[path,demo()?`/api/media/${path.split("/").at(-1)?.replace(/\.(jpg|mp4)$/i,"")}${path.endsWith(".mp4")?"?type=video":""}`:await mediaUrl(path)] as const)));
+      for(const m of media)if(urls.has(m.path))m.url=urls.get(m.path);
       return NextResponse.json({
         ...state,
         announcement: await noticeFor(a.workspaceId),
@@ -432,8 +471,17 @@ async function handler(req: Request, context: Context) {
           "8MB以内のJPEGまたはPNG画像を選択してください。",
         );
       return NextResponse.json(
-        await saveMedia(a, Buffer.from(await file.arrayBuffer()), form.get("placement") === "story"),
+        await saveMedia(a, Buffer.from(await file.arrayBuffer()), form.get("placement") === "story" || await withState(a,false,s=>accountPlatform(s.accounts.find(x=>x.id===form.get("accountId"))) === "tiktok")),
       );
+    }
+    if(parts[0]==="posts"&&parts[2]==="media"&&parts[4]==="download"&&parts.length===5&&req.method==="GET"){
+      const media=await withState(a,false,s=>downloadMedia(s,a,parts[1],parts[3]));
+      const filename=`signal-${media.path.split("/").at(-1)}`;
+      if(!demo()){
+        const [downloadUrl]=await (await import("../../../lib/platform")).storage().file(media.path).getSignedUrl({version:"v4",action:"read",expires:Date.now()+5*60000,responseDisposition:`attachment; filename="${filename}"`});
+        return new Response(null,{status:302,headers:{Location:downloadUrl,"Cache-Control":"private, no-store"}});
+      }
+      return new Response(new Uint8Array(await mediaBytes(a,media.id,media.mime==="video/mp4")),{headers:{"Content-Type":media.mime,"Content-Disposition":`attachment; filename="${filename}"`,"Cache-Control":"private, no-store"}});
     }
     if (parts[0] === "media" && req.method === "GET") {
       await withState(a, false, () => undefined);
@@ -453,6 +501,9 @@ async function handler(req: Request, context: Context) {
           },
         },
       );
+    }
+    if(parts[0]==="posts"&&parts[2]==="delete-draft"&&parts.length===3&&req.method==="POST"){
+      const body=await req.json();return NextResponse.json(await withState(a,true,s=>deleteDraft(s,a,parts[1],body.version)));
     }
     if (route === "posts" && req.method === "POST") {
       const b = await req.json();
@@ -551,7 +602,7 @@ async function handler(req: Request, context: Context) {
         await withState(a, true, (s) =>
           route === "review/save"
             ? { review: saveMonthlyReview(s, a, body) }
-            : handoffReview(s, a, body),
+            : publicPlanResult(handoffReview(s, a, body)),
         ),
       );
     }
@@ -560,8 +611,9 @@ async function handler(req: Request, context: Context) {
       if (!body || typeof body !== "object" || Array.isArray(body))
         throw new AppError(400, "計画の形式が正しくありません。");
       const plan = await withState(a, true, (s) => saveStrategy(s, a, body));
-      return NextResponse.json({ plan });
+      return NextResponse.json({ plan:publicStrategy(plan) });
     }
+    if(route==="workspace/name"&&req.method==="POST") {const body=await req.json();await withState(a,true,s=>{assertRole(a,["owner","operator"]);if(body.previousName!==s.workspace.name)throw new AppError(409,"名前が更新されています。読み込み直してください");if(typeof body.name!=="string"||!body.name.trim()||body.name.length>120)throw new AppError(400,"名前を120文字以内で入力してください");s.workspace.name=body.name.trim();});return NextResponse.json({ok:true});}
     if (route === "workspace" && req.method === "POST") {
       const b = await req.json();
       await withState(a, true, (s) => {

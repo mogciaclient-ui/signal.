@@ -1,0 +1,5 @@
+"use client";
+import {useState} from "react";
+import {notify} from "./toast";
+import {SignalLoader} from "../components/SignalLoader";
+export default function WorkspaceName({name,onSaved}:{name:string;onSaved:()=>Promise<void>}){const [value,setValue]=useState(name),[busy,setBusy]=useState(false),[error,setError]=useState("");return <section className="panel"><h2>ワークスペース名</h2><form className="report-toolbar" onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{const response=await fetch("/api/workspace/name",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:value,previousName:name})});const result=await response.json();if(!response.ok)throw Error(result.error);await onSaved();notify("ワークスペース名を保存しました")}catch(e){setError((e as Error).message)}finally{setBusy(false)}}}><label>会社・クライアント名<input value={value} maxLength={120} disabled={busy} onChange={e=>setValue(e.target.value)}/></label><button className="button primary" disabled={busy||!value.trim()}>{busy?<SignalLoader size="inline"/>:"名前を保存"}</button></form>{error&&<p role="alert" className="alert error">{error}</p>}</section>}

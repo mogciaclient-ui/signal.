@@ -6,7 +6,7 @@ import type { SocialPlatform } from "../lib/accounts";
 import { useState, useCallback } from "react";
 import Link from "./social-link";
 import type { StrategyPlan } from "../lib/model";
-import { blankStrategy } from "../lib/strategy";
+import {previousMonth} from "../lib/monthly-reports";
 import { aiApi, useAIConfig } from "./ai-client";
 export default function AIReview({
   plans,
@@ -25,7 +25,7 @@ export default function AIReview({
   sampleData: boolean;
   onRefresh: () => Promise<void>;
 }) {
-  const [month, setMonth] = useState(blankStrategy().month);
+  const [month, setMonth] = useState(()=>previousMonth());
   const [dirty, setDirty] = useState(false);
   const dirtyChanged = useCallback(
     (value: boolean) => {
@@ -40,7 +40,7 @@ export default function AIReview({
   const saved = plans
     .find((p) => p.month === month)
     ?.aiResults?.find(
-      (r) => r.operation === "review" && r.accountId === accountId && r.text,
+      (r) => r.operation === "review" && !r.analysisPostId && r.accountId === accountId && r.text,
     );
   // Reports are scoped to their selected SNS account, including cached results.
   return (
@@ -97,9 +97,7 @@ export default function AIReview({
         >
           {busy ? <SignalLoader size="inline" /> : "AIで振り返る"}
         </button>
-        <small className="muted">
-          Sol · 同じデータの分析は保存済みの結果を再利用
-        </small>
+
         {error && (
           <p role="alert" className="alert error">
             {error}
@@ -108,19 +106,14 @@ export default function AIReview({
         {saved && (
           <article className="ai-output">
             <p className="caption-text">{saved.text}</p>
-            <small className="muted">
-              作成日{" "}
-              {new Date(saved.generatedAt).toLocaleString("ja-JP", {
-                timeZone: "Asia/Tokyo",
-              })}
-            </small>
+
           </article>
         )}
-        <p className="note">
+        {sampleData&&<p className="note">
           サンプル環境では実績分析は行いません。データが少ない間は、
           <Link href="/strategy">Strategy</Link>
           で計画と検証の準備を進められます。
-        </p>
+        </p>}
       </section>
       <ReviewHandoff
         key={month}

@@ -88,5 +88,5 @@ export function suggestedTime(posts:Post[]){
 export function inheritPreviousInputs(base:StrategyPlan,plans:StrategyPlan[]){
  const previous=plans.filter(p=>p.month<base.month && p.updatedAt).sort((a,b)=>b.month.localeCompare(a.month))[0];
  if(!previous)return base;
- return {...base,objective:previous.objective,audience:previous.audience,offer:previous.offer,pillars:previous.pillars.slice(),cta:previous.cta,notes:previous.notes,...(previous.cadence?{cadence:structuredClone(previous.cadence),monthlyPosts:previous.cadence.frequency==="daily"?monthDays(base.month):previous.cadence.frequency}:{}),...(previous.selections?{selections:{...structuredClone(previous.selections),events:[]}}:{})};
+ return {...base,...(previous.voice?{voice:structuredClone(previous.voice)}:{}),objective:previous.objective,audience:previous.audience,offer:previous.offer,pillars:previous.pillars.slice(),cta:previous.cta,notes:previous.notes,...(previous.cadence?{cadence:structuredClone(previous.cadence),monthlyPosts:previous.cadence.frequency==="daily"?monthDays(base.month):previous.cadence.frequency}:{}),...(previous.selections?{selections:{...structuredClone(previous.selections),events:[]}}:{})};
 }

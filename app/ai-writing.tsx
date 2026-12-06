@@ -1,4 +1,5 @@
 "use client";
+import AIRemaining from "./ai-remaining";
 import { SignalLoader } from "../components/SignalLoader";
 
 import type { SocialPlatform } from "../lib/accounts";
@@ -69,7 +70,7 @@ export default function AIWriting({
         }}
       >
         {busy ? <SignalLoader size="inline" /> : "AIで整える"}
-      </button>
+      </button><AIRemaining/>
       {config && !config.ready && (
         <p className="note">OpenAIの接続設定が必要です。</p>
       )}

@@ -27,8 +27,8 @@ test("Operator edits and resubmits; client reviews exact post and only current v
  assert.equal(reviewNotifications(s).some(n=>n.id===`post-${p.id}`),false);
 });
 test("Rough revision history survives saves; resubmission and client OK unlock production",()=>{
- const s=seed(),account=s.accounts[0];
- let c=saveCampaign(s,actor("operator"),{revision:0,month:"2099-03",sourceAccountId:account.id,title:"仕事紹介",objective:"採用",audience:"求職者",facts:"仕事内容",tone:"落ち着いた文章",outline:"仕事 → 人 → 採用案内",cta:"採用ページ",targets:[{accountId:account.id,format:"image"}]});
+ const s=seed(),account=s.accounts[0],referenceId=crypto.randomUUID();
+ let c=saveCampaign(s,actor("operator"),{referenceImage:{id:referenceId,path:`workspaces/${DEMO_WORKSPACE}/${referenceId}.jpg`,mime:"image/jpeg",width:1080,height:1080},revision:0,month:"2099-03",sourceAccountId:account.id,title:"仕事紹介",objective:"採用",audience:"求職者",facts:"仕事内容",tone:"落ち着いた文章",outline:"仕事 → 人 → 採用案内",cta:"採用ページ",targets:[{accountId:account.id,format:"image"}]});
  reviewDirection(c,actor("operator"),c.revision,"submit");
  const note=reviewNotifications(s).find(n=>n.id===`rough-${c.id}`)!;
  assert.match(note.url,new RegExp(`campaign=${c.id}`));assert.equal(note.kind,"rough");

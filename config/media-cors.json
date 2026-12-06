@@ -2,7 +2,7 @@
   {
     "origin": ["https://signal-tool.com", "http://127.0.0.1:3100"],
     "method": ["GET", "HEAD", "PUT"],
-    "responseHeader": ["Content-Type", "Content-Length", "ETag"],
+    "responseHeader": ["Content-Type", "Content-Length", "ETag", "x-goog-if-generation-match", "Content-Disposition"],
     "maxAgeSeconds": 3600
   }
 ]

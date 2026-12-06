@@ -378,6 +378,7 @@ export async function runSync(actor: Actor, accountId: string) {
       a.lastSyncedAt = new Date().toISOString();
       a.status = "connected";
       const r = s.runs.find((r) => r.id === runId)!;
+      r.counts={imported:imported.length,metrics:metrics.length,unavailable:failures.length};
       r.status = failures.length ? "partial" : "success";
       r.finishedAt = new Date().toISOString();
       r.error = failures.length
@@ -400,4 +401,10 @@ export async function runSync(actor: Actor, accountId: string) {
     });
     throw e;
   }
+}
+
+export async function enqueueGeneration(workspace:string,id:string){
+ if(demo())return;
+ const client=new CloudTasksClient(googleAuthOptions()),parent=client.queuePath(env("GOOGLE_CLOUD_PROJECT"),env("TASKS_LOCATION"),env("TASKS_QUEUE"));
+ try{await client.createTask({parent,task:{name:`${parent}/tasks/strategy-${id}`,dispatchDeadline:{seconds:1200},httpRequest:{httpMethod:"POST",url:`${process.env.JOB_BASE_URL||env("APP_URL")}/api/jobs/strategy/${id}?workspace=${encodeURIComponent(workspace)}`,oidcToken:{serviceAccountEmail:env("JOB_SERVICE_ACCOUNT"),audience:env("JOB_AUDIENCE")}}}})}catch(e){if((e as {code?:number}).code!==6)throw e;}
 }

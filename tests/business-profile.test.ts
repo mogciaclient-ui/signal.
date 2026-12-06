@@ -30,8 +30,8 @@ test("Strategy and briefs inherit server-owned snapshots, preserving existing pl
  assert.equal(saveStrategy(s,actor,{...legacy}).profileSnapshot,undefined);
  const candidate=planWithProfile(blankStrategy("2099-03"),profile,"instagram");
  const saved=saveStrategy(s,actor,{...candidate,accountId:s.accounts[0].id});
- assert.equal(saved.audience,profile.audience);
- assert.deepEqual(saved.pillars,profile.themes);
+ assert.equal(saved.audience, "");
+ assert.deepEqual(saved.pillars,[]);
  assert.equal(saved.profileSnapshot?.tone,profile.tone);
  const c=saveCampaign(s,actor,{month:"2099-03",sourceAccountId:s.accounts[0].id,revision:0,title:"相談前の疑問",objective:profile.goal,audience:profile.audience,facts:profile.services,cta:"",tone:profile.tone,outline:"疑問から回答へ",targets:[{accountId:s.accounts[0].id,format:"image"}],profileSnapshot:{...profile,tone:"forged"}});
  assert.equal(c.profileSnapshot?.tone,profile.tone);
@@ -51,8 +51,8 @@ test("AI sees the selected saved profile and no author identifiers; shared profi
  saveProfile(s,actor,{...input(),revision:1,tone:"新しいトーン"});
  const r=await generateAI(actor,{operation:"rewrite",month:plan.month,accountId,text:"元の説明",instruction:"読みやすく"},{store:store(s),ready:()=>true,complete:async(_o,_d,prompt)=>{
    const context=JSON.parse(prompt);
-   assert.equal(context.commonProfile.tone,p.tone);
-   assert.equal(context.commonProfile.avoid,p.avoid);
+   assert.equal(context.commonProfile.tone,undefined);
+   assert.equal(context.commonProfile.avoid,undefined);
    assert.ok(!Object.hasOwn(context.commonProfile,"updatedBy"));
    assert.ok(!prompt.includes(actor.subject));
    return {value:{text:"整えた説明"},inputTokens:100,outputTokens:100};

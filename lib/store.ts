@@ -127,6 +127,7 @@ export async function withState<T>(
   }
 }
 async function persist(c: PoolClient, w: string, old: State, state: State) {
+  if(old.workspace.name!==state.workspace.name)await c.query("UPDATE workspaces SET name=$1 WHERE id=$2",[state.workspace.name,w]);
   if (JSON.stringify(old.workspace.profile) !== JSON.stringify(state.workspace.profile))
     await c.query("UPDATE workspaces SET common_profile=$1 WHERE id=$2",[JSON.stringify(state.workspace.profile || null),w]);
   if (

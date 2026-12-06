@@ -154,6 +154,8 @@ export function handoffReview(
     );
   const plan = target || {
     ...blankStrategy(targetMonth),
+    ...(source?.voice?{voice:structuredClone(source.voice)}:{}),
+    ...(source?.cadence?{cadence:structuredClone(source.cadence)}:{}),
     accountId,
     objective: source!.objective,
     audience: source!.audience,

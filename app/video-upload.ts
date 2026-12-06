@@ -54,7 +54,7 @@ export async function uploadVideo(file: File, accountId: string, maxDuration = 6
   }
   const upload = await fetch(data.uploadUrl, {
     method: "PUT",
-    headers: { "Content-Type": "video/mp4" },
+    headers: { "Content-Type": "video/mp4", "x-goog-if-generation-match":"0" },
     body: file,
   });
   if (!upload.ok)

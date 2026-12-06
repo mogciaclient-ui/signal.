@@ -19,6 +19,8 @@ export const selectionOptions = {
     "小売",
     "住宅・不動産",
     "サービス",
+    "通信・IT",
+    "BtoB",
     "医療・介護",
     "その他",
   ],
@@ -172,6 +174,7 @@ export function validateSelections(
   if (v.version !== 1)
     throw new AppError(400, "選択式の方針を更新してください。");
   const s = emptySelections(platform);
+  if(v.eventsEmpty!==undefined){if(typeof v.eventsEmpty!=="boolean")throw new AppError(400,"イベントの表示設定を確認してください");s.eventsEmpty=v.eventsEmpty}
   if (v.audienceDetail !== undefined) { if(typeof v.audienceDetail !== "string" || v.audienceDetail.length > 500) throw new AppError(400,"届けたい相手は500文字以内で入力してください"); s.audienceDetail=v.audienceDetail.trim(); }
   for (const key of [
     "goal",
@@ -190,6 +193,7 @@ export function validateSelections(
     "duration",
   ] as const)
     s[key] = one(v[key], selectionOptions[key]);
+  if(s.goal==="採用につなげる"&&s.stage==="利用したことがある")s.stage="";
   s.ages = many(v.ages, selectionOptions.ages, 7);
   s.genders = many(v.genders, selectionOptions.genders, 3);
   const candidates = strategyCandidates(s.industry, s.goal);
@@ -275,12 +279,12 @@ export function selectionBrief(s: StrategySelections) {
     pillars: s.themes.slice(),
     cta:
       s.destination && s.destination !== "未設定"
-        ? `${s.destination}へ案内し、${s.goal || "次の行動"}につなげる`
+        ? `${s.destination}へ案内する`
         : s.role,
     notes: [
       s.formats.length && `使う形式：${s.formats.join("・")}`,
       s.assets && `素材：${s.assets}`,
-      s.role && `SNSの役割：${s.role}`,
+
       s.facebookUse && `主な使い方：${s.facebookUse}`,
       s.appearance && `出演：${s.appearance}`,
       s.duration && `動画の長さ：${s.duration}`,
@@ -312,6 +316,8 @@ const industryCandidates: Record<string,{strengths:string[];themes:string[]}> = 
  "宿泊":{strengths:["客室・設備","食事","ロケーション","おもてなし","雰囲気・空間","季節・限定"],themes:["客室紹介","滞在プラン","周辺の観光","宿の食事","お客さまの声","季節の案内"]},
  "小売":{strengths:["品ぞろえ","品質・こだわり","使いやすさ","価格","限定商品","専門性"],themes:["商品紹介","使い方・実演","選ぶポイント","ギフトの提案","新商品","お客さまの声"]},
  "住宅・不動産":{strengths:["設計・提案力","施工品質","立地","相談のしやすさ","アフターサポート","実績・口コミ"],themes:["物件・施工事例","間取りの工夫","住まいの選び方","費用の考え方","相談の流れ","地域の紹介"]},
+ "通信・IT":{strengths:["導入後のサポート","セキュリティへの配慮","運用負担の軽減","要件に合わせた設計","対応の早さ","専門性"],themes:["導入・改善事例","通信環境の見直し","セキュリティの基本","費用・運用の考え方","サポートの流れ","よくある質問"]},
+ "BtoB":{strengths:["業界への理解","課題整理・提案力","継続支援","導入のしやすさ","専門性","実績・口コミ"],themes:["企業の課題と解決事例","導入までの流れ","比較・検討のポイント","担当者へのインタビュー","業界の基礎知識","問い合わせ前の疑問"]},
  "サービス":{strengths:["専門性","提案力","対応の早さ","相談のしやすさ","アフターサポート","実績・口コミ"],themes:["課題の解決事例","サービス紹介","選ぶポイント","依頼の流れ","よくある質問","仕事の裏側"]},
  "医療・介護":{strengths:["安心・安全への配慮","専門性","相談のしやすさ","人・スタッフ","地域との連携","設備・環境"],themes:["施設・設備紹介","日々の取り組み","スタッフ紹介","利用の流れ","よくある質問","地域との関わり"]},
 };
@@ -325,7 +331,10 @@ const goalCandidates: Record<string,{strengths:string[];themes:string[]}> = {
  "イベントに集める":{strengths:["体験できること","参加しやすさ"],themes:["イベントの見どころ","参加方法・当日の流れ"]},
 };
 export function strategyCandidates(industry:string,goal:string){
+ if(goal==="採用につなげる")return {strengths:["働く環境","成長の機会","チームの雰囲気","福利厚生・休暇制度","給与・評価の透明性","柔軟な働き方","教育・資格取得支援","社員同士の支え合い","地域で働ける安心感"],themes:["社員の一日","社員インタビュー","研修・成長の機会","募集職種・応募方法","福利厚生・休暇の使い方","入社前後のギャップ","職種別の仕事内容","社員のキャリア事例","チームの雰囲気","応募前の疑問","入社後のサポート"]};
  const base=industryCandidates[industry === "士業・サービス" ? "サービス" : industry] || {strengths:[...selectionOptions.strengths],themes:[...selectionOptions.themes]};
  const purpose=goalCandidates[goal]||{strengths:[],themes:[]};
- return {strengths:[...new Set([...purpose.strengths,...base.strengths])],themes:[...new Set([...purpose.themes,...base.themes])]};
+ const extraStrengths=goal==="採用につなげる"?["福利厚生・休暇制度","給与・評価の透明性","柔軟な働き方","教育・資格取得支援","社員同士の支え合い","地域で働ける安心感"]:["要望に合わせた提案","料金・条件のわかりやすさ","利用前の不安への対応","継続利用のしやすさ","実際の成果・改善事例","作り手の想い","地域に根ざした対応"];
+ const extraThemes=goal==="採用につなげる"?["福利厚生・休暇の使い方","入社前後のギャップ","職種別の仕事内容","社員のキャリア事例","チームの雰囲気","応募前の疑問","入社後のサポート"]:["利用前と利用後の変化","お客さまが選んだ理由","価格・プランの違い","実際の相談と対応","よくある失敗と対策","担当者・作り手の紹介","はじめての方向け案内","比較・検討のポイント"];
+ return {strengths:[...new Set([...purpose.strengths,...base.strengths,...extraStrengths])],themes:[...new Set([...purpose.themes,...base.themes,...extraThemes])]};
 }

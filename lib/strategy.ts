@@ -1,3 +1,4 @@
+import {brandColors} from "./brand-design";
 import { editorialSlots, validateCadence, monthDays, eventPool, relatedPost } from "./editorial-plan";
 import { profileSnapshot, profileContext } from "./business-profile";
 import { assertContentEditor } from "./model";
@@ -27,10 +28,14 @@ export function strategyBrief(
     | "reviewInputs"
     | "profileSnapshot"
     | "cadence"
+    | "conversion"
+    | "voice"
   >,
 ) {
   return JSON.stringify({
     month: plan.month,
+    ...(plan.voice?{voice:plan.voice}:{}),
+    ...(plan.conversion?{conversion:plan.conversion}:{}),
     objective: plan.objective,
     audience: plan.audience,
     offer: plan.offer,
@@ -121,6 +126,10 @@ export function saveStrategy(
           old?.hypotheses,
         );
   const cadence=validateCadence(input.cadence ?? old?.cadence);
+  const conversion=(input.conversion ?? old?.conversion) as StrategyPlan["conversion"];
+  if(conversion&&(!["問い合わせ","予約","購入","応募","来店","申込","プロフィール閲覧","保存"].includes(conversion.action)||!Number.isSafeInteger(conversion.target)||conversion.target<0||conversion.target>1000000||conversion.actual!==null&&(!Number.isSafeInteger(conversion.actual)||conversion.actual<0||conversion.actual>1000000)))throw new AppError(400,"成果の目標・実績を確認してください");
+  const rawVoice=(input.voice??old?.voice) as StrategyPlan["voice"];
+  const voice=rawVoice?{tone:text(rawVoice.tone,500),avoid:text(rawVoice.avoid,500),cta:text(rawVoice.cta,300),colors:brandColors(rawVoice.colors)}:undefined;
   const ids = new Set<string>();
   const sourceRefs=new Set<string>();
   for(const value of input.slots as Record<string,unknown>[]) {if(!value || typeof value!=="object")throw new AppError(400,"投稿枠を確認してください");
@@ -129,6 +138,8 @@ export function saveStrategy(
  const ref=value.carryFrom as {month?:string;slotId?:string}|undefined;const source=ref?`carry:${ref.month}:${ref.slotId}`:value.eventId?`event:${value.eventId}`:value.sourcePostId?`post:${value.sourcePostId}`:null;if(source&&sourceRefs.has(source))throw new AppError(400,"同じ企画が投稿枠に重複しています");if(source)sourceRefs.add(source)}
   const plan: StrategyPlan = {
     month: key,
+    ...(voice?{voice}:{}),
+    ...(conversion?{conversion:{action:conversion.action,target:conversion.target,actual:conversion.actual}}:{}),
     profileSnapshot: profileSnapshot(state,(input.profileSnapshot as {revision?:unknown}|undefined)?.revision,old?.profileSnapshot,!old),
     ...(accountId ? { accountId } : {}),
     revision: (old?.revision || 0) + 1,
@@ -194,6 +205,8 @@ export function saveStrategy(
     };
   // AI results and usage are server-owned. Clients cannot invent provenance or
   // reset the generation limit through ordinary plan saves.
+  if (old?.generation) plan.generation = old.generation;
+  if (old?.monthlyReport) plan.monthlyReport = old.monthlyReport;
   if (old?.review) plan.review = old.review;
   if (old?.reviewInputs) plan.reviewInputs = old.reviewInputs;
   else if(!old){const previous=plansForAccount(state,accountId).filter(p=>p.month<key&&p.review?.summary).sort((a,b)=>b.month.localeCompare(a.month))[0];if(previous?.review)plan.reviewInputs=[{id:crypto.randomUUID(),sourceMonth:previous.month,reviewRevision:previous.review.revision,summary:previous.review.summary,actions:structuredClone(previous.review.actions),at:new Date().toISOString()}]}

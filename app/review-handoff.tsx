@@ -1,4 +1,5 @@
 "use client";
+import {useToastMessage} from "./toast";
 import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useState } from "react";
 import type {
@@ -49,7 +50,7 @@ export default function ReviewHandoff({
   const [dirty, setDirty] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useToastMessage();
   const [transferred, setTransferred] = useState(false);
   useEffect(() => {
     onDirtyChange(dirty);
@@ -161,6 +162,7 @@ export default function ReviewHandoff({
             AIの振り返りを取り込む
           </button>
         )}
+        {(plan?.hypotheses||[]).some(h=>h.decision!=="pending")&&<>
         <button
           className="button"
           disabled={
@@ -186,8 +188,9 @@ export default function ReviewHandoff({
             setSelected((s) => [...s, ...actions.map((a) => a.id)]);
           }}
         >
-          仮説ボードの判断を取り込む
+          以前の検証結果を取り込む
         </button>
+        </>}
       </div>
       <form
         onSubmit={(e) => {

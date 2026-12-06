@@ -1,3 +1,5 @@
+import {defaultDesign,validateDesign} from "./brand-design";
+import {assertMediaAvailable} from "./media-policy";
 import { profileSnapshot } from "./business-profile";
 import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
@@ -68,7 +70,7 @@ export function saveCampaign(
     };
   });
   if (old)
-    for (const post of state.posts.filter((p) => p.campaignId === old.id)) {
+    for (const post of state.posts.filter((p) => !p.deletedAt && p.campaignId === old.id)) {
       const target = targets.find((t) => t.accountId === post.accountId);
       if (!target || (target.format !== post.format && (target.format === "video" || post.format === "video")))
         throw new AppError(
@@ -84,13 +86,19 @@ export function saveCampaign(
     if(campaigns(state).some(c=>c.id!==old?.id&&c.sourceAccountId===sourceAccountId&&c.planRef?.month===ref!.month&&c.planRef.slotId===ref!.slotId))throw new AppError(409,"この投稿枠のラフは作成済みです。保存したラフを開いてください");
     planRef={month:ref!.month,slotId:ref!.slotId};
   }
+  const sharedProfile=profileSnapshot(state,(input.profileSnapshot as {revision?:unknown}|undefined)?.revision,old?.profileSnapshot,!old);
+  let referenceImage=old?.referenceImage;
+  if(input.referenceImage===null)referenceImage=undefined;
+  else if(input.referenceImage!==undefined){const m=input.referenceImage as NonNullable<Campaign["referenceImage"]>;if(!m||typeof m.id!=="string"||!/^[a-f\d-]{36}$/i.test(m.id)||m.path!==`workspaces/${actor.workspaceId}/${m.id}.jpg`||!assertMediaAvailable(state,m.path))throw new AppError(400,"このワークスペースの参考画像を選択してください");referenceImage={id:m.id,path:m.path,mime:"image/jpeg",width:Number(m.width)||1080,height:Number(m.height)||1080};}
   const c: Campaign = {
+    design:validateDesign(input.design??old?.design??defaultDesign(sharedProfile?.colors)),
+    ...(referenceImage?{referenceImage}:{}),
     ...(planRef?{planRef}:{}),
     id: old?.id || crypto.randomUUID(),
     revision: (old?.revision || 0) + 1,
     month,
     sourceAccountId,
-    profileSnapshot:profileSnapshot(state,(input.profileSnapshot as {revision?:unknown}|undefined)?.revision,old?.profileSnapshot,!old),
+    profileSnapshot:sharedProfile,
     title: field(input.title, 100, true),
     objective: field(input.objective, 200, true),
     audience: field(input.audience, 500, true),
@@ -129,7 +137,7 @@ export async function expandCampaign(
     if (!target || !account || account.status !== "connected")
       throw new AppError(400, "展開先の接続を確認してください。");
     const existing = s.posts.find(
-      (p) => p.campaignId === c.id && p.accountId === target.accountId,
+      (p) => !p.deletedAt && p.campaignId === c.id && p.accountId === target.accountId,
     );
     if (!existing) assertDirectionApproved(c);
     return { c: structuredClone(c), target, existing };
@@ -172,7 +180,7 @@ export async function expandCampaign(
       throw new AppError(409, "展開先が切断されました。");
     assertDirectionApproved(current);
     const existing = s.posts.find(
-      (p) => p.campaignId === c.id && p.accountId === target.accountId,
+      (p) => !p.deletedAt && p.campaignId === c.id && p.accountId === target.accountId,
     );
     if (existing) return { post: existing, existing: true };
     const post = saveDraft(s, actor, {
@@ -184,7 +192,7 @@ export async function expandCampaign(
       ...(target.accountId===c.sourceAccountId && c.planRef ? {planRef:c.planRef} : {}),
       ...(target.format === "video"
         ? { videoScript: draft.videoScript }
-        : { studioDraft: { ...draft, id: crypto.randomUUID() } }),
+        : { studioDraft: { ...draft, id: crypto.randomUUID(),design:c.design,slides:draft.slides.map(slide=>({...slide,...(c.referenceImage?{background:c.referenceImage}:{})})) } }),
     });
     post.campaignId = c.id;
     return { post, existing: false };

@@ -33,6 +33,7 @@ export type Account = {
   lastSyncedAt: string | null;
 };
 export type Media = {
+  removedAt?: string;
   studioPage?: string;
   id: string;
   path: string;
@@ -124,6 +125,7 @@ export type Metric = {
   capturedAt: string;
 };
 export type Run = {
+  counts?:{imported:number;metrics:number;unavailable:number};
   source?: "manual" | "scheduled";
   id: string;
   job: string;
@@ -162,6 +164,7 @@ export type StrategySlot = {
   note: string;
 };
 export type StrategySelections = {
+  eventsEmpty?:boolean;
   audienceDetail?: string;
   version: 1;
   goal: string;
@@ -209,6 +212,8 @@ export type CreativeDirection = {
   at: string;
 };
 export type Campaign = {
+  design?: import("./brand-design").VisualDesign;
+  referenceImage?: Media;
   planRef?: {month:string;slotId:string};
   profileSnapshot?: import("./business-profile").BusinessProfile;
   tone?: string;
@@ -251,6 +256,12 @@ export type ReviewHandoff = {
   at: string;
 };
 export type StrategyPlan = {
+  generation?: import("./strategy-generation").StrategyGeneration;
+  reportLedger?: true;
+  reportSettings?: import("./monthly-reports").ReportSettings;
+  monthlyReport?: import("./monthly-reports").MonthlyReport;
+  voice?:{tone:string;avoid:string;cta:string;colors:string[]};
+  conversion?:{action:string;target:number;actual:number|null};
   cadence?:{frequency:4|8|12|"daily";weekdays:number[];time:string};
   profileLedger?: true;
   profileSnapshot?: import("./business-profile").BusinessProfile;
@@ -297,6 +308,7 @@ export type AIRequest = {
   outputTokens?: number;
 };
 export type StudioDraft = {
+  design?: import("./brand-design").VisualDesign;
   id?: string;
   signature?: string;
   logo?: Media;
@@ -312,6 +324,7 @@ export type StudioDraft = {
   }[];
 };
 export type AIResult = {
+  analysisPostId?:string;
   accountId?: string | null;
   id: string;
   key: string;

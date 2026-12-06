@@ -278,7 +278,7 @@ export default function InstagramComments({
           )}
         </div>
         <div className="inbox-thread">
-          {!selected && (busy ? <SignalLoader size="section" /> : <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true">✉</span><h3>投稿を選んでコメントを確認</h3><p>左の一覧から投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>)}
+          {!selected && (busy ? <SignalLoader size="section" /> : <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true">✉</span><h3>投稿を選んでコメントを確認</h3><p>投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>)}
           {selected && (
             <>
               <div className="inbox-thread-header"><span className="eyebrow-label">SELECTED POST</span><h3 className="comment-thread-title">{selected.content.trim().split(/\r?\n/).find(Boolean) || "投稿へのコメント"}</h3><details className="inbox-caption"><summary>投稿本文を見る</summary><p className="comment-message">{selected.content}</p></details></div>

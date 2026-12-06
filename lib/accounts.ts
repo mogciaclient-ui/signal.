@@ -24,7 +24,7 @@ export function plansForAccount(
 ): StrategyPlan[] {
   const legacyOwner =
     state.accounts.find((a) => directInstagram(a))?.id || state.accounts[0]?.id;
-  return (state.workspace.strategies || []).filter((p) => !p.profileLedger).filter((p) =>
+  return (state.workspace.strategies || []).filter((p) => !p.profileLedger && !p.reportLedger).filter((p) =>
     p.accountId
       ? p.accountId === accountId
       : !accountId || accountId === legacyOwner,

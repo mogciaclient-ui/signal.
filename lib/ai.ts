@@ -1,3 +1,4 @@
+import {postPerformance} from "./post-performance";
 import { classificationEvidence } from "./post-classification";
 import { editorialSlots, relatedPost } from "./editorial-plan";
 import { profileContext } from "./business-profile";
@@ -18,7 +19,7 @@ import {
   type AIOperation,
   type State,
 } from "./model";
-import { blankStrategy, planSlots, strategyBrief } from "./strategy";
+import { blankStrategy, strategyBrief } from "./strategy";
 import { withState } from "./store";
 import {
   aiConfiguration,
@@ -48,6 +49,7 @@ export function aiUsage(state: State) {
   return {
     month: billingMonth(),
     requests: calls.length,
+    remainingRequests:Math.max(0,20-calls.length),
     spentOrReservedUsd: calls.reduce(
       (n, r) => n + (r.actualUsd ?? r.reservedUsd),
       0,
@@ -116,6 +118,7 @@ export function reserveAI(
   return request;
 }
 type Input = {
+  analysisPostId?:string;
   operation: Exclude<AIOperation, "image">;
   month: string;
   revision?: number;
@@ -165,6 +168,8 @@ export async function generateAI(
     assertContentEditor(actor);
     if (input.accountId && !s.accounts.some((a) => a.id === input.accountId))
       throw new AppError(403, "このアカウントにはアクセスできません。");
+    const focused=input.analysisPostId?s.posts.find(p=>p.id===input.analysisPostId&&p.accountId===input.accountId&&!p.deletedAt&&p.status==="published"&&p.publishedAt&&jstDay(new Date(p.publishedAt)).startsWith(input.month)):undefined;
+    if(input.analysisPostId&&(!focused||input.operation!=="review"))throw new AppError(400,"分析する公開済みの投稿を確認してください");
     const platform = accountPlatform(
       s.accounts.find((a) => a.id === input.accountId),
     );
@@ -291,8 +296,10 @@ export async function generateAI(
     const ideaCount=Math.min(12,input.operation === "strategy" ? openCount : p.monthlyPosts);
     if(input.operation === "strategy" && !ideaCount) throw new AppError(409,"イベント・持ち越し・公開済みの投稿で枠が埋まっています。投稿計画を確認してください");
     const context = {
+      focusedPost:focused?{comparison:postPerformance(s,focused,Date.now()),id:focused.id,title:focused.title,caption:focused.caption.slice(0,1600),publishedAt:focused.publishedAt,metrics:s.metrics.filter(m=>m.postId===focused.id&&m.accountId===input.accountId&&m.period==="lifetime"&&Date.parse(m.capturedAt)<=Date.now()&&Number.isFinite(m.value)&&m.value>=0).slice(-50).map(m=>({key:m.key,value:m.value,capturedAt:m.capturedAt}))}:undefined,
       postLearning: classificationEvidence(s,input.accountId),
       editorialPlan: input.operation === "strategy" ? {openSlots:openCount,slots:editorial.map(slot=>({date:slot.date,time:slot.time,title:slot.title,locked:!!(slot.eventId||slot.carryFrom||slot.sourcePostId||slot.basis==="manual")}))} : undefined,
+      voice:p.voice,
       commonProfile: profileContext(campaign ? campaign.profileSnapshot : p.profileSnapshot || (!p.updatedAt ? s.workspace.profile : undefined)),
       operation: input.operation,
       platform: platformName(s.accounts.find((a) => a.id === input.accountId)),
@@ -331,7 +338,8 @@ export async function generateAI(
               ? "元の事実・条件を変えず、指定に沿って自然な投稿文へ整える。実績・料金・事例を追加しない。"
               : "観測できる件数・期間・参考範囲だけを使い、断定せず改善仮説と次の検証を日本語で説明する。briefがnullなら保存済みの計画・目標は未設定。投稿数の初期値を目標として比較しない。提案する投稿数は今後の仮案と明記。actionsには翌月に向けた「continue（続ける）・adjust（調整して試す）・stop（やめる）」を最大6件、titleと検証指標metric・判定方法criterion付きで整理。確定した成果ではなく改善仮説とする。captionTruncatedがtrueの投稿は末尾やCTAの有無を判断しない。",
     };
-    context.task = "commonProfileは人が確認した会社の共通情報です。トーンと避けたい表現を守り、計画・投稿ラフの目的を優先してください。そこにない実績や価格は補わないでください。" + context.task;
+    if(focused)context.task="focusedPostの反応だけを短く振り返る。観測できた事実1行、考えられる要因を仮説として1行、次に試すこと1行。未取得を0と扱わず、比較条件が違う投稿との優劣や因果を断定しない。データ不足なら判断できないと明記。改善案のactionsもこの投稿に限定。";
+    context.task = "commonProfileは会社の事実です。目的・相手・トーン・避けたい表現はSNS別の方針voiceと計画・投稿ラフを優先してください。そこにない実績や価格は補わないでください。" + context.task;
     if (campaign)
       context.task =
         "campaignは保存済みの共通企画であり、今回の原稿の主題・対象・目的・確定事実・CTAの一次資料です。campaign.title・factsの内容を中心に、指定SNSへ表現を変えて展開してください。briefは月間方針の参考に限り、別のテーマ・商材・対象・CTAに置き換えないでください。campaign.ctaが対応不要なら、プロフィールへの誘導や相談CTAを追加しないでください。企画にない価格・機能・実績・行き先を追加しないでください。" +
@@ -441,6 +449,7 @@ export async function generateAI(
     );
     const result: AIResult = {
       accountId: input.accountId || null,
+      ...(input.analysisPostId?{analysisPostId:input.analysisPostId}:{}),
       id: claim.request.id,
       key: claim.request.key,
       operation: input.operation,

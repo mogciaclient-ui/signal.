@@ -108,7 +108,7 @@ export default function StrategySelectionsForm({
   const candidates = strategyCandidates(s.industry,s.goal);
   const content = contentFor(platform);
   const [emptyEvent]=useState(()=>({id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after" as const}));
-  const events=s.events.length?s.events:[emptyEvent];
+  const events=s.events.length?s.events:s.eventsEmpty?[]:[emptyEvent];
   function change(patch: Partial<StrategySelections>) {
     const next = { ...s, ...patch };
     if (patch.goal !== undefined || patch.industry !== undefined) {
@@ -147,9 +147,9 @@ export default function StrategySelectionsForm({
           <label>開催日<input type="date" aria-label={`イベント${i+1}の開催日`} value={event.date} disabled={disabled} onChange={e=>change({events:events.map(x=>x.id===event.id?{...x,date:e.target.value}:x)})}/></label>
           <label>イベント・取り組みの内容<input maxLength={120} aria-label={`イベント${i+1}の内容`} value={event.title||""} placeholder="例：社員旅行、社内研修、新商品の発売" disabled={disabled} onChange={e=>change({events:events.map(x=>x.id===event.id?{...x,title:e.target.value}:x)})}/></label>
           <Select label="投稿する内容" value={event.timing||"after"} options={["after","before"]} disabled={disabled} onChange={timing=>change({events:events.map(x=>x.id===event.id?{...x,timing:timing as "before"|"after"}:x)})}/>
-          <button type="button" className="icon-button" aria-label={`イベント${i+1}を削除`} disabled={disabled} onClick={()=>change({events:s.events.filter(x=>x.id!==event.id)})}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>
+          <button type="button" className="icon-button" aria-label={`イベント${i+1}を削除`} disabled={disabled} onClick={()=>{change({events:s.events.filter(x=>x.id!==event.id),eventsEmpty:events.length<=1})}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>
         </div>)}
-        <div className="strategy-event-actions"><button type="button" className="button small" disabled={disabled||s.events.length>=31} onClick={()=>change({events:[...events,{id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after"}]})}>＋ イベントを追加</button></div>
+        <div className="strategy-event-actions"><button type="button" className="button small" disabled={disabled||s.events.length>=31} onClick={()=>change({eventsEmpty:false,events:[...events,{id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after"}]})}>＋ イベントを追加</button></div>
       </section>
         <Multi
           label="年代"
@@ -192,7 +192,7 @@ export default function StrategySelectionsForm({
           <Select
             label={s.goal === "採用につなげる" ? "求職者の検討段階" : "届けたい相手の検討段階"}
             value={s.stage}
-            options={selectionOptions.stage}
+            options={s.goal === "採用につなげる" ? selectionOptions.stage.filter(v=>v!=="利用したことがある") : selectionOptions.stage}
             disabled={disabled}
             onChange={(stage) => change({ stage })}
           />
@@ -254,13 +254,7 @@ export default function StrategySelectionsForm({
             disabled={disabled}
             onChange={(destination) => change({ destination })}
           />
-          <Select
-            label="このSNSの役割"
-            value={s.role}
-            options={selectionOptions.role}
-            disabled={disabled}
-            onChange={(role) => change({ role })}
-          />
+
         </div>
         {platform === "facebook" && (
           <Select

@@ -1,3 +1,5 @@
+import {validateDesign} from "./brand-design";
+import {assertMediaAvailable} from "./media-policy";
 import {postNeedsRevision} from "./review-flow";
 import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
@@ -56,7 +58,8 @@ export function saveDraft(
     throw new AppError(400, "キャプションは2,200文字以内で入力してください。");
   if ((caption.match(/#[^\s#]+/gu) || []).length > 30)
     throw new AppError(400, "ハッシュタグは30個以内にしてください。");
-  const media = input.media || [];
+  const media = (input.media || []).map(({removedAt,...m})=>{void removedAt;return m});
+  for(const m of media)if(!assertMediaAvailable(state,m.path))throw new AppError(410,"保存期限が終了した素材です。新しくアップロードしてください");
   const account = state.accounts.find((a) => a.id === accountId)!;
   if (input.placement !== undefined && input.placement !== "story") throw new AppError(400,"投稿先の形式が正しくありません。");
   const placement = input.placement;
@@ -88,6 +91,7 @@ export function saveDraft(
     } catch {
       throw new AppError(400, "制作原稿の形式が正しくありません。");
     }
+    if(input.studioDraft.design!==undefined)studioDraft.design=validateDesign(input.studioDraft.design);
     if (input.studioDraft.signature !== undefined) {
       if (
         typeof input.studioDraft.signature !== "string" ||
@@ -128,6 +132,7 @@ export function saveDraft(
           400,
           "このワークスペースの背景画像・ロゴを選択してください。",
         );
+      if(!assertMediaAvailable(state,image.path))throw new AppError(410,"保存期限が終了した画像です");
       return {
         id: image.id,
         path: image.path,
@@ -323,6 +328,7 @@ export function validatePublish(
   post: Post,
   account?: import("./model").Account,
 ) {
+  if(post.media.some(m=>m.removedAt))throw new AppError(410,"保存期限が終了した素材は投稿できません");
   if (post.placement === "story") {
     if (!account || accountPlatform(account) !== "instagram" || !zernioAccount(account)) throw new AppError(400,"ストーリーズの接続先を確認してください。");
     if (post.format === "carousel" || post.media.length !== 1) throw new AppError(400,"ストーリーズは画像または動画を1つ選択してください。");

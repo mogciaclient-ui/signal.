@@ -1,7 +1,9 @@
+import {brandColors} from "./brand-design";
 import { AppError, assertContentEditor, type Actor, type State, type StrategyPlan } from "./model";
-import { emptySelections, selectionBrief, selectionOptions, strategyCandidates } from "./strategy-selections";
+import { emptySelections, selectionOptions, strategyCandidates } from "./strategy-selections";
 import { blankStrategy } from "./strategy";
 export type ProfileData = {
+  colors?: string[];
   name: string; website: string; industry: string; industryOther: string;
   services: string; strengths: string[]; strengthsDetail: string; goal: string;
   audience: string; tone: string; avoid: string; cta: string; themes: string[];
@@ -22,7 +24,8 @@ export function websiteUrl(value: string) {
 export function validateProfile(input:unknown):ProfileData {
   if(!input || typeof input!=="object" || Array.isArray(input)) throw new AppError(400,"プロフィールの形式を確認してください");
   const v=input as Record<string,unknown>, p=blankProfile();
-  for(const [key,max] of Object.entries({name:120,website:2000,industry:40,industryOther:100,services:1000,strengthsDetail:500,goal:100,audience:500,tone:500,avoid:500,cta:300}) as [Exclude<keyof ProfileData,"strengths"|"themes">,number][]) p[key]=string(v[key]??"",max);
+  for(const [key,max] of Object.entries({name:120,website:2000,industry:40,industryOther:100,services:1000,strengthsDetail:500,goal:100,audience:500,tone:500,avoid:500,cta:300}) as [Exclude<keyof ProfileData,"strengths"|"themes"|"colors">,number][]) p[key]=string(v[key]??"",max);
+  if(v.colors!==undefined)p.colors=brandColors(v.colors);
   if(p.website) p.website=websiteUrl(p.website).href;
   if(p.industry && !selectionOptions.industry.includes(p.industry as never)) throw new AppError(400,"業種を選択してください");
   if(p.goal && !selectionOptions.goal.includes(p.goal as never)) throw new AppError(400,"目的を選択してください");
@@ -54,8 +57,10 @@ export function profileSnapshot(state:State,requested:unknown,old?:BusinessProfi
   return structuredClone(state.workspace.profile);
 }
 export function planWithProfile(plan:StrategyPlan,profile:BusinessProfile,platform:"instagram"|"facebook"|"tiktok"):StrategyPlan {
-  const selections={...emptySelections(platform),goal:profile.goal,industry:profile.industry,industryOther:profile.industryOther,audienceDetail:profile.audience,strengths:profile.strengths.slice(),themes:profile.themes.slice()};
-  return {...plan,...selectionBrief(selections),selections,profileSnapshot:structuredClone(profile)};
+  const existing=plan.selections||emptySelections(platform);
+  const options=strategyCandidates(profile.industry,existing.goal);
+  const selections={...existing,industry:profile.industry,industryOther:profile.industryOther,strengths:existing.strengths.filter(s=>options.strengths.includes(s))};
+  return {...plan,selections,profileSnapshot:structuredClone(profile)};
 }
 export function initialProfilePlan(month:string|undefined,profile:BusinessProfile|undefined,platform:"instagram"|"facebook"|"tiktok") {
   const plan=blankStrategy(month);
@@ -64,7 +69,7 @@ export function initialProfilePlan(month:string|undefined,profile:BusinessProfil
 
 export function profileContext(profile?:BusinessProfile) {
   if(!profile) return undefined;
-  const {updatedBy,confirmedAt,...context}=profile;
-  void updatedBy; void confirmedAt;
+  const {updatedBy,confirmedAt,goal,audience,tone,avoid,cta,themes,...context}=profile;
+  void updatedBy;void confirmedAt;void goal;void audience;void tone;void avoid;void cta;void themes;
   return context;
 }

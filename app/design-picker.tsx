@@ -1,0 +1,6 @@
+"use client";
+import {colorCode,type VisualDesign} from "../lib/brand-design";
+import {ColorChoices} from "./profile-choices";
+export default function DesignPicker({value,onChange,disabled}:{value:VisualDesign;onChange:(v:VisualDesign)=>void;disabled:boolean}){
+ return <div className="design-picker"><fieldset disabled={disabled}><legend>デザイン</legend><div className="design-options">{([['minimal','すっきり'],['photo','写真を主役に'],['editorial','情報を整理']] as const).map(([layout,label])=><button type="button" key={layout} aria-pressed={value.layout===layout} className={value.layout===layout?"selected":""} onClick={()=>onChange({...value,layout})}><span className={`design-sample ${layout}`} style={{background:colorCode(value.colors[1]),borderColor:colorCode(value.colors[0])}}><i style={{background:colorCode(value.colors[0])}}/><b/><b/></span>{label}</button>)}</div></fieldset><div className="image-text-options"><label><input type="checkbox" checked={value.showHeadline} disabled={disabled} onChange={e=>onChange({...value,showHeadline:e.target.checked})}/>見出しを画像に入れる</label><label><input type="checkbox" checked={value.showBody} disabled={disabled} onChange={e=>onChange({...value,showBody:e.target.checked})}/>ページ本文を画像に入れる</label></div><ColorChoices colors={value.colors} disabled={disabled} onChange={colors=>onChange({...value,colors})}/></div>;
+}

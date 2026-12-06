@@ -23,7 +23,9 @@ function fixture() {
       status: "connected",
     }),
   );
+  const referenceId=crypto.randomUUID();
   const input = {
+    referenceImage:{id:referenceId,path:`workspaces/${DEMO_WORKSPACE}/${referenceId}.jpg`,mime:"image/jpeg",width:1080,height:1080},
     revision: 0,
     month: "2099-03",
     sourceAccountId: s.accounts[0].id,
