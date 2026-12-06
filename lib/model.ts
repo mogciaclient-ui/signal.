@@ -8,6 +8,8 @@ export type Status =
   | "published"
   | "failed";
 export type Actor = {
+  roleCap?: Role;
+  authAt?: string;
   subject: string;
   workspaceId: string;
   role: Role;
