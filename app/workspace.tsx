@@ -683,7 +683,7 @@ export default function Workspace() {
               </button>
             </div>
           )}
-          {!data ? (
+          {!data && error.startsWith("Signalの契約は停止中") ? <section className="empty-state" role="alert"><h2>Signalの利用を停止しています</h2><p>{error}</p><p>契約の再開後も、停止前の予約は内容を確認して再承認・再予約してください</p><button onClick={()=>void load()}>契約の状態を再確認</button></section> : !data ? (
             <SignalLoader key={error ? "error" : "loading"} size="page" error={error ? {code:"WORKSPACE_LOAD_FAILED"} : null} onRetry={() => void load()} />
           ) : (
             <>
