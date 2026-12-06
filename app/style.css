@@ -2058,3 +2058,10 @@ td:first-child {
 @media(min-width:1151px) { .login-card { position:relative; left:-64px; } }
 
 .post-delete { color:#b42318; }
+
+.login-password-field { position:relative; margin-bottom:15px; }
+.login-password-field input { width:100%; height:44px; border:1px solid #ccc; padding:12px 48px 12px 14px; background:#fff; }
+.login-password-toggle { position:absolute; right:1px; top:1px; width:44px; height:42px; display:grid; place-items:center; border:0; background:transparent; color:#555; cursor:pointer; }
+.login-password-toggle:hover { color:var(--ink); background:#f5f5f5; }
+.login-password-toggle:focus-visible { outline:2px solid var(--orange); outline-offset:-3px; }
+@media(min-width:801px) and (max-height:700px) { .login-password-field { margin-bottom:10px; } .login-password-field input { height:40px; } .login-password-toggle { height:38px; } }

@@ -23,6 +23,7 @@ export default function Login({
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState("email");
@@ -105,15 +106,24 @@ export default function Login({
             } catch { setError("再設定メールを送信できませんでしたメールアドレスをご確認ください"); }
             finally { setBusy(false); }
           }}>パスワードを忘れた方</button></div>
+          <div className="login-password-field">
           <input
             id="password"
             placeholder="8文字以上"
-            type="password"
+            type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
           />
+          <button type="button" className="login-password-toggle" aria-label={showPassword ? "パスワードを隠す" : "パスワードを表示"} aria-pressed={showPassword} aria-controls="password" onClick={() => setShowPassword((value) => !value)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+              <circle cx="12" cy="12" r="3" />
+              {showPassword && <path d="m3 3 18 18" />}
+            </svg>
+          </button>
+          </div>
           {message && <p role="status" className="login-message">{message}</p>}
           {error && (
             <p role="alert" className="invalid">
@@ -124,7 +134,6 @@ export default function Login({
             {busy ? "ログイン中…" : "ログイン"}
           </button>
         </form>
-        <p className="login-invitation">アカウントは招待制です招待メールのリンクから登録してください</p>
         </> : <div className="login-qr-pending">
           <h2>QRコードでログイン</h2>
           <div className="login-qr-placeholder" aria-hidden="true"><img src="/signal-mark.svg" alt="" /></div>
