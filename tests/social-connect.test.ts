@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { seed } from "../lib/seed";
+import type { Actor } from "../lib/model";
+import { startSocialConnect, finishSocialConnect, type ConnectServices } from "../lib/social-connect";
+import { profileForWorkspace, type ZernioPlatformAPI } from "../lib/zernio-profiles";
+Object.assign(process.env, { NODE_ENV: "production", SIGNAL_DEMO: "0" });
+function fixture() {
+  const state = seed();
+  const actor: Actor = { subject: "owner", role: "owner", workspaceId: crypto.randomUUID() };
+  const profileId = "a".repeat(24), accountId = "b".repeat(24);
+  const saved = new Map<string,{subject:string;workspaceId:string}>();
+  const paths: string[] = [];
+  let callback = "";
+  const svc: ConnectServices = {
+    sample: () => false,
+    store: (async (a,_m,fn) => { a.role = a.subject === "owner" ? "owner" : "editor"; return fn(state); }) as ConnectServices["store"],
+    profile: async () => profileId,
+    request: (async (route) => { paths.push(route); callback = new URLSearchParams(route.split("?")[1]).get("redirect_url")!; return { authUrl: "https://zernio.com/connect/welcome?ticket=test" }; }) as ConnectServices["request"],
+    accounts: async () => [{ _id: accountId, platform: "facebook", username: "Customer page", profileId, isActive:true }],
+    put: async (hash,a) => { saved.set(hash,{subject:a.subject,workspaceId:a.workspaceId}); },
+    take: async (hash,subject) => { const item = saved.get(hash); if (!item || item.subject !== subject) return null; saved.delete(hash); return item.workspaceId; },
+  };
+  return { state,actor,profileId,accountId,saved,paths,svc, url: () => {
+    const url = new URL(callback); url.searchParams.set("connected","facebook"); url.searchParams.set("profileId",profileId); url.searchParams.set("accountId",accountId); return url;
+  } };
+}
+test("connect returns to the original workspace and imports only its verified account", async () => {
+  const f=fixture(); const start=await startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc);
+  assert.equal(f.saved.size,1); assert.equal(start.nonce.length,43);
+  const query=new URLSearchParams(f.paths[0].split("?")[1]);
+  assert.equal(query.get("profileId"),f.profileId); assert.equal(query.get("scopes"),"posting,analytics,ads");
+  const result=await finishSocialConnect("owner",f.url(),start.nonce,f.svc);
+  assert.equal(result.workspaceId,f.actor.workspaceId); assert.equal(result.status,"connected");
+  assert.equal(f.state.accounts.at(-1)?.zernio?.accountId,f.accountId);
+  await assert.rejects(finishSocialConnect("owner",f.url(),start.nonce,f.svc),/有効期限/);
+});
+test("state is browser-bound, user-bound, platform-bound and single-use",async()=>{
+  const f=fixture(); const start=await startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc);
+  await assert.rejects(finishSocialConnect("owner",f.url(),"x".repeat(43),f.svc),/接続元/);
+  await assert.rejects(finishSocialConnect("another-user",f.url(),start.nonce,f.svc),/有効期限/);
+  const tampered=f.url();tampered.searchParams.set("signal_platform","tiktok");
+  await assert.rejects(finishSocialConnect("owner",tampered,start.nonce,f.svc),/有効期限/);
+  assert.equal(f.saved.size,1);
+});
+test("callback rejects foreign profile and account IDs and does not trust success query alone",async()=>{
+  for(const field of ["profileId","accountId","connected"]){
+    const f=fixture(); const count=f.state.accounts.length;
+    const start=await startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc);
+    const url=f.url();url.searchParams.set(field,"foreign");
+    await assert.rejects(finishSocialConnect("owner",url,start.nonce,f.svc));
+    assert.equal(f.state.accounts.length,count);
+  }
+});
+test("cancellation and expired sessions do not import accounts",async()=>{
+  const f=fixture();const count=f.state.accounts.length;
+  const start=await startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc);
+  const url=f.url();url.searchParams.set("error","access_denied");
+  assert.equal((await finishSocialConnect("owner",url,start.nonce,f.svc)).status,"cancelled");
+  assert.equal(f.state.accounts.length,count);
+  await assert.rejects(finishSocialConnect("owner",url,start.nonce,f.svc),/有効期限/);
+});
+test("only owners can start or complete connect, demo and invalid redirects are blocked",async()=>{
+  const f=fixture();
+  await assert.rejects(startSocialConnect({...f.actor,subject:"editor"},"facebook","https://signal-tool.com",f.svc),/権限/);
+  await assert.rejects(startSocialConnect(f.actor,"unknown","https://signal-tool.com",f.svc),/SNS/);
+  f.svc.sample=()=>true;
+  await assert.rejects(startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc),/サンプル/);
+  f.svc.sample=()=>false;
+  f.svc.request=(async()=>({authUrl:"https://evil.example/steal"})) as ConnectServices["request"];
+  await assert.rejects(startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc),/認証URL/);
+  assert.equal(f.saved.size,0);
+  const g=fixture();const start=await startSocialConnect(g.actor,"facebook","https://signal-tool.com",g.svc);
+  const original=g.svc.store;g.svc.store=(async(a,m,fn)=>original(a,m,s=>{a.role="editor";return fn(s);})) as ConnectServices["store"];
+  await assert.rejects(finishSocialConnect("owner",g.url(),start.nonce,g.svc),/権限/);
+});
+test("Instagram extra connection requires direct Instagram and never changes its publishing provider",async()=>{
+  const f=fixture();f.svc.accounts=async()=>[{_id:f.accountId,platform:"instagram",username:f.state.accounts[0].username,profileId:f.profileId}];
+  const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc);
+  assert.match(f.paths[0],/loginMethod=facebook_login/);
+  const url=f.url();url.searchParams.set("connected","instagram");
+  await finishSocialConnect("owner",url,start.nonce,f.svc);
+  assert.notEqual(f.state.accounts[0].provider,"zernio");assert.equal(f.state.accounts[0].zernio?.profileId,f.profileId);
+  f.state.accounts=[];
+  await assert.rejects(startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc),/先にInstagram/);
+});
+test("tenant profiles resolve by exact workspace key, not the shared operator profile",async()=>{
+  const actor:Actor={subject:"owner",role:"owner",workspaceId:crypto.randomUUID()};
+  const externalId=`signal:${actor.workspaceId}`,id="c".repeat(24);
+  let created=false;const requests:string[]=[];
+  const api:ZernioPlatformAPI=(async(route,body,key)=>{
+    requests.push(route);
+    if(body){assert.equal((body as {externalId:string}).externalId,externalId);assert.equal(key,`signal-profile:${actor.workspaceId}`);created=true;return{profile:{_id:id,externalId}};}
+    return{profiles:created?[{_id:id,externalId}]:[]};
+  }) as ZernioPlatformAPI;
+  assert.equal(await profileForWorkspace(actor,false,api),null);
+  assert.equal(await profileForWorkspace(actor,true,api),id);
+  assert.equal(await profileForWorkspace(actor,true,api),id);
+  assert.equal(requests.filter(p=>p==="profiles").length,1);
+  assert.ok(requests[0].includes(encodeURIComponent(externalId)));
+  await assert.rejects(profileForWorkspace(actor,false,(async()=>({profiles:[{_id:id,externalId:"foreign"}]})) as ZernioPlatformAPI),/所属/);
+  await assert.rejects(profileForWorkspace(actor,false,(async()=>({profiles:[{_id:id,externalId},{_id:"d".repeat(24),externalId}]})) as ZernioPlatformAPI),/重複/);
+});
+test("profile creation recovers by exact tenant key after a lost response",async()=>{
+  const actor:Actor={subject:"owner",role:"owner",workspaceId:crypto.randomUUID()};let created=false;
+  const id="e".repeat(24),externalId=`signal:${actor.workspaceId}`;
+  const api=(async(_r:string,body?:unknown)=>{if(body){created=true;throw new Error("timeout");}return{profiles:created?[{_id:id,externalId}]:[]};}) as ZernioPlatformAPI;
+  assert.equal(await profileForWorkspace(actor,true,api),id);
+});

@@ -184,6 +184,13 @@ export default function Workspace() {
         .then((r) => setPages(r.pages))
         .catch((e) => setError(e.message));
   }, [query]);
+  const connectionStatus = query.get("connection");
+  const connectionNotice = ({
+    connected: "SNSアカウントを接続しました",
+    limited: "SNSを接続しました。一部の権限が未許可です。使えない機能がある場合は再接続してください",
+    cancelled: "SNSの接続をキャンセルしました",
+    failed: "SNSの接続を完了できませんでした。Settingsから接続をやり直してください",
+  } as Record<string,string>)[connectionStatus || ""];
   const accountId = data
     ? routeAccount(
         data.accounts,
@@ -306,6 +313,17 @@ export default function Workspace() {
     data?.role === "editor" ||
     data?.role === "operator";
   const approve = data?.role === "owner" || data?.role === "approver";
+  async function connectSocial(platform: "instagram" | "facebook" | "tiktok") {
+    if (dirty && !window.confirm("保存していない変更があります。SNSの接続画面へ移動しますか？")) return;
+    setBusy(true); setError("");
+    try {
+      const result = await api("connections/start", { platform, ...(platform === "instagram" ? { accountId: account?.id } : {}) });
+      window.location.assign(result.authUrl);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "SNSの接続を開始できませんでした");
+      setBusy(false);
+    }
+  }
   async function deleteFacebookPost(post: Post) {
     if (!window.confirm(`「${post.title || "タイトル未設定"}」をFacebookから削除しますか？\n投稿とコメント・リアクションが削除されます。この操作は取り消せません。`)) return;
     setBusy(true); setError("");
@@ -632,9 +650,9 @@ export default function Workspace() {
               </button>
             </div>
           )}
-          {notice && (
+          {(notice || connectionNotice) && (
             <div className="alert success" role="status">
-              <span>✓ {notice}</span>
+              <span>{connectionStatus === "failed" && !notice ? "" : "✓ "}{notice || connectionNotice}</span>
               <button onClick={() => setNotice("")} aria-label="通知を閉じる">
                 ×
               </button>
@@ -1541,6 +1559,8 @@ export default function Workspace() {
                   )}
                   <AccountSettings
                     account={account}
+                    selectedPlatform={platform}
+                    onConnect={(social) => void connectSocial(social)}
                     accounts={data.accounts}
                     demo={data.demo}
                     owner={data.role === "owner"}

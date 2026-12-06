@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { parseEnv } from "node:util";
 import {
   AppError,
   assertRole,
@@ -9,29 +7,11 @@ import {
   type Account,
 } from "./model";
 import { accountPlatform, type SocialPlatform } from "./accounts";
-export function zernioSettings() {
-  let local: Record<string, string | undefined> = {};
-  if (process.env.NODE_ENV !== "production") {
-    try {
-      local = parseEnv(readFileSync(".env.local", "utf8"));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  const get = (key: string) => local[key] ?? process.env[key];
-  return {
-    key: get("ZERNIO_API_KEY")?.trim(),
-    workspaceId: get("ZERNIO_WORKSPACE_ID"),
-    profileId: get("ZERNIO_PROFILE_ID"),
-  };
-}
+export { zernioSettings } from "./zernio-settings";
+import { zernioSettings } from "./zernio-settings";
+import { profileForWorkspace, zernioPlatformRequest } from "./zernio-profiles";
 export function zernioConfigured(actor: Actor) {
-  const c = zernioSettings();
-  return !!(
-    c.key &&
-    c.profileId &&
-    (demo() || c.workspaceId === actor.workspaceId)
-  );
+  return !!zernioSettings().key && /^[-a-f0-9]{36}$/i.test(actor.workspaceId);
 }
 export type ZernioAccount = {
   _id: string;
@@ -44,31 +24,19 @@ export type ZernioAccount = {
 export async function listZernioAccounts(
   actor: Actor,
 ): Promise<ZernioAccount[]> {
-  const c = zernioSettings();
-  if (!zernioConfigured(actor))
-    throw new AppError(503, "このワークスペースのZernio接続設定が必要です。");
-  const response = await fetch(
-    `https://zernio.com/api/v1/accounts?profileId=${encodeURIComponent(c.profileId!)}`,
-    {
-      headers: { Authorization: `Bearer ${c.key}` },
-      signal: AbortSignal.timeout(25000),
-      cache: "no-store",
-    },
+  const profileId = await profileForWorkspace(actor);
+  if (!profileId) return [];
+  const data = await zernioPlatformRequest<{ accounts: ZernioAccount[] }>(
+    `accounts?profileId=${encodeURIComponent(profileId)}`,
   );
-  if (!response.ok)
-    throw new AppError(
-      response.status === 429 ? 429 : 502,
-      "Zernioの接続を確認できません。設定・利用権限を確認してください。",
-    );
-  const data = await response.json();
   if (!Array.isArray(data.accounts))
-    throw new AppError(502, "Zernioの接続一覧を読み取れませんでした。");
+    throw new AppError(502, "SNSの接続一覧を読み取れませんでした。");
   return data.accounts
     .filter(
       (a: ZernioAccount) =>
         ["instagram", "facebook", "tiktok"].includes(a.platform) &&
         (typeof a.profileId === "string" ? a.profileId : a.profileId?._id) ===
-          c.profileId,
+          profileId,
     )
     .map((a: ZernioAccount) => ({
       _id: a._id,
@@ -76,7 +44,7 @@ export async function listZernioAccounts(
       username: a.username,
       platformUserId: a.platformUserId,
       isActive: a.isActive,
-      profileId: c.profileId!,
+      profileId,
     }));
 }
 export function importZernioAccounts(
@@ -135,13 +103,9 @@ export function importZernioAccounts(
   return { imported: accounts.length };
 }
 
-export function authorizeZernioAccount(actor: Actor, account: Account) {
-  const c = zernioSettings();
-  if (
-    !zernioConfigured(actor) ||
-    !account.zernio ||
-    account.zernio.profileId !== c.profileId
-  )
+export async function authorizeZernioAccount(actor: Actor, account: Account) {
+  const profileId = await profileForWorkspace(actor);
+  if (!profileId || !account.zernio || account.zernio.profileId !== profileId)
     throw new AppError(403, "このワークスペースのSNS接続を確認してください。");
 }
 export async function zernioRequest<T>(
@@ -151,7 +115,7 @@ export async function zernioRequest<T>(
   body?: unknown,
   idempotencyKey?: string,
 ): Promise<T> {
-  authorizeZernioAccount(actor, account);
+  await authorizeZernioAccount(actor, account);
   if (
     demo() &&
     body &&

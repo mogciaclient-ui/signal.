@@ -82,11 +82,11 @@ function cursor(value: unknown) {
   return text(value, 4096);
 }
 async function instagram(actor: Actor, id: unknown, svc: EngagementServices) {
-  return svc.store(actor, false, (s) => {
+  return svc.store(actor, false, async (s) => {
     const a = s.accounts.find((a) => a.id === id);
     if (!a || accountPlatform(a) !== "instagram" || a.status !== "connected")
       throw new AppError(404, "接続中のInstagramを選んでください。");
-    authorizeZernioAccount(actor, a);
+    await authorizeZernioAccount(actor, a);
     return a;
   });
 }
@@ -286,19 +286,19 @@ export async function replyComment(
   }
 }
 async function adConnection(actor: Actor, svc: EngagementServices) {
-  return svc.store(actor, false, (s) => {
+  return svc.store(actor, false, async (s) => {
     const a = s.accounts.find(
       (a) =>
         accountPlatform(a) === "facebook" &&
         a.status === "connected" &&
-        a.zernio?.profileId === zernioSettings().profileId,
+        !!a.zernio,
     );
     if (!a)
       throw new AppError(
         503,
         "Zernioで広告閲覧権限のあるFacebookを接続してください。",
       );
-    authorizeZernioAccount(actor, a);
+    await authorizeZernioAccount(actor, a);
     return a;
   });
 }

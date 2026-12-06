@@ -1,3 +1,4 @@
+import { startSocialConnect, finishSocialConnect } from "../../../lib/social-connect";
 import { deletePublishedPost } from "../../../lib/delete-post";
 import {
   accessFor,
@@ -203,6 +204,18 @@ async function handler(req: Request, context: Context) {
         throw new AppError(400, "お知らせの形式を確認してください。");
       return NextResponse.json({ notice: await manageNotice(subject, input) });
     }
+    if (route === "connections/callback" && req.method === "GET") {
+      const subject = await sessionSubject();
+      const jar = await cookies();
+      try {
+        const result = await finishSocialConnect(subject, url, jar.get("signal-connect")?.value);
+        jar.set("signal-workspace", result.workspaceId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" });
+        return NextResponse.redirect(new URL(`/${result.platform}/settings?connection=${result.status}`, process.env.APP_URL || url.origin));
+      } catch {
+        const platform = ["instagram", "facebook", "tiktok"].includes(url.searchParams.get("signal_platform") || "") ? url.searchParams.get("signal_platform") : "instagram";
+        return NextResponse.redirect(new URL(`/${platform}/settings?connection=failed`, process.env.APP_URL || url.origin));
+      } finally { jar.delete("signal-connect"); }
+    }
     const a = await actor();
     if (req.method === "POST") originCheck(req);
     if (route.startsWith("instagram/") && req.method === "POST") {
@@ -232,6 +245,12 @@ async function handler(req: Request, context: Context) {
       return NextResponse.json(
         await tiktokCreator(a, account, b.video === true),
       );
+    }
+    if (route === "connections/start" && req.method === "POST") {
+      const body = await req.json();
+      const result = await startSocialConnect(a, body.platform, process.env.APP_URL || url.origin, undefined, body.accountId);
+      (await cookies()).set("signal-connect", result.nonce, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 600 });
+      return NextResponse.json({ authUrl: result.authUrl });
     }
     if (route === "integrations/zernio" && req.method === "POST") {
       await withState(a, false, () => assertRole(a, ["owner"]));
@@ -279,7 +298,7 @@ async function handler(req: Request, context: Context) {
     }
     if (route === "oauth/callback") {
       await finishOAuth(a, url);
-      return NextResponse.redirect(new URL("/settings?selectPage=1", url));
+      return NextResponse.redirect(new URL("/instagram/settings?selectPage=1", url));
     }
     if (route === "oauth/pages")
       return NextResponse.json({
