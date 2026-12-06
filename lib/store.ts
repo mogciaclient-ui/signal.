@@ -1,3 +1,4 @@
+import {workspaceContract,requireContract,holdPreviousReservations,stampReservations,requireAccountLimit} from './kagimo-contract';
 import {intersectRole} from "./kagimo-policy";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
@@ -60,6 +61,7 @@ export async function withState<T>(
     queue = task.catch(() => {});
     return task;
   }
+  const contract=await workspaceContract(actor.workspaceId);requireContract(contract);
   const client = await database().connect();
   try {
     await client.query("BEGIN");
@@ -114,7 +116,10 @@ export async function withState<T>(
       (state[key] as unknown[]).push(...rows.rows.map((r) => r.payload));
     }
     const before = JSON.stringify(state);
+    holdPreviousReservations(state,contract);
+    const reservationBefore=structuredClone(state);
     const result = await operation(state);
+    if(mutate){stampReservations(reservationBefore,state,contract,actor.system);requireAccountLimit(reservationBefore,state,contract);}
     if (mutate && before !== JSON.stringify(state))
       await persist(client, actor.workspaceId, JSON.parse(before), state);
     await client.query("COMMIT");

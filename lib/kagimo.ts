@@ -1,3 +1,4 @@
+import {assertWorkspaceContract} from './kagimo-contract';
 import {mappedIdentity,currentGrants} from './kagimo-identity';
 import {kagimoClient,kagimoSettings,exchangeKagimo} from './kagimo-oidc';
 import * as oidc from 'openid-client';
@@ -10,7 +11,11 @@ import {protect,reveal} from './platform';
 import {sessionAlive,type WorkspaceGrant} from './kagimo-policy';
 
 export const kagimoEnabled=()=>process.env.KAGIMO_PILOT_ENABLED==='1';
-export const pilotSubjectAllowed=(subject:string)=>kagimoEnabled()&&(process.env.KAGIMO_PILOT_SUBJECTS||'').split(',').map(s=>s.trim()).filter(Boolean).includes(subject);
+export async function pilotSubjectAllowed(subject:string,db:Pick<Pool,'query'>=database()){
+ if(!kagimoEnabled())return false;
+ const row=(await db.query("SELECT login_enabled,revoked_at FROM signal_identity.links WHERE issuer=$1 AND subject=$2",[kagimoSettings().issuer,subject])).rows[0];
+ return Boolean(row?.login_enabled&&!row.revoked_at);
+}
 export async function hasKagimoSession(){return Boolean((await cookies()).get('signal-kagimo-session')?.value);}
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 const random=()=>randomBytes(32).toString('base64url');
@@ -38,8 +43,9 @@ export async function finishKagimo(request:Request){
  jar.delete('signal-kagimo-flow');if(!flow)throw new AppError(400,'ログイン要求の有効期限が切れました。');
  const config=await kagimoClient();
  const {tokens,claims,user,email,authTime,accessToken,refreshToken}=await exchangeKagimo(config,callback,{verifier:await reveal(flow.verifier_encrypted),state,nonce:flow.nonce});
- if(!pilotSubjectAllowed(claims.sub))throw new AppError(403,'このアカウントはログイン連携の対象外です');
+ if(!await pilotSubjectAllowed(claims.sub))throw new AppError(403,'このアカウントはログイン連携の対象外です');
  const identity=await mappedIdentity(s.issuer,claims.sub,email,user.organizations);
+ await assertWorkspaceContract(identity.workspaces[0].id);
  const token=random();const [access,refresh]=await Promise.all([protect(accessToken),protect(refreshToken)]);
  const expires=new Date(Math.min(Date.now()+12*3600_000,authTime*1000+12*3600_000));
  const accessExpires=new Date(Date.now()+Math.min(tokens.expires_in||600,600)*1000);
@@ -60,8 +66,8 @@ export async function validatedSession(tokenHash:string,db:Database=database(),s
  try{
   await client.query('BEGIN');
   const row=(await client.query(`SELECT s.* FROM signal_identity.sessions s JOIN signal_identity.links l ON l.issuer=s.issuer AND l.subject=s.subject AND l.auth_subject=s.auth_subject
-    WHERE s.token_hash=$1 AND l.revoked_at IS NULL FOR UPDATE OF s`,[tokenHash])).rows[0];
-  if(!row||!pilotSubjectAllowed(row.subject)||!sessionAlive(row))throw new AppError(401,'ログインの有効期限が切れました。');
+    WHERE s.token_hash=$1 AND l.revoked_at IS NULL AND l.login_enabled FOR UPDATE OF s`,[tokenHash])).rows[0];
+  if(!row||!kagimoEnabled()||!sessionAlive(row))throw new AppError(401,'ログインの有効期限が切れました。');
   if(new Date(row.check_after).getTime()<=Date.now()){
    const config=await services.client();let access=await services.reveal(row.access_encrypted),refresh=row.refresh_encrypted;
    let accessExpires=new Date(row.access_expires_at);

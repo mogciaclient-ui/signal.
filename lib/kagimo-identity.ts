@@ -18,7 +18,7 @@ export async function mappedIdentity(issuer:string,subject:string,email:string,o
  const client=await db.connect();
  try{
   await client.query('BEGIN');
-  const link=(await client.query('SELECT auth_subject,email FROM signal_identity.links WHERE issuer=$1 AND subject=$2 AND revoked_at IS NULL',[issuer,subject])).rows[0];
+  const link=(await client.query('SELECT auth_subject,email FROM signal_identity.links WHERE issuer=$1 AND subject=$2 AND revoked_at IS NULL AND login_enabled',[issuer,subject])).rows[0];
   if(!link||link.email.toLowerCase()!==email.toLowerCase())throw new AppError(403,'管理者による本人IDの対応付けを確認してください');
   const workspaces=await currentGrants(client,issuer,link.auth_subject,organizations);
   await client.query('COMMIT');return {subject:link.auth_subject,workspaces};

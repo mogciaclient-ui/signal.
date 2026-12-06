@@ -241,6 +241,7 @@ export async function runZernioPublish(
         const body = zernioBody(actor, account, post, urls);
         await svc.store(actor, true, (s) => {
           const p = getPost(s, id);
+          if(p.status!=="publishing"||p.version!==post.version||p.contractEpoch!==post.contractEpoch)throw new AppError(409,"契約または予約が変更されています 再確認してください");
           p.publishRequestedAt ||= new Date().toISOString();
           p.attempts++;
         });
