@@ -49,7 +49,7 @@ export async function finishKagimo(request:Request){
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,LEAST($11,now()+interval '9 minutes'))`,[digest(token),s.issuer,claims.sub,identity.subject,email,JSON.stringify(identity.workspaces),access,refresh,new Date(authTime*1000),expires,accessExpires]);
  jar.set('signal-kagimo-session',token,{...options(),maxAge:Math.max(0,Math.floor((expires.getTime()-Date.now())/1000))});
  jar.set('signal-workspace',identity.workspaces[0].id,options());jar.delete('signal-session');
- return new URL('/',s.app);
+ return new URL('/dashboard',s.app);
 }
 export async function readKagimoSession(){
  const token=(await cookies()).get('signal-kagimo-session')?.value;if(!token)throw new AppError(401,'kagimo.でログインしてください。');
