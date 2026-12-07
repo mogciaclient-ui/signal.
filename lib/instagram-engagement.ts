@@ -285,18 +285,20 @@ export async function replyComment(
     );
   }
 }
-async function adConnection(actor: Actor, svc: EngagementServices) {
+async function adConnection(actor: Actor, svc: EngagementServices, id: unknown) {
   return svc.store(actor, false, async (s) => {
-    const a = s.accounts.find(
+    const target=s.accounts.find(a=>a.id===id&&!a.replacedBy&&accountPlatform(a)==="instagram"&&a.status==="connected");
+    if(!target)throw new AppError(404,"接続中のInstagramを選択してください");
+    const a = target.adsConnection ? {...target,zernio:{accountId:target.adsConnection.accountId,profileId:target.adsConnection.profileId}} : s.accounts.find(
       (a) =>
-        accountPlatform(a) === "facebook" &&
+        !a.replacedBy && accountPlatform(a) === "facebook" &&
         a.status === "connected" &&
         !!a.zernio,
     );
     if (!a)
       throw new AppError(
         503,
-        "Zernioで広告閲覧権限のあるFacebookを接続してください。",
+        "「広告アカウントを接続」から、広告を閲覧できるFacebookで接続してください。",
       );
     await authorizeZernioAccount(actor, a);
     return a;
@@ -322,8 +324,7 @@ export async function adAccounts(
   input: Record<string, unknown>,
   svc = services,
 ) {
-  await instagram(actor, input.accountId, svc);
-  const a = await adConnection(actor, svc);
+  const a = await adConnection(actor, svc, input.accountId);
   return { accounts: await ads(actor, a, svc) };
 }
 function dateRange(from: unknown, to: unknown) {
@@ -347,8 +348,7 @@ export async function adReport(
   input: Record<string, unknown>,
   svc = services,
 ) {
-  await instagram(actor, input.accountId, svc);
-  const a = await adConnection(actor, svc);
+  const a = await adConnection(actor, svc, input.accountId);
   const selected = (await ads(actor, a, svc)).find(
     (x) => x.id === input.adAccountId,
   );

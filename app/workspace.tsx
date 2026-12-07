@@ -720,7 +720,7 @@ export default function Workspace() {
               )}
               {pathname === "/insight/ads" &&
                 (instagramContext && account ? (
-                  <InstagramAds
+                  <InstagramAds canConnect={canConnect}
                     key={`${data.workspace.id}-${accountId}`}
                     accountId={accountId}
                   />

@@ -184,3 +184,21 @@ test("ads validate accessible ad accounts and date ranges and restrict results t
   assert.ok(path.includes("instagram"));
   assert.equal(f.writes, 0);
 });
+test("dedicated ads connections work without a posting Facebook account and reject another workspace profile", async () => {
+  const f = fixture(), target = f.s.accounts[0];
+  f.s.accounts = [target];
+  target.adsConnection = {accountId:"3".repeat(24),profileId:process.env.ZERNIO_PROFILE_ID!,connectedAt:new Date().toISOString()};
+  const request = f.svc.request, used:string[] = [];
+  f.svc.request = (async (a, account, path, body) => {
+    used.push(account.zernio!.accountId);
+    return request(a, account, path, body);
+  }) as EngagementServices["request"];
+  await adReport(actor,{accountId:target.id,adAccountId:"act_1",fromDate:"2026-11-01",toDate:"2026-11-30"},f.svc);
+  assert.ok(used.length > 0);
+  assert.ok(used.every(id=>id==="3".repeat(24)));
+  target.adsConnection.profileId="foreign";
+  const count=used.length;
+  await assert.rejects(adAccounts(actor,{accountId:target.id},f.svc));
+  assert.equal(used.length,count);
+  assert.equal(f.writes,0);
+});

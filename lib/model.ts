@@ -16,6 +16,7 @@ export type Actor = {
   system?: boolean;
 };
 export type Account = {
+  adsConnection?:{accountId:string;profileId:string;connectedAt:string};
   replacedBy?: string;
   platform?: "instagram" | "facebook" | "tiktok";
   provider?: "meta" | "zernio";

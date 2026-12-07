@@ -1,5 +1,6 @@
 "use client";
 import { SignalLoader } from "../components/SignalLoader";
+import {useSearchParams} from "next/navigation";
 import { useState } from "react";
 import type { AdAccount, AdRow } from "../lib/instagram-engagement";
 async function request(path: string, body: unknown) {
@@ -16,7 +17,9 @@ const day = (offset = 0) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(
     new Date(Date.now() + offset * 86400000),
   );
-export default function InstagramAds({ accountId }: { accountId: string }) {
+export default function InstagramAds({ accountId,canConnect=false }: { accountId: string;canConnect?:boolean }) {
+  const query=useSearchParams();
+  const result=query.get("adsConnection");
   const [accounts, setAccounts] = useState<AdAccount[]>([]),
     [selected, setSelected] = useState(""),
     [from, setFrom] = useState(() => day(-29)),
@@ -83,10 +86,12 @@ export default function InstagramAds({ accountId }: { accountId: string }) {
     <section className="panel">
       <div className="section-title">
         <h2>Instagram広告の成果</h2>
+        {canConnect&&<button className="button primary" disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await request("ads-connect",{accountId});window.location.assign(result.authUrl)}catch(e){setError((e as Error).message);setBusy(false)}}}>広告アカウントを接続</button>}
         <button className="button" disabled={busy} onClick={connect}>
           広告アカウントを取得
         </button>
       </div>
+      {result&&<p role={result==="connected"?"status":"alert"} className={`alert ${result==="connected"?"success":"error"}`}>{result==="connected"?"広告用の接続を確認しました。「広告アカウントを取得」で閲覧できる広告アカウントを確認してください":result==="cancelled"?"接続をキャンセルしました":result==="limited"?"権限が不足しているため接続を保存しませんでした。再接続してください":"接続を確認できませんでした。もう一度接続してください"}</p>}
       <p className="note">
         広告アカウントのInstagram配信分を集計します。広告の作成・配信・予算変更は行いません。金額は広告アカウントの通貨、日付は広告アカウントのタイムゾーンに基づきます。
       </p>

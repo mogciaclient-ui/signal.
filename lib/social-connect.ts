@@ -11,7 +11,7 @@ function loginMethod(value: unknown): InstagramLoginMethod {
   return value;
 }
 const digest = (platform: string, nonce: string, method?: InstagramLoginMethod) => createHash("sha256").update(`signal-connect:${platform}:${nonce}${method ? `:${method}` : ""}`).digest("hex");
-const defaults = {
+export const connectServices = {
   store: withState, profile: profileForWorkspace, request: zernioPlatformRequest,
   accounts: listZernioAccounts, sample: demo,
   put: async (hash: string, actor: Actor) => {
@@ -23,12 +23,12 @@ const defaults = {
     return r.rows[0]?.workspace_id || null;
   },
 };
-export type ConnectServices = typeof defaults;
+export type ConnectServices = typeof connectServices;
 export function connectPlatform(value: unknown): SocialPlatform {
   if (!["instagram", "facebook", "tiktok"].includes(String(value))) throw new AppError(400, "接続するSNSを選択してください。");
   return value as SocialPlatform;
 }
-export async function startSocialConnect(actor: Actor, input: unknown, origin: string, svc = defaults, accountId?: unknown, methodInput: unknown = "instagram_login") {
+export async function startSocialConnect(actor: Actor, input: unknown, origin: string, svc = connectServices, accountId?: unknown, methodInput: unknown = "instagram_login") {
   const platform = connectPlatform(input);
   const method = platform === "instagram" ? loginMethod(methodInput) : undefined;
   const selected = await svc.store(actor, false, (s) => {
@@ -67,7 +67,7 @@ export async function startSocialConnect(actor: Actor, input: unknown, origin: s
   await svc.put(digest(platform, nonce, method), actor);
   return { authUrl: target.href, nonce };
 }
-export async function finishSocialConnect(subject: string, url: URL, cookieNonce: string | undefined, svc = defaults) {
+export async function finishSocialConnect(subject: string, url: URL, cookieNonce: string | undefined, svc = connectServices) {
   const platform = connectPlatform(url.searchParams.get("signal_platform"));
   const methodParam = url.searchParams.get("signal_method");
   const method = platform === "instagram" ? loginMethod(methodParam || "facebook_login") : undefined;

@@ -1,3 +1,4 @@
+import {startAdsConnect,finishAdsConnect} from "../../../lib/ads-connect";
 import {publicStrategy,publicPlanResult} from "../../../lib/public-strategy";
 import {reviewNotifications} from "../../../lib/review-flow";
 import {socialUrl} from "../../../lib/social-routing";
@@ -246,6 +247,7 @@ async function handler(req: Request, context: Context) {
         throw new AppError(400, "お知らせの形式を確認してください。");
       return NextResponse.json({ notice: await manageNotice(subject, input) });
     }
+    if(route==="ads/callback"&&req.method==="GET") {const subject=await sessionSubject(),jar=await cookies();let destination=new URL("/instagram/insight/ads?adsConnection=failed",process.env.APP_URL||url.origin);try{const result=await finishAdsConnect(subject,url,jar.get("signal-ads-connect")?.value,undefined,await hasKagimoSession()?(await readKagimoSession()).workspaces:undefined);jar.set("signal-workspace",result.workspaceId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/"});destination=new URL(`/instagram/insight/ads?${new URLSearchParams({account:result.accountId,adsConnection:result.status})}`,process.env.APP_URL||url.origin);}catch{/* Never display provider errors or callback credentials. */}finally{jar.delete("signal-ads-connect")}return NextResponse.redirect(destination);}
     if (route === "connections/callback" && req.method === "GET") {
       const subject = await sessionSubject();
       const jar = await cookies();
@@ -262,6 +264,7 @@ async function handler(req: Request, context: Context) {
     const a = await actor();
     if (req.method === "POST") originCheck(req);
     if(a.authAt&&['disconnect','oauth/start','oauth/connect','integrations/zernio','connections/start'].includes(route)&&Date.now()-Date.parse(a.authAt)>600000)throw new AppError(401,'kagimo.でもう一度本人確認してください');
+    if(route==="instagram/ads-connect"&&req.method==="POST"){if(a.authAt&&Date.now()-Date.parse(a.authAt)>600000)throw new AppError(401,"kagimoでもう一度本人確認してください");const result=await startAdsConnect(a,(await req.json()).accountId,process.env.APP_URL||url.origin);(await cookies()).set("signal-ads-connect",result.nonce,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/",maxAge:600});return NextResponse.json({authUrl:result.authUrl});}
     if (route.startsWith("instagram/") && req.method === "POST") {
       const input = await req.json();
       if (!input || typeof input !== "object" || Array.isArray(input))
