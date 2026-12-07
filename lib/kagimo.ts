@@ -1,6 +1,6 @@
 import {assertWorkspaceContract} from './kagimo-contract';
 import {mappedIdentity,currentGrants} from './kagimo-identity';
-import {kagimoClient,kagimoSettings,exchangeKagimo} from './kagimo-oidc';
+import {kagimoClient,kagimoSettings,exchangeKagimo,kagimoLoginParameters} from './kagimo-oidc';
 import * as oidc from 'openid-client';
 import {createHash,randomBytes} from 'node:crypto';
 import {cookies} from 'next/headers';
@@ -29,33 +29,44 @@ export async function startKagimo(){
  await database().query('INSERT INTO signal_identity.login_flows(state_hash,browser_hash,verifier_encrypted,nonce) VALUES($1,$2,$3,$4)',[digest(state),digest(browser),await protect(verifier),nonce]);
  jar.set('signal-kagimo-flow',browser,{...options(),maxAge:600});
  return oidc.buildAuthorizationUrl(config,{redirect_uri:s.callback,scope:'openid profile email offline_access',state,nonce,
- code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256',prompt:'login consent',max_age:'0'});
+ code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256',...kagimoLoginParameters()});
 }
 type Database=Pick<Pool,'query'|'connect'>;
 export async function finishKagimo(request:Request){
  if(!kagimoEnabled())throw new AppError(404,'kagimo.ログインは有効になっていません。');
+ let stage='settings';
+ try {
  const s=kagimoSettings(),url=new URL(request.url),jar=await cookies();
  // Framework-internal host names do not override the configured public callback URL.
  const callback=new URL(s.callback);callback.search=url.search;
  const browser=jar.get('signal-kagimo-flow')?.value;const state=callback.searchParams.get('state');
  if(!browser||!state)throw new AppError(400,'ログイン要求を確認できません。');
+ stage='flow';
  const flow=(await database().query(`DELETE FROM signal_identity.login_flows WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING *`,[digest(state),digest(browser)])).rows[0];
  jar.delete('signal-kagimo-flow');if(!flow)throw new AppError(400,'ログイン要求の有効期限が切れました。');
+ stage='discovery';
  const config=await kagimoClient();
+ stage='exchange';
  const {tokens,claims,user,email,authTime,accessToken,refreshToken}=await exchangeKagimo(config,callback,{verifier:await reveal(flow.verifier_encrypted),state,nonce:flow.nonce});
+ stage='pilot';
  if(!await pilotSubjectAllowed(claims.sub))throw new AppError(403,'このアカウントはログイン連携の対象外です');
+ stage='identity';
  const identity=await mappedIdentity(s.issuer,claims.sub,email,user.organizations);
+ stage='contract';
  await assertWorkspaceContract(identity.workspaces[0].id);
+ stage='encrypt';
  const token=random();const [access,refresh]=await Promise.all([protect(accessToken),protect(refreshToken)]);
  const expires=new Date(Math.min(Date.now()+12*3600_000,authTime*1000+12*3600_000));
  const accessExpires=new Date(Date.now()+Math.min(tokens.expires_in||600,600)*1000);
  const previous=jar.get('signal-kagimo-session')?.value;
  if(previous)await database().query('UPDATE signal_identity.sessions SET revoked_at=now() WHERE token_hash=$1',[digest(previous)]);
+ stage='session';
  await database().query(`INSERT INTO signal_identity.sessions(token_hash,issuer,subject,auth_subject,email,workspaces,access_encrypted,refresh_encrypted,auth_at,expires_at,access_expires_at,check_after)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,LEAST($11,now()+interval '9 minutes'))`,[digest(token),s.issuer,claims.sub,identity.subject,email,JSON.stringify(identity.workspaces),access,refresh,new Date(authTime*1000),expires,accessExpires]);
  jar.set('signal-kagimo-session',token,{...options(),maxAge:Math.max(0,Math.floor((expires.getTime()-Date.now())/1000))});
  jar.set('signal-workspace',identity.workspaces[0].id,options());jar.delete('signal-session');
  return new URL('/dashboard',s.app);
+ }catch(error){const e=error as {name?:string;code?:string;message?:string;cause?:{code?:string}};const code=[e.code,e.cause?.code].find(v=>typeof v==='string'&&/^[A-Z0-9_]{3,64}$/.test(v));const reason=['auth_time','nonce','signature','state','PKCE','JWT','refresh','permission denied','invalid input syntax'].find(v=>e.message?.includes(v));console.error('kagimo_login_stage_failed',{stage,name:e.name,code,reason});throw error;}
 }
 export async function readKagimoSession(){
  const token=(await cookies()).get('signal-kagimo-session')?.value;if(!token)throw new AppError(401,'kagimo.でログインしてください。');

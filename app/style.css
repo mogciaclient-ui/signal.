@@ -2018,13 +2018,13 @@ td:first-child {
 .login-card .invalid,.login-message { font-size:12px; line-height:1.8; margin:0 0 14px; }
 .login-invitation { font-size:11px; color:#555; line-height:1.9; margin:17px 0 0; }
 .login-panel > .button { margin-top:14px; }
-.login-qr-pending { text-align:center; }
-.login-qr-pending h2 { font-size:22px; }
-.login-qr-placeholder { width:180px; height:180px; border:1px solid var(--line); background:#fafafa; margin:24px auto 18px; display:grid; place-items:center; }
-.login-qr-placeholder img { width:64px; opacity:.4; }
-.login-qr-pending strong { display:block; font-size:18px; }
-.login-qr-pending p { font-size:12px; line-height:2; color:#555; margin:14px 0 24px; }
-.login-qr-pending .button { font-size:12px; }
+ .login-qr-pending { text-align:left; padding:4px 0 0; }
+.login-qr-pending h2 { font-size:24px; }
+.login-qr-symbol { width:56px; height:56px; display:grid; place-items:center; background:#fff4e8; color:#292929; margin-bottom:22px; }
+.login-qr-symbol svg { width:36px; height:36px; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.login-qr-pending p { font-size:13px; line-height:1.9; color:#666; margin:12px 0 26px; }
+.login-qr-pending .button { display:flex; width:100%; min-height:46px; justify-content:center; gap:12px; font-size:15px; }
+.login-qr-provider { display:block; margin-top:16px; text-align:center; font-size:11px; color:#888; }
 .login-footer { display:flex; justify-content:space-between; align-items:center; gap:20px; font-size:11px; color:#555; margin-top:auto; }
 .login-footer nav { display:flex; flex-wrap:wrap; gap:20px; }
 .login-footer a { text-decoration:underline; }
