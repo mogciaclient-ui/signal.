@@ -52,3 +52,13 @@ test('deleted plan removes its uncreated calendar slots and events while actual 
  const board=dashboardBoard(state,accountId,now);
  assert.equal(board.calendar.length,1);assert.equal(board.calendar[0].postId,actual.id);assert.equal(board.next,null);assert.equal(board.calendarEvents.length,0);
 });
+
+test('stories remain available for analysis but do not enter the posting calendar or next-post card',()=>{
+ const s=seed(),id=s.accounts[0].id,base=s.posts[0];s.workspace.strategies=[];
+ s.posts=[{...base,id:'story-published',accountId:id,placement:'story',status:'published',publishedAt:'2026-12-04T11:00:00Z'},
+ {...base,id:'story-scheduled',accountId:id,placement:'story',status:'scheduled',publishedAt:null,scheduledAt:'2026-12-18T11:00:00Z'},
+ {...base,id:'feed',accountId:id,placement:undefined,status:'published',publishedAt:'2026-12-04T11:00:00Z'}];
+ const b=dashboardBoard(s,id,now);
+ assert.deepEqual(b.calendar.map(p=>p.postId),['feed']);assert.equal(b.next,null);
+ assert.ok(b.chart.some(p=>p.id==='story-published'));assert.equal(s.posts.length,3);
+});

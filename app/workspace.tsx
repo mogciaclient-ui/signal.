@@ -2000,7 +2000,8 @@ function localInput(value: string) {
     .format(d)
     .replace(" ", "T");
 }
-function Calendar({ posts,plans }: { posts: Post[];plans:StrategyPlan[] }) {
+function Calendar({ posts:allPosts,plans }: { posts: Post[];plans:StrategyPlan[] }) {
+  const posts=allPosts.filter(p=>p.placement!=="story");
   const [offset, setOffset] = useState(0);
   const today = new Date(day(new Date())+"T12:00:00");
   const d = new Date(today.getFullYear(), today.getMonth() + offset, 1);
