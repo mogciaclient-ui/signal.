@@ -721,7 +721,7 @@ export default function Workspace() {
               {pathname === "/dashboard" && (
                 <>
                   {(posts.some(p=>p.status==="failed") || account?.status!=="connected") && <div className="dashboard-notice" role="status">{account?.status!=="connected"?<Link className="button primary" href="/settings">アカウントの接続を確認 →</Link>:<Link className="button primary" href="/studio/posts">公開できなかった投稿が{posts.filter(p=>p.status==="failed").length}件あります →</Link>}</div>}
-                  <DashboardOverview key={`${data.workspace.id}-${accountId}`} accountId={accountId}/>
+                  <DashboardOverview key={`${data.workspace.id}-${accountId}`} accountId={accountId} stateVersion={data}/>
                 </>
               )}
 

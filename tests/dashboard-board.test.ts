@@ -41,3 +41,14 @@ test('event dates are separate from posting dates, deduplicated and account scop
  const board=dashboardBoard(s,id,now);
  assert.equal(board.calendarEvents.length,1);assert.equal(board.calendarEvents[0].date,'2026-12-11');assert.equal(board.calendarEvents[0].title,'交流会');assert.equal(board.calendar.length,0);assert.equal(board.next,null);assert.ok(board.stages.every(s=>s.count===0));
 });
+
+test('deleted plan removes its uncreated calendar slots and events while actual posts remain',()=>{
+ const state=seed(),accountId=state.accounts[0].id,actual={...state.posts[0],accountId,status:'published' as const,publishedAt:'2026-12-04T11:00:00Z'};
+ state.posts=[actual];state.metrics=[];
+ const plan:ReturnType<typeof blankStrategy>={...blankStrategy('2026-12'),accountId,updatedAt:new Date(now).toISOString(),slots:[{id:'removed-slot',date:'2026-12-18',time:'20:00',theme:'team',title:'削除した計画の予定',format:'image' as const,note:''}]};
+ state.workspace.strategies=[plan];
+ assert.equal(dashboardBoard(state,accountId,now).calendar.length,2);
+ plan.deletedAt=new Date(now).toISOString();
+ const board=dashboardBoard(state,accountId,now);
+ assert.equal(board.calendar.length,1);assert.equal(board.calendar[0].postId,actual.id);assert.equal(board.next,null);assert.equal(board.calendarEvents.length,0);
+});
