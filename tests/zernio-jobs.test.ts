@@ -434,3 +434,17 @@ test("Instagram reels use video publishing with revision approval and reject inv
  const oversized=saveDraft(f.s,actor,{accountId:f.account.id,format:"video",media:[{...media,size:101*1024*1024}]});
  assert.throws(()=>transition(f.s,actor,oversized.id,"submit",oversized.version),/動画/);
 });
+
+test('sync refreshes expiring imported image URLs without duplicating posts or restoring retired uploads',()=>{
+ const f=fixture('instagram');
+ const row={status:'published',publishedAt:'2026-12-04T11:00:00Z',platform:'instagram',content:'Photo',platforms:[{platform:'instagram',accountId:f.account.zernio!.accountId,status:'published',platformPostId:'refresh-image'}],mediaItems:[{type:'image',url:'https://media.example.com/old.jpg'}]};
+ mergeZernioAnalytics(f.s,f.account,[row],undefined);
+ const post=f.s.posts.find(p=>p.externalId==='refresh-image')!,id=post.id,mediaId=post.media[0].id;
+ post.classification={topic:'team',purpose:'awareness',revision:1,source:'manual',at:new Date().toISOString()};
+ row.mediaItems[0].url='https://media.example.com/fresh.jpg';
+ assert.equal(mergeZernioAnalytics(f.s,f.account,[row],undefined).imported,0);
+ assert.equal(post.id,id);assert.equal(post.media[0].id,mediaId);assert.equal(post.media[0].url,row.mediaItems[0].url);assert.equal(post.classification.topic,'team');
+ row.mediaItems=[];mergeZernioAnalytics(f.s,f.account,[row],undefined);assert.equal(post.media[0].url,'https://media.example.com/fresh.jpg');
+ post.source='signal';post.media[0].path='workspaces/owned.jpg';post.media[0].removedAt=new Date().toISOString();delete post.media[0].url;
+ row.mediaItems=[{type:'image',url:'https://media.example.com/new.jpg'}];mergeZernioAnalytics(f.s,f.account,[row],undefined);assert.equal(post.media[0].url,undefined);
+});

@@ -1,3 +1,5 @@
+import {dispatchDailySync,dispatchWorkspaceSync,syncDay} from "../../../lib/daily-sync";
+import {verifyJobRequest} from "../../../lib/auth";
 import {instagramAccountInsights} from "../../../lib/instagram-account-insights";
 import {zernioRequest as accountInsightsRequest} from "../../../lib/zernio";
 import {saveSiteTracking,startTrackingTest,trackingAccount,trackingCapability,publicTracking} from "../../../lib/site-tracking";
@@ -155,8 +157,25 @@ async function handler(req: Request, context: Context) {
       return NextResponse.json({ ok: true });
     }
     if (parts[0] === "jobs") {
+      if(parts[1] === "sync-all") {
+        await verifyJobRequest(req);
+        if(req.method !== "POST")throw new AppError(405,"POSTが必要です。");
+        const query=new URL(req.url).searchParams;
+        return NextResponse.json(await dispatchDailySync(query.get("after"),syncDay(query.get("day"))));
+      }
       const a = await jobActor(req);
       if (req.method !== "POST") throw new AppError(405, "POSTが必要です。");
+      if(parts[1] === "sync-workspace") {
+        const result=await dispatchWorkspaceSync(a,syncDay(new URL(req.url).searchParams.get("day")));
+        const mediaCleanup=result.queued ? await cleanupMedia(a) : null;
+        const reports=result.queued && jstDay().endsWith("-01") ? await prepareMonthlyReports(a) : null;
+        return NextResponse.json({...result,mediaCleanup,reports});
+      }
+      if(parts[1] === "sync-account" && parts[2]) {
+        const active=await withState(a,false,s=>s.accounts.some(x=>x.id===parts[2]&&x.status==="connected"&&!x.replacedBy&&publishingAvailable(x)));
+        if(!active)return NextResponse.json({skipped:true});
+        return NextResponse.json(await runSync(a,parts[2]));
+      }
       if (parts[1] === "publish" && parts[2])
         return NextResponse.json(await runPublish(a, parts[2]));
       if(parts[1]==="strategy"&&parts[2])return NextResponse.json(await runGeneration(a,parts[2]));

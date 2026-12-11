@@ -328,6 +328,11 @@ export async function runSync(actor: Actor, accountId: string) {
           s.posts.push(p);
         } else {
           p.permalink = external.permalink || p.permalink;
+          if (p.source === "external" && external.media_url?.startsWith("https://") &&
+              !p.media.some(m => m.removedAt || !m.path.startsWith("external/"))) {
+            p.media = [{id:p.media[0]?.id || crypto.randomUUID(),path:`external/${external.id}`,
+              url:external.media_url,mime:external.media_type === "VIDEO" ? "video/mp4" : "image/jpeg",width:0,height:0}];
+          }
         }
       }
     });

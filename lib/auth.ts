@@ -85,7 +85,7 @@ export function originCheck(req: Request) {
   if (!origin || origin !== expected)
     throw new AppError(403, "このリクエストは許可されていません。");
 }
-export async function jobActor(req: Request): Promise<Actor> {
+export async function verifyJobRequest(req: Request): Promise<void> {
   if (!process.env.JOB_AUDIENCE || !process.env.JOB_SERVICE_ACCOUNT)
     throw new AppError(503, "ジョブ実行環境が未設定です。");
   const bearer = req.headers.get("authorization");
@@ -102,6 +102,9 @@ export async function jobActor(req: Request): Promise<Actor> {
   } catch {
     throw new AppError(403, "ジョブの認証に失敗しました。");
   }
+}
+export async function jobActor(req: Request): Promise<Actor> {
+  await verifyJobRequest(req);
   const id = new URL(req.url).searchParams.get("workspace");
   if (!id || !/^[-a-f0-9]{36}$/i.test(id))
     throw new AppError(400, "workspaceが必要です。");

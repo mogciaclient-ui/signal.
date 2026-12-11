@@ -155,6 +155,20 @@ export function mergeZernioAnalytics(
       imported++;
     }
     if (post.status !== "published" || post.deletedAt) continue;
+    // Provider media URLs expire. Refresh imported media on every sync, while
+    // keeping uploaded assets and retention tombstones untouched.
+    const urls = row.mediaItems?.length ? row.mediaItems : row.thumbnailUrl ? [{url:row.thumbnailUrl,type:"image"}] : [];
+    if (post.source === "external" && !post.media.some(m => m.removedAt || !m.path.startsWith("external/"))) {
+      const fresh = urls.slice(0,10).filter(m => m.url?.startsWith("https://")).map((m,i) => ({
+        id:post.media[i]?.id || crypto.randomUUID(),
+        path:`external/${account.id}/${encodeURIComponent(nativeId)}/${i}`,
+        url:m.url, mime:m.type === "video" ? "video/mp4" : "image/jpeg",
+        width:post.media[i]?.width || 1080,height:post.media[i]?.height || 1080,
+      }));
+      if(fresh.length) post.media = fresh;
+    }
+    post.permalink = target?.platformPostUrl || row.platformPostUrl || post.permalink;
+
     const values = target?.analytics || row.analytics;
     const syncStatus = target?.syncStatus || row.syncStatus;
     if (values && syncStatus === "synced")
