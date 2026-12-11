@@ -115,3 +115,33 @@ test("daily metric retries overwrite rather than double count; unavailable remai
   );
   assert.equal(saveRate([], s.posts[0].id), null);
 });
+test('draft theme is saved with a server-owned classification revision and preserved on unrelated edits',()=>{
+ const s=seed(),p=s.posts.find(p=>p.status==='draft')!,a=actor('editor');
+ const saved=saveDraft(s,a,{...p,topic:'社員の雰囲気'},p.version);
+ assert.equal(saved.classification?.topic,'社員の雰囲気');assert.equal(saved.classification?.source,'manual');assert.equal(saved.classification?.revision,1);
+ const next=saveDraft(s,a,{...saved,caption:'文章だけ変更'},saved.version);
+ assert.deepEqual(next.classification,saved.classification);
+ const changed=saveDraft(s,a,{...next,topic:'地域とのつながり'},next.version);
+ assert.equal(changed.classification?.revision,2);assert.equal(changed.classification?.topic,'地域とのつながり');
+ assert.throws(()=>saveDraft(s,a,{...changed,topic:'あ'.repeat(81)},changed.version));
+});
+
+test('only management can waive required approval per post; optional posts schedule directly',()=>{
+ const s=seed(),base=s.posts.find(p=>p.status==='draft')!;
+ const input={...base,scheduledAt:'2099-01-01T12:00:00Z',approvalRequired:false};
+ assert.throws(()=>saveDraft(s,actor('editor'),input,base.version),/承認設定/);
+ const direct=saveDraft(s,actor('operator'),input,base.version);
+ assert.equal(direct.approvalRequired,false);
+ transition(s,actor('operator'),direct.id,'schedule',direct.version);
+ assert.equal(direct.status,'scheduled');
+ const revised=saveDraft(s,actor('admin'),{...direct,approvalRequired:true},direct.version);
+ assert.equal(revised.approvalRequired,true);
+ assert.throws(()=>transition(s,actor('operator'),revised.id,'schedule',revised.version),/承認/);
+ assert.throws(()=>saveDraft(s,actor('editor'),{...revised,approvalRequired:false},revised.version),/承認設定/);
+});
+test('caption accepts five hashtags and rejects six on save',()=>{
+ const s=seed(),base=s.posts.find(p=>p.status==='draft')!;
+ const post=saveDraft(s,actor('editor'),{...base,caption:'#a #b #c #d #e'},base.version);
+ assert.equal(post.caption,'#a #b #c #d #e');
+ assert.throws(()=>saveDraft(s,actor('editor'),{...post,caption:'#a #b #c #d #e #f'},post.version),/5個/);
+});

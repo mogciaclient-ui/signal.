@@ -1,4 +1,5 @@
 "use client";
+import {AIRobotIcon} from "../components/AIRobotIcon";
 import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import { aiApi, useAIConfig } from "./ai-client";
@@ -65,10 +66,10 @@ export default function AIVideoScript({
       <div className="section-title">
         <button
           type="button"
-          className="button"
+          className="button primary"
           disabled={disabled || busy || !title.trim() || !config?.ready}
           onClick={generate}
-        >
+        ><AIRobotIcon/>
           {busy ? <SignalLoader size="inline" /> : "撮影前の台本をAIでつくる"}
         </button>
       </div>

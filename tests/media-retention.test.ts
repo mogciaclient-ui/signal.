@@ -42,3 +42,8 @@ test("Downloads require a workspace-owned media reference and keep outside URLs 
  assert.throws(()=>downloadMedia(s,{...actor,workspaceId:crypto.randomUUID()},p.id,p.media[0].id),/アクセス/);
  p.media[0].path="external/unowned";assert.throws(()=>downloadMedia(s,actor,p.id,p.media[0].id),/見つかりません/);
 });
+
+test('an image used by a saved ad remains available for historical review',()=>{
+ const {s,p}=fixture();s.accounts[0].adsPlans=[{id:crypto.randomUUID(),cover:p.media[0]} as import('../lib/ads-plan').AdsPlan];
+ assert.deepEqual(retentionCandidates(s,now),[]);
+});

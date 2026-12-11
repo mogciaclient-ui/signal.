@@ -1,0 +1,131 @@
+import {instagramAccountInsights} from "./instagram-account-insights";
+import {zernioSettings} from "./zernio-settings";
+import {dashboardData} from "./dashboard";
+import {createHash} from "node:crypto";
+import {saveStrategy,deleteStrategy} from "./strategy";
+import {findAccountPlan,plansForAccount} from "./accounts";
+import {publicStrategy} from "./public-strategy";
+import {AppError,type Actor,type StrategyPlan,type State} from "./model";
+/** Development-only bridge. Never forwards arbitrary URLs or write operations. */
+const origin = 'https://signal-tool.com';
+const reads = new Set(['public-config', 'access', 'state', 'dashboard', 'notifications', 'reports', 'reports/settings', 'ai/strategy-job', 'ai/config', 'instagram/account-insights']);
+const readPosts = new Set(['instagram/ad-accounts','instagram/ad-report']);
+const sessionCookies = new Map([['signal-session', 'signal-preview-session'], ['signal-workspace', 'signal-preview-workspace']]);
+// Local-only plan edits expire with the development process/session. No upstream writes.
+const strategyOverlays=new Map<string,{at:number;plans:Map<string,{accountId:string;plan:StrategyPlan}>}>();
+function overlayState(state:State,session:string){
+ if(!session)return null;
+ const key=createHash('sha256').update(session+'\0'+state.workspace.id).digest('hex');
+ for(const [id,value]of strategyOverlays)if(value.at<Date.now()-86400000)strategyOverlays.delete(id);
+ const overlay=strategyOverlays.get(key);
+ for(const item of overlay?.plans.values()||[]){const old=findAccountPlan(state,item.plan.month,item.accountId)||plansForAccount(state,item.accountId,true).find(p=>p.month===item.plan.month);state.workspace.strategies=[...(state.workspace.strategies||[]).filter(p=>p!==old),structuredClone(item.plan)];}
+ return key;
+}
+export function previewEnabled(env = process.env) {
+  return env.NODE_ENV === 'development' && env.SIGNAL_READONLY_PREVIEW === '1';
+}
+export async function localPreview(req: Request, fetcher: typeof fetch = fetch): Promise<Response> {
+  const url = new URL(req.url);
+  const json = (body: unknown, status = 200) => Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
+  if (!['localhost', '127.0.0.1'].includes(url.hostname) || req.headers.get('sec-fetch-site') === 'cross-site') return json({error: 'ローカルからのみ利用できます'}, 403);
+  const path = url.pathname.slice('/api/'.length);
+  const localStrategy=req.method==='POST'&&['strategy','strategy/delete'].includes(path);
+  const login = path === 'session' && req.method === 'POST';
+  const readPost = req.method === 'POST' && readPosts.has(path);
+  const select = path === 'workspaces/select' && req.method === 'POST';
+  // Next.js may normalize req.url to localhost while the browser uses 127.0.0.1.
+  // Validate the browser-facing Host, retaining an exact origin and port match.
+  const host = req.headers.get('host') || url.host;
+  const localHost = /^(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(host);
+  const browserOrigin = `${url.protocol}//${host}`;
+  if (!localHost || ((login || select || readPost || localStrategy) && req.headers.get('origin') !== browserOrigin)) return json({error: 'このリクエストは許可されていません'}, 403);
+  if (!(req.method === 'GET' && reads.has(path)) && !login && !select && !readPost && !localStrategy) return json({error: 'ローカルでは閲覧のみ利用できます。保存・削除・投稿・同期は本番へ送信しません'}, 403);
+  const cookie = req.headers.get('cookie') || '';
+  const cookieValues = new Map(cookie.split(';').map(s => {const i=s.indexOf('=');return [s.slice(0,i).trim(),s.slice(i+1)];}));
+  const headers = new Headers({'Accept': 'application/json'});
+  const forwardedCookies = [...sessionCookies].flatMap(([remote, local]) => {
+    const value = cookieValues.get(local);
+    return value && /^[A-Za-z0-9._~-]+$/.test(value) ? [`${remote}=${value}`] : [];
+  });
+  if (forwardedCookies.length) headers.set('Cookie', forwardedCookies.join('; '));
+  let body: string | undefined;
+  if (login || select || readPost || localStrategy) {
+    const maxBody=localStrategy?256000:16384;
+    if (Number(req.headers.get('content-length')) > maxBody) return json({error: 'リクエストが大きすぎます'}, 413);
+    const raw = await req.text();
+    if (raw.length > maxBody) return json({error: 'リクエストが大きすぎます'}, 413);
+    try {
+      const input = JSON.parse(raw);
+      if(localStrategy&&input&&typeof input==='object'&&!Array.isArray(input))body=JSON.stringify(input);
+      if (login && typeof input.idToken === 'string' && input.idToken.length <= 12000) body = JSON.stringify({idToken: input.idToken});
+      if (select && typeof input.workspaceId === 'string' && /^[a-f0-9-]{36}$/i.test(input.workspaceId)) body = JSON.stringify({workspaceId: input.workspaceId});
+      if (readPost && input && typeof input === 'object' && typeof input.accountId === 'string') {
+        const keys=path==='instagram/ad-accounts'?['accountId']:['accountId','adAccountId','fromDate','toDate','cursor'];
+        const safe=Object.fromEntries(keys.filter(key=>typeof input[key]==='string'&&input[key].length<=2000).map(key=>[key,input[key]]));
+        if(safe.accountId)body=JSON.stringify(safe);
+      }
+
+    } catch { /* Return only a safe input error. */ }
+    if (!body) return json({error: 'ログイン情報・表示先を確認してください'}, 400);
+    headers.set('Content-Type', 'application/json');
+    headers.set('Origin', origin);
+  }
+  try {
+    const upstreamPath = localStrategy||['dashboard', 'instagram/account-insights'].includes(path) ? 'state' : path;
+    const upstreamQuery = ['dashboard', 'instagram/account-insights'].includes(path) ? '' : url.search;
+    const response = await fetcher(`${origin}/api/${upstreamPath}${upstreamQuery}`, {method: localStrategy?'GET':req.method, headers, body:localStrategy?undefined:body, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000)});
+    if (!response.headers.get('content-type')?.includes('application/json')) return json({error: '本番のデータ取得に失敗しました'}, 502);
+    let data = await response.text();
+    if (data.length > 20 * 1024 * 1024) return json({error: '取得データが大きすぎます'}, 502);
+    if(response.ok&&(localStrategy||['state','dashboard','instagram/account-insights'].includes(path))){
+      const state=JSON.parse(data) as State&{role:Actor['role']};
+      if(state.workspace&&Array.isArray(state.accounts)){
+        const overlayKey=overlayState(state,cookieValues.get('signal-preview-session')||'');
+        if(localStrategy){
+          if(!overlayKey||!['admin','owner','editor','operator'].includes(state.role))return json({error:'計画を変更する権限がありません'},403);
+          try{
+            const input=JSON.parse(body!);if(typeof input.accountId!=='string')throw new AppError(400,'SNSアカウントを選択してください');const actor:Actor={subject:'local-preview',workspaceId:state.workspace.id,role:state.role};
+            const plan=path==='strategy/delete'?deleteStrategy(state,actor,input):saveStrategy(state,actor,input);
+            if(!strategyOverlays.has(overlayKey)&&strategyOverlays.size>=50)strategyOverlays.delete(strategyOverlays.keys().next().value!);
+            const entry=strategyOverlays.get(overlayKey)||{at:Date.now(),plans:new Map()};
+            entry.at=Date.now();entry.plans.set(input.accountId+':'+plan.month,{accountId:input.accountId,plan:structuredClone(plan)});strategyOverlays.set(overlayKey,entry);
+            return json(path==='strategy/delete'?{ok:true,localOnly:true}:{plan:publicStrategy(plan),localOnly:true});
+          }catch(error){return json({error:error instanceof AppError?error.message:'計画の変更を確認してください'},error instanceof AppError?error.status:400)}
+        }
+        data=JSON.stringify(state);
+      }else if(localStrategy)return json({error:'ワークスペースを読み込めませんでした'},502);
+    }
+    if (path === 'instagram/account-insights' && response.ok) {
+      const state = JSON.parse(data) as State;
+      const account = state.accounts?.find(a => a.id === url.searchParams.get('accountId'));
+      if (!account) return json({error: '表示するSNSアカウントを選択してください'}, 403);
+      const key = zernioSettings().key;
+      if (!key) return json({error: 'SNS分析の接続設定がありません'}, 503);
+      try {
+        const result = await instagramAccountInsights(account, url.searchParams.get('month') || '', async <T>(route:string) => {
+          const r = await fetcher(`https://zernio.com/api/v1/${route}`, {headers:{Authorization:`Bearer ${key}`},method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
+          if (!r.ok) throw new Error('provider');
+          return await r.json() as T;
+        });
+        return json(result);
+      } catch { return json({error: 'アカウント全体の指標を取得できませんでした。接続権限・取得期間を確認してください'}, 502); }
+    }
+    if (path === 'dashboard' && response.ok) {
+      const state = JSON.parse(data) as State;
+      const accountId = url.searchParams.get('accountId') || '';
+      if (!state.accounts?.some(account => account.id === accountId)) return json({error: '表示するSNSアカウントを選択してください'}, 400);
+      data = JSON.stringify(dashboardData(state, {subject: 'local-preview', workspaceId: state.workspace.id, role: 'viewer'}, accountId));
+    }
+    if (path === 'ai/config' && response.ok) data = JSON.stringify({...JSON.parse(data), ready: false, readOnly: true});
+    // Do not pass through upstream headers, cookies or redirects wholesale.
+    const result = new Response(data, {status: response.status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
+    if ((login || select) && response.ok) {
+      for (const value of response.headers.getSetCookie()) {
+        const first = value.split(';')[0]; const index = first.indexOf('=');
+        const local = sessionCookies.get(first.slice(0, index));
+        if (local) result.headers.append('Set-Cookie', `${local}=${first.slice(index+1)}; Path=/; HttpOnly; SameSite=Strict`);
+      }
+    }
+    return result;
+  } catch { return json({error: '本番に接続できませんでした。時間をおいて再度お試しください'}, 502); }
+}

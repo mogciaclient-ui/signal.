@@ -1,3 +1,4 @@
+import {workspaceAccountLimits} from "./account-limit-service";
 import {workspaceContract,requireContract,holdPreviousReservations,stampReservations,requireAccountLimit} from './kagimo-contract';
 import {intersectRole} from "./kagimo-policy";
 import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
@@ -88,11 +89,15 @@ export async function withState<T>(
     );
     if (!workspace.rows[0])
       throw new AppError(404, "ワークスペースが見つかりません。");
+    const capacity=contract?{limits:contract.limits}:await workspaceAccountLimits(actor.workspaceId,{env:process.env,fetch,db:()=>client});
+    const accountLimits=capacity?.limits||contract?.limits;
     const state: State = {
       workspace: {
         id: actor.workspaceId,
         name: workspace.rows[0].name,
         approvalRequired: workspace.rows[0].approval_required,
+        ...(accountLimits?{accountLimits}:{}),
+        ...(capacity?.error?{accountLimitError:capacity.error}:{}),
         strategies: workspace.rows[0].strategies || [],
         ...(workspace.rows[0].common_profile ? {profile:workspace.rows[0].common_profile} : {}),
       },
@@ -119,7 +124,7 @@ export async function withState<T>(
     holdPreviousReservations(state,contract);
     const reservationBefore=structuredClone(state);
     const result = await operation(state);
-    if(mutate){stampReservations(reservationBefore,state,contract,actor.system);requireAccountLimit(reservationBefore,state,contract);}
+    if(mutate){stampReservations(reservationBefore,state,contract,actor.system);requireAccountLimit(reservationBefore,state,accountLimits?{limits:accountLimits}:null);}
     if (mutate && before !== JSON.stringify(state))
       await persist(client, actor.workspaceId, JSON.parse(before), state);
     await client.query("COMMIT");

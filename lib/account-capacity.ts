@@ -1,0 +1,5 @@
+import {AppError,type State} from './model';
+import {accountPlatform,platformNames,type SocialPlatform} from './accounts';
+export const platformLimitKeys={instagram:'instagram_accounts',facebook:'facebook_accounts',tiktok:'tiktok_accounts'} as const;
+export function accountUsage(state:Pick<State,'accounts'>){const accounts=state.accounts.filter(a=>!a.replacedBy);return {sns_accounts:accounts.length,instagram_accounts:accounts.filter(a=>accountPlatform(a)==='instagram').length,facebook_accounts:accounts.filter(a=>accountPlatform(a)==='facebook').length,tiktok_accounts:accounts.filter(a=>accountPlatform(a)==='tiktok').length};}
+export function assertAccountCapacity(state:State,platform:SocialPlatform){const limits=state.workspace.accountLimits;if(!limits)return;const usage=accountUsage(state),key=platformLimitKeys[platform];if(limits[key]!==undefined&&limits[key]!==null&&usage[key]>=limits[key]!)throw new AppError(403,`${platformNames[platform]}の接続枠がいっぱいです。kagimoの契約設定を確認してください`);if(limits.sns_accounts!==undefined&&limits.sns_accounts!==null&&usage.sns_accounts>=limits.sns_accounts)throw new AppError(403,'SNS接続数が契約上限に達しています');}

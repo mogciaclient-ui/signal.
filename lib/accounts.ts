@@ -21,10 +21,11 @@ export function directInstagram(account?: Account) {
 export function plansForAccount(
   state: Pick<State, "workspace" | "accounts">,
   accountId?: string,
+  includeDeleted = false,
 ): StrategyPlan[] {
   const legacyOwner =
     state.accounts.find((a) => directInstagram(a))?.id || state.accounts[0]?.id;
-  return (state.workspace.strategies || []).filter((p) => !p.profileLedger && !p.reportLedger).filter((p) =>
+  return (state.workspace.strategies || []).filter((p) => !p.profileLedger && !p.reportLedger && (includeDeleted || !p.deletedAt)).filter((p) =>
     p.accountId
       ? p.accountId === accountId
       : !accountId || accountId === legacyOwner,

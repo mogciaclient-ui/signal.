@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+
 import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import Link from "next/link";
@@ -33,10 +35,10 @@ export default function Login({
   return (
     <main className="login-page">
       <Link className="brand login-brand" href="/" aria-label="Signal. ホーム">
-        <img src="/signal-login-mark.svg" alt="" />
+        <Image src="/signal-login-mark.svg" alt=""  width={42} height={28} sizes="42px"/>
         <span>Signal<span className="login-dot">.</span></span>
       </Link>
-      <img className="login-wave" src="/signal-login-wave.svg" alt="" aria-hidden="true" />
+      <Image className="login-wave" src="/signal-login-wave.svg" alt="" aria-hidden="true"  width={1440} height={600} sizes="1440px"/>
       <div className="login-layout">
       <section className="login-intro" aria-label="Signalについて">
         <h1>Today<span>.</span></h1>
@@ -140,7 +142,7 @@ export default function Login({
           <div className="login-qr-symbol" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><g stroke="currentColor" strokeWidth="2.5"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="29" y="5" width="14" height="14" rx="2"/><rect x="5" y="29" width="14" height="14" rx="2"/></g><g fill="currentColor"><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="34" y="10" width="4" height="4" rx="1"/><rect x="10" y="34" width="4" height="4" rx="1"/><rect x="25" y="25" width="6" height="6" rx="1"/><rect x="37" y="25" width="6" height="6" rx="1"/><rect x="31" y="31" width="6" height="6" rx="1"/><rect x="25" y="37" width="6" height="6" rx="1"/></g><circle cx="40" cy="40" r="3" fill="#ff8a15"/></svg></div>
           <h2>スマホでログイン</h2>
           <p>QRコードを読み取って本人確認<br />完了すると、このPCでSignalが開きます</p>
-          <a className="button primary" href="/api/kagimo/start">QRコードを表示 <span aria-hidden="true">→</span></a>
+          <form action="/api/kagimo/start" method="get" className="auth-start-form"><button type="submit" className="button primary">QRコードを表示 <span aria-hidden="true">→</span></button></form>
           <small className="login-qr-provider">本人確認はkagimoで行います</small>
         </div>}
         </div>

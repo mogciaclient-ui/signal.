@@ -1,4 +1,5 @@
 "use client";
+import {SidebarIcon} from "../components/SidebarIcon";
 import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
 import type { CommentPost, Comment } from "../lib/instagram-engagement";
@@ -229,7 +230,7 @@ export default function InstagramComments({
     <section className="panel inbox-panel">
       <div className="section-title">
         <h2>コメントの管理</h2>
-        <button className="button" onClick={() => void load()} disabled={busy}>
+        <button className="button primary" onClick={() => void load()} disabled={busy}>
           {busy ? <SignalLoader size="inline" /> : loaded ? "更新する" : "コメントを取得"}
         </button>
       </div>
@@ -278,7 +279,7 @@ export default function InstagramComments({
           )}
         </div>
         <div className="inbox-thread">
-          {!selected && (busy ? <SignalLoader size="section" /> : <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true">✉</span><h3>投稿を選んでコメントを確認</h3><p>投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>)}
+          {!selected && (busy ? <SignalLoader size="section" /> : <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true"><SidebarIcon path="/inbox" fallback=""/></span><h3>投稿を選んでコメントを確認</h3><p>投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>)}
           {selected && (
             <>
               <div className="inbox-thread-header"><span className="eyebrow-label">SELECTED POST</span><h3 className="comment-thread-title">{selected.content.trim().split(/\r?\n/).find(Boolean) || "投稿へのコメント"}</h3><details className="inbox-caption"><summary>投稿本文を見る</summary><p className="comment-message">{selected.content}</p></details></div>

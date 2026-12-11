@@ -38,7 +38,7 @@ test("Draft deletion is versioned, role checked, retains audit records and rejec
 });
 test("No-event preference and conversion targets persist without creating invented results",()=>{
  const state=seed(),s=emptySelections("instagram");s.eventsEmpty=true;
- assert.equal(validateSelections(s,"instagram","2099-03").eventsEmpty,true);
+ assert.equal(validateSelections(s,"instagram").eventsEmpty,true);
  const p=saveStrategy(state,owner,{...blankStrategy("2099-03"),accountId:state.accounts[0].id,conversion:{action:"応募",target:5,actual:null}});
  assert.deepEqual(p.conversion,{action:"応募",target:5,actual:null});
  assert.throws(()=>saveStrategy(state,owner,{...p,conversion:{action:"応募",target:-1,actual:0}}),/目標/);

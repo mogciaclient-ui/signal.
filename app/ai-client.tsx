@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 export type AIConfig = {
+  readOnly?: boolean;
   ready: boolean;
   models: { strategy: string; rewrite: string; review: string; deep: string };
   usage: {

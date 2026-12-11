@@ -1,4 +1,5 @@
 "use client";
+import {AIRobotIcon} from "../components/AIRobotIcon";
 import AIRemaining from "./ai-remaining";
 import { SignalLoader } from "../components/SignalLoader";
 
@@ -38,7 +39,7 @@ export default function AIWriting({
       </label>
       <button
         type="button"
-        className="button"
+        className="button primary"
         disabled={busy || disabled || !text.trim() || !config?.ready}
         onClick={async () => {
           setBusy(true);
@@ -68,7 +69,7 @@ export default function AIWriting({
             setBusy(false);
           }
         }}
-      >
+      ><AIRobotIcon/>
         {busy ? <SignalLoader size="inline" /> : "AIで整える"}
       </button><AIRemaining/>
       {config && !config.ready && (

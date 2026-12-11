@@ -1,3 +1,4 @@
+import {kagimoSessionVerificationError} from "./session-errors";
 import {assertWorkspaceContract} from './kagimo-contract';
 import {mappedIdentity,currentGrants} from './kagimo-identity';
 import {kagimoClient,kagimoSettings,exchangeKagimo,kagimoLoginParameters} from './kagimo-oidc';
@@ -98,7 +99,7 @@ export async function validatedSession(tokenHash:string,db:Database=database(),s
   }
   await client.query('UPDATE signal_identity.sessions SET last_seen_at=now() WHERE token_hash=$1',[tokenHash]);await client.query('COMMIT');
   return {subject:row.auth_subject as string,authAt:new Date(row.auth_at),workspaces:row.workspaces as WorkspaceGrant[]};
- }catch(error){await client.query('ROLLBACK');if(error instanceof AppError)throw error;throw new AppError(401,'kagimo.への確認ができませんでした。もう一度ログインしてください。');}finally{client.release();}
+ }catch(error){await client.query('ROLLBACK');throw kagimoSessionVerificationError(error);}finally{client.release();}
 }
 export async function logoutKagimo(){
  const jar=await cookies(),token=jar.get('signal-kagimo-session')?.value;

@@ -1,17 +1,15 @@
 "use client";
-import {ColorChoices,TextChoices} from "./profile-choices";
-import {toneChoices,avoidChoices,actionChoices} from "../lib/brand-design";
+import {strategyGoalForPurpose} from "../lib/strategy-purpose";
+import {actionChoices} from "../lib/brand-design";
 import {useToastMessage} from "./toast";
 import { planWithProfile, initialProfilePlan, type BusinessProfile } from "../lib/business-profile";
 import {editorialSlots,monthDays,relatedPost,inheritPreviousInputs} from "../lib/editorial-plan";
 import {persistStrategyDraft,restoreStrategyDraft} from "../lib/strategy-drafts";
 import { SignalLoader } from "../components/SignalLoader";
 import StrategySelectionsForm from "./strategy-selections";
-import StrategyOutcomes from "./strategy-outcomes";
-import CampaignPlanner from "./campaign-planner";
-import { selectionBrief } from "../lib/strategy-selections";
-import type { Post,State } from "../lib/model";
-import { useEffect, useState } from "react";
+import { emptySelections, strategyCandidates, selectionBrief } from "../lib/strategy-selections";
+import {jstDay,type Post,type State} from "../lib/model";
+import { useEffect, useRef, useState } from "react";
 import { contentFor, formatLabel } from "../lib/social-content";
 import type { SocialPlatform } from "../lib/accounts";
 import StrategyAI from "./strategy-ai";
@@ -20,9 +18,7 @@ import type { StrategyPlan, StrategySlot } from "../lib/model";
 import { blankStrategy } from "../lib/strategy";
 
 export default function StrategyPlanner({
-  state,
   profile,
-  learning,
   workspaceId,
   plans,
   initialMonth,
@@ -32,8 +28,8 @@ export default function StrategyPlanner({
   accountId,
   onRefresh,
   canEdit,
-  connected,
   onSave,
+  onDelete,
   onDirtyChange,
 }: {
   state:State;
@@ -51,6 +47,7 @@ export default function StrategyPlanner({
   canEdit: boolean;
   connected: boolean;
   onSave: (plan: StrategyPlan) => Promise<StrategyPlan>;
+  onDelete:(plan:StrategyPlan)=>Promise<{localOnly?:boolean}>;
 }) {
   const content = contentFor(platform);
   function initialPlan(month?:string) {
@@ -66,11 +63,10 @@ export default function StrategyPlanner({
   const [plan,setPlan]=useState(initial.plan);
   const [dirty,setDirty]=useState(initial.dirty);
   const [busy, setBusy] = useState(false);
-  const [roughDirty,setRoughDirty]=useState(false);
   useEffect(()=>{persistStrategyDraft(storage(),`signal.strategy.draft.${workspaceId}.${accountId||platform}.${plan.month}`,plan,dirty)},[plan,dirty,workspaceId,accountId,platform]);
   useEffect(() => {
-    onDirtyChange?.(dirty || busy || roughDirty);
-  }, [dirty, busy, roughDirty, onDirtyChange]);
+    onDirtyChange?.(dirty || busy);
+  }, [dirty, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   const [message, setMessage] = useToastMessage();
@@ -103,24 +99,22 @@ export default function StrategyPlanner({
       setError((e as Error).message);
     }
   }
+  const editorRef=useRef<HTMLElement>(null);
+  const selectedPurpose=plan.voice?.cta||plan.selections?.goal||plan.objective||"";
+  const savedPlans=plans.filter(p=>!p.deletedAt&&!!p.updatedAt).slice().sort((a,b)=>b.month.localeCompare(a.month));
+  function openSaved(saved:StrategyPlan){
+    if(dirty&&!window.confirm("未保存の変更を破棄して、保存した計画を開きますか？"))return;
+    persistStrategyDraft(storage(),key(plan.month),plan,false);
+    persistStrategyDraft(storage(),key(saved.month),saved,false);
+    setPlan(structuredClone(saved));setDirty(false);setSelectedSlotId("");setError("");setMessage(`${saved.month.replace('-','/')}の保存した計画を開きました`);
+    requestAnimationFrame(()=>{editorRef.current?.focus({preventScroll:true});editorRef.current?.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"})});
+  }
+  async function removePlan(saved:StrategyPlan){
+    if(!window.confirm(`${saved.month.replace('-','/')}の計画を削除しますか？作成済みの投稿・予約は残ります。`))return;
+    setBusy(true);setError("");
+    try{const result=await onDelete(saved);persistStrategyDraft(storage(),key(saved.month),saved,false);if(plan.month===saved.month){setPlan({...blankStrategy(saved.month),accountId});setDirty(false);setSelectedSlotId("")}setMessage(result.localOnly?"ローカルの計画を削除しました。本番・作成済みの投稿・予約は変更していません":"計画を削除しました。作成済みの投稿・予約は残しています")}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  }
   const [selectedSlotId,setSelectedSlotId]=useState(initialSlotId||"");
-  const [roughSlot,setRoughSlot]=useState<StrategySlot>();
-  useEffect(()=>{
-    if(!roughSlot)return;
-    const previous=document.body.style.overflow,focus=document.activeElement;
-    document.body.style.overflow="hidden";
-    const dialog=document.querySelector<HTMLElement>('.rough-modal');
-    dialog?.querySelector<HTMLButtonElement>('.rough-close')?.focus();
-    const keys=(event:KeyboardEvent)=>{
-      if(event.key==="Escape"){event.preventDefault();dialog?.querySelector<HTMLButtonElement>('.rough-close')?.click()}
-      if(event.key!=="Tab"||!dialog)return;
-      const nodes=[...dialog.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled])')].filter(el=>el.offsetParent!==null);
-      const first=nodes[0],last=nodes.at(-1);
-      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
-    };
-    document.addEventListener("keydown",keys);
-    return()=>{document.body.style.overflow=previous;document.removeEventListener("keydown",keys);if(focus instanceof HTMLElement)focus.focus()};
-  },[roughSlot]);
   const upcoming=plan.slots.filter(s=>!s.sourcePostId&&s.basis!=="published"&&relatedPost(posts,plan.month,s,plans)?.status!=="published");
   const selectedSlot=upcoming.find(s=>s.id===selectedSlotId)||upcoming[0];
   const [year, month] = plan.month.split("-").map(Number);
@@ -146,6 +140,8 @@ export default function StrategyPlanner({
         }
       }}
     >
+      <section className="panel saved-strategies" aria-labelledby="saved-strategies-title"><div className="section-title"><h2 id="saved-strategies-title">保存した計画</h2><span className="muted">{savedPlans.length}件</span></div>
+      {savedPlans.length?<div className="saved-strategy-list">{savedPlans.map(saved=><article key={saved.month} className={saved.month===plan.month?"saved-strategy-current":""}><div><span className="saved-strategy-month">{saved.month.replace('-','/')} {saved.month===jstDay().slice(0,7)&&<small>今月</small>}</span><h3>{saved.voice?.cta||saved.objective||"目的未設定"}</h3><p>月{saved.monthlyPosts}本 · 投稿枠{saved.slots.filter(slot=>slot.basis!=="published").length}件</p></div><div className="saved-strategy-actions"><button type="button" className="button primary small" disabled={busy} onClick={()=>openSaved(saved)}>{canEdit?"確認・編集":"確認する"}</button>{canEdit&&<button type="button" className="icon-button" title="計画を削除" aria-label={`${saved.month}の計画を削除`} disabled={busy} onClick={()=>void removePlan(saved)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>}</div></article>)}</div>:<p className="note">このSNSアカウントに保存した計画はありません</p>}</section>
       <section className="panel strategy-intro">
         <div className="strategy-save">
           <label>
@@ -169,12 +165,6 @@ export default function StrategyPlanner({
           </button>
         </div>
       </section>
-      <StrategyOutcomes plan={plan} posts={posts} disabled={disabled} onChange={conversion=>change({conversion})}/>
-      <section className="panel profile-reference">
-        <div><h3>{plan.profileSnapshot ? `${plan.profileSnapshot.name}の情報を参照中` : "共通プロフィールから始める"}</h3><p className="note">{plan.profileSnapshot ? plan.profileSnapshot.services : "会社・サービスの事実と強みを参照します"}</p></div>
-        <div className="direction-actions"><Link href="/settings/profile" className="button small">共通プロフィールを確認</Link>{profile && canEdit && (!plan.profileSnapshot || profile.revision!==plan.profileSnapshot.revision) && <button type="button" disabled={busy} className="button small" onClick={()=>{if(window.confirm("共通プロフィールの最新版を方針に取り込みます。SNSの目的・相手・トーンは保持します。続けますか？")) {setPlan(planWithProfile(plan,profile,platform));setDirty(true)}}}>最新版を方針に取り込む</button>}</div>
-      </section>
-      {learning && <section className="panel learning-reference"><h3>投稿の蓄積を次の計画に活かす</h3><p className="note">直近90日の公開投稿 {learning.published}件 · 分類済み {learning.classified}件。保存した分類と実績をAI提案で参照します</p><div className="learning-topics">{learning.topics.map(topic=><span key={topic.topic}>{topic.topic} <b>{topic.count}件</b></span>)}</div><Link href="/insight" className="text-link">投稿の分類を確認する</Link></section>}
       {!!plan.reviewInputs?.length && (
         <section className="panel">
           <h2>前月から引き継いだ振り返り</h2>
@@ -244,24 +234,27 @@ export default function StrategyPlanner({
         {(aiControls, aiResults) => (
           <>
             <div className="strategy-layout">
-              <section className="panel strategy-direction">
+              <section className="panel strategy-direction" ref={editorRef} tabIndex={-1} aria-label={`${plan.month.replace("-","/")}の計画を編集`}>
                 <div className="section-title">
                   <h2>
                     <span className="strategy-step">01</span> 今月の方針
                   </h2>
-                  <span className="muted">入力はこのタブで保持されます</span>
-                </div>
-                <p className="strategy-help">{content.focus}</p>
-                <div className="strategy-frequency">
-                  <label>今月の投稿本数<select value={plan.cadence?.frequency || ([4,8,12].includes(plan.monthlyPosts)?plan.monthlyPosts:4)} disabled={disabled} onChange={e=>{const frequency=e.target.value==="daily"?"daily":Number(e.target.value) as 4|8|12;change({monthlyPosts:frequency==="daily"?monthDays(plan.month):frequency,cadence:{frequency,weekdays:plan.cadence?.weekdays||[],time:plan.cadence?.time||""}})}}>{[4,8,12].map(n=><option key={n} value={n}>月{n}回</option>)}<option value="daily">毎日</option></select></label>
-                  <fieldset className="weekday-choices" disabled={disabled}><legend>投稿曜日</legend><div><button type="button" className={!plan.cadence?.weekdays.length?"selected":""} onClick={()=>change({cadence:{frequency:plan.cadence?.frequency||4,time:plan.cadence?.time||"",weekdays:[]}})}>おまかせ</button>{["日","月","火","水","木","金","土"].map((label,n)=><button type="button" aria-pressed={plan.cadence?.weekdays.includes(n)||false} className={plan.cadence?.weekdays.includes(n)?"selected":""} key={n} onClick={()=>{const days=plan.cadence?.weekdays||[];change({cadence:{frequency:plan.cadence?.frequency||4,time:plan.cadence?.time||"",weekdays:days.includes(n)?days.filter(x=>x!==n):[...days,n].sort()}})}}>{label}</button>)}</div></fieldset>
-                  <label>投稿時間（任意）<select value={plan.cadence?.time||""} disabled={disabled} onChange={e=>change({cadence:{frequency:plan.cadence?.frequency||4,weekdays:plan.cadence?.weekdays||[],time:e.target.value}})}><option value="">AIに任せる</option><option value="09:00">朝</option><option value="12:00">昼</option><option value="17:00">夕方</option><option value="20:00">夜</option>{plan.cadence?.time && !["09:00","12:00","17:00","20:00"].includes(plan.cadence.time)&&<option value={plan.cadence.time}>指定時刻 {plan.cadence.time}</option>}</select><input type="time" aria-label="投稿時間を細かく指定" value={plan.cadence?.time||""} disabled={disabled} onChange={e=>change({cadence:{frequency:plan.cadence?.frequency||4,weekdays:plan.cadence?.weekdays||[],time:e.target.value}})}/></label>
+                  <span className="muted">{plan.month.replace("-","/")}の計画</span>
                 </div>
 
+                <div className="strategy-frequency">
+                  <label>今月の投稿本数<select value={plan.cadence?.frequency || ([4,8,12].includes(plan.monthlyPosts)?plan.monthlyPosts:4)} disabled={disabled} onChange={e=>{const frequency=e.target.value==="daily"?"daily":Number(e.target.value) as 4|8|12;change({monthlyPosts:frequency==="daily"?monthDays(plan.month):frequency,cadence:{frequency,weekdays:plan.cadence?.weekdays||[],time:plan.cadence?.time||""}})}}>{[4,8,12].map(n=><option key={n} value={n}>月{n}回</option>)}<option value="daily">毎日</option></select></label>
+                  <label>目的<select value={selectedPurpose} disabled={disabled} onChange={e=>{const cta=e.target.value,goal=strategyGoalForPurpose(cta),selections={...(plan.selections||emptySelections(platform)),industry:profile?.industry||plan.selections?.industry||"",goal};const options=strategyCandidates(selections.industry,goal);selections.strengths=selections.strengths.filter(v=>options.strengths.includes(v));selections.themes=selections.themes.filter(v=>options.themes.includes(v));change({selections,...selectionBrief(selections),cta,voice:{tone:plan.voice?.tone||"",avoid:plan.voice?.avoid||"",colors:plan.voice?.colors||profile?.colors||["#ff8a15","#ffffff","#1b1b1b"],cta}})}}><option value="">選んでください</option>{actionChoices.map(v=><option key={v} value={v}>{v}</option>)}{selectedPurpose&&!actionChoices.includes(selectedPurpose)&&<option value={selectedPurpose}>{selectedPurpose}</option>}</select></label>
+                  <label>投稿曜日<select value={plan.cadence?.weekdays.join(',')||''} disabled={disabled} onChange={e=>change({cadence:{...plan.cadence,frequency:plan.cadence?.frequency||4,time:plan.cadence?.time||'',weekdays:e.target.value?e.target.value.split(',').map(Number):[]}})}><option value="">おまかせ</option>{['日','月','火','水','木','金','土'].map((v,i)=><option key={i} value={String(i)}>{v}曜日</option>)}<option value="1,3,5">月・水・金曜日</option><option value="2,4">火・木曜日</option>{!!plan.cadence?.weekdays.length&&!['0','1','2','3','4','5','6','1,3,5','2,4'].includes(plan.cadence.weekdays.join(','))&&<option value={plan.cadence.weekdays.join(',')}>保存した曜日</option>}</select></label>
+                  <label>投稿時間<select value={plan.cadence?.time||''} disabled={disabled} onChange={e=>change({cadence:{...plan.cadence,frequency:plan.cadence?.frequency||4,weekdays:plan.cadence?.weekdays||[],time:e.target.value}})}><option value="">実績を参考に決める</option><option value="09:00">朝 9:00</option><option value="12:00">昼 12:00</option><option value="17:00">夕方 17:00</option><option value="20:00">夜 20:00</option>{plan.cadence?.time&&!['09:00','12:00','17:00','20:00'].includes(plan.cadence.time)&&<option value={plan.cadence.time}>保存した時刻 {plan.cadence.time}</option>}</select></label>
+
+                </div>
+
+                <div className="strategy-frequency"><label className="check strategy-auto-schedule"><input type="checkbox" disabled={disabled} checked={plan.cadence?.autoSchedule!==false} onChange={e=>change({cadence:{frequency:plan.cadence?.frequency||4,weekdays:plan.cadence?.weekdays||[],time:plan.cadence?.time||'',...plan.cadence,autoSchedule:e.target.checked}})}/>指定した曜日・時間で予約する</label><label>公開前のリマインド<select disabled={disabled} value={(plan.cadence?.reminderHours||[24,1]).join(',')} onChange={e=>change({cadence:{frequency:plan.cadence?.frequency||4,weekdays:plan.cadence?.weekdays||[],time:plan.cadence?.time||'',...plan.cadence,reminderHours:e.target.value?e.target.value.split(',').map(Number):[]}})}><option value="24,1">1日前と1時間前</option><option value="72,24">3日前と1日前</option><option value="24">1日前</option><option value="6">6時間前</option><option value="1">1時間前</option><option value="">通知しない</option></select></label></div>
                 <StrategySelectionsForm
                   plan={plan}
                   platform={platform}
-                  industry={
+                  industry={profile?.industry ||
                     plans
                       .slice()
                       .sort((a, b) =>
@@ -274,7 +267,7 @@ export default function StrategyPlanner({
                     change({ selections, ...selectionBrief(selections) })
                   }
                 />
-                <section className="strategy-choice-section"><h3>このSNSのトーン・見せ方</h3><TextChoices label="トーン" value={plan.voice?.tone||""} options={toneChoices} disabled={disabled} onChange={tone=>change({voice:{tone,avoid:plan.voice?.avoid||"",cta:plan.voice?.cta||"",colors:plan.voice?.colors||profile?.colors||["#ff8a15","#ffffff","#1b1b1b"]}})}/><ColorChoices colors={plan.voice?.colors||profile?.colors||["#ff8a15","#ffffff","#1b1b1b"]} disabled={disabled} onChange={colors=>change({voice:{tone:plan.voice?.tone||"",avoid:plan.voice?.avoid||"",cta:plan.voice?.cta||"",colors}})}/><TextChoices label="避けたい表現・注意点" value={plan.voice?.avoid||""} options={avoidChoices} disabled={disabled} onChange={avoid=>change({voice:{tone:plan.voice?.tone||"",avoid,cta:plan.voice?.cta||"",colors:plan.voice?.colors||profile?.colors||["#ff8a15","#ffffff","#1b1b1b"]}})}/><TextChoices label="見た人にしてほしいこと" value={plan.voice?.cta||""} options={actionChoices} disabled={disabled} onChange={cta=>change({voice:{tone:plan.voice?.tone||"",avoid:plan.voice?.avoid||"",cta,colors:plan.voice?.colors||profile?.colors||["#ff8a15","#ffffff","#1b1b1b"]}})}/></section>
+
                 {((!plan.selections && plan.updatedAt) || plan.legacyBrief) && (
                   <details className="strategy-legacy">
                     <summary>以前の自由入力の方針を見る</summary>
@@ -333,7 +326,7 @@ export default function StrategyPlanner({
                   {upcoming.length>0&&<label>投稿を選ぶ<select value={selectedSlot?.id||""} onChange={e=>setSelectedSlotId(e.target.value)}>{upcoming.map(s=><option value={s.id} key={s.id}>{s.date.slice(5)} · {s.title}</option>)}</select></label>}
                   <div className="strategy-mini-calendar" aria-label="投稿予定のカレンダー">{Array.from({length:monthDays(plan.month)},(_,n)=>{const date=`${plan.month}-${String(n+1).padStart(2,"0")}`,slots=plan.slots.filter(s=>s.date===date);return <div key={date}><small>{n+1}</small>{slots.map(s=><button key={s.id} type="button" className={relatedPost(posts,plan.month,s,plans)?.status==="published"?"published":""} disabled={!!s.sourcePostId||s.basis==="published"||relatedPost(posts,plan.month,s,plans)?.status==="published"} aria-pressed={selectedSlot?.id===s.id} onClick={()=>setSelectedSlotId(s.id)}>{s.title}</button>)}</div>})}</div>
                   {selectedSlot&&<article className="strategy-slot" key={selectedSlot.id}><h3>{selectedSlot.title}</h3><div className="profile-grid"><label>予定日<input type="date" min={`${plan.month}-01`} max={lastDate} value={selectedSlot.date} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{date:e.target.value})}/></label><label>時間<input type="time" value={selectedSlot.time||""} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{time:e.target.value})}/></label></div><label>テーマ<input value={selectedSlot.theme} maxLength={120} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{theme:e.target.value})}/></label><label>タイトル<input value={selectedSlot.title} maxLength={200} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{title:e.target.value})}/></label><label>形式<select value={platform==="instagram"&&selectedSlot.format==="carousel"?"image":platform==="tiktok"&&selectedSlot.format==="image"?"carousel":selectedSlot.format} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{format:e.target.value as StrategySlot["format"]})}>{content.formats.filter(f=>platform==="instagram"?f!=="carousel":platform==="tiktok"?f!=="image":true).map(f=><option key={f} value={f}>{formatLabel(platform,f)}</option>)}</select></label><label>制作メモ<textarea value={selectedSlot.note} maxLength={1000} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{note:e.target.value})}/></label>
-                  {relatedPost(posts,plan.month,selectedSlot,plans)?<Link className="button" href={`/studio/new?edit=${relatedPost(posts,plan.month,selectedSlot,plans)!.id}`}>下書きを開く</Link>:<button type="button" className="button primary" disabled={disabled||!connected} onClick={async()=>{setBusy(true);try{if(dirty||!plan.updatedAt){const saved=await onSave(plan);setPlan(saved);setDirty(false)}setRoughSlot(selectedSlot)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}}>この投稿の見え方・ラフをつくる</button>}
+                  {relatedPost(posts,plan.month,selectedSlot,plans)&&<Link className="button primary" href={`/studio/new?edit=${relatedPost(posts,plan.month,selectedSlot,plans)!.id}`}>下書きを開く</Link>}
                   </article>}
                 </>}
               </section>
@@ -344,7 +337,7 @@ export default function StrategyPlanner({
         )}
       </StrategyAI>
     </form>
-    {roughSlot&&<div className="rough-modal-backdrop"><section className="rough-modal" role="dialog" aria-modal="true" aria-label="投稿の制作ラフ"><button type="button" className="button rough-close" onClick={()=>{if(!roughDirty||window.confirm("未保存の変更があります。ラフを閉じますか？")){setRoughSlot(undefined);setRoughDirty(false)}}}>閉じる</button><CampaignPlanner onDirtyChange={setRoughDirty} key={roughSlot.id} state={state} accountId={accountId||""} canEdit={canEdit} onSaved={onRefresh} planMonth={plan.month} planSlotId={roughSlot.id}/></section></div>}
+
     </>
   );
 }

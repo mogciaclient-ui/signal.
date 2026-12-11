@@ -12,3 +12,11 @@ export function sessionVerificationError(error: unknown) {
     return new AppError(401, "ログインの有効期限が切れました。改めてログインしてください。");
   return new AppError(503, "認証先に接続できません。時間を置いて再読み込みしてください。");
 }
+
+// A failed upstream refresh is not evidence that the local login was revoked.
+export function kagimoSessionVerificationError(error:unknown){
+ if(error instanceof AppError)return error;
+ const e=error as {code?:string;error?:string};
+ if(e?.code==='OAUTH_RESPONSE_BODY_ERROR'&&['invalid_grant','invalid_token'].includes(e.error||''))return new AppError(401,'ログインの有効期限が切れました。改めてログインしてください。');
+ return new AppError(503,'kagimoへの接続を確認できません。時間をおいてもう一度お試しください。');
+}

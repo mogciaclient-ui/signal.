@@ -1,4 +1,5 @@
 "use client";
+import {AIRobotIcon} from "../components/AIRobotIcon";
 import { SignalLoader } from "../components/SignalLoader";
 import ReviewHandoff from "./review-handoff";
 import { contentFor } from "../lib/social-content";
@@ -94,7 +95,7 @@ export default function AIReview({
               setBusy(false);
             }
           }}
-        >
+        ><AIRobotIcon/>
           {busy ? <SignalLoader size="inline" /> : "AIで振り返る"}
         </button>
 

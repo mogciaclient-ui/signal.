@@ -1,3 +1,4 @@
+import {requiresPostApproval} from "./post-approval";
 import {
   AppError,
   event,
@@ -177,7 +178,7 @@ export async function runZernioPublish(
     if (p.zernioNextCheckAt && Date.parse(p.zernioNextCheckAt) > Date.now())
       return null;
     if (
-      (s.workspace.approvalRequired || p.operatorApprovalRequired) &&
+      (requiresPostApproval(s,p)) &&
       p.approvedVersion !== p.version
     )
       throw new AppError(409, "再承認が必要です。");

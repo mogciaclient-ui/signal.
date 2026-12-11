@@ -14,7 +14,7 @@ test("navigation and SNS switching retain the page and query without doubled pre
  assert.equal(socialUrl("facebook","/instagram/studio/posts"),"/facebook/studio/posts");
  assert.equal(socialUrl("tiktok","/studio/new?edit=post#preview","tt"),"/tiktok/studio/new?edit=post&account=tt#preview");
  assert.equal(socialUrl("instagram","/inbox"),"/instagram/inbox");
- assert.equal(socialUrl("facebook","/insight/ads?account=ig1"),"/facebook/insight/ads");
+ assert.equal(socialUrl("facebook","/insight/ads?account=ig1"),"/facebook/dashboard");
  assert.equal(socialUrl("instagram","/privacy"),"/privacy");
  assert.equal(socialUrl("instagram","https://example.com"),"https://example.com");
  assert.equal(socialUrl("instagram","//example.com"),"//example.com");
@@ -47,4 +47,10 @@ test("Common profile lives under Settings for every social platform and old prof
   assert.deepEqual(socialRoute(`/${platform}/strategy/profile`),{platform,page:"/settings/profile"});
   assert.equal(socialUrl(platform,"/strategy/profile"),`/${platform}/settings/profile`);
  }
+});
+
+test("ads has its own route and legacy URLs preserve query parameters",()=>{
+ assert.deepEqual(socialRoute('/instagram/insight/ads'),{platform:'instagram',page:'/ads'});
+ assert.equal(socialUrl('instagram','/insight/ads?adsConnection=connected','ig1'),'/instagram/ads?adsConnection=connected&account=ig1');
+ assert.equal(socialUrl('tiktok','/instagram/ads'),'/tiktok/dashboard');
 });

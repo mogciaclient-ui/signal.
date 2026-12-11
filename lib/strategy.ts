@@ -87,8 +87,8 @@ export function saveStrategy(
     typeof input.accountId === "string" ? input.accountId : undefined;
   if (accountId && !state.accounts.some((a) => a.id === accountId))
     throw new AppError(403, "このアカウントにはアクセスできません。");
-  const old = findAccountPlan(state, key, accountId);
-  if (input.revision !== (old?.revision || 0))
+  const old = findAccountPlan(state,key,accountId)||plansForAccount(state,accountId,true).find(p=>p.month===key);
+  if (input.revision !== (old?.deletedAt ? 0 : old?.revision || 0))
     throw new AppError(
       409,
       "この計画は別の画面で更新されています。再読み込みして確認してください。",
@@ -112,7 +112,7 @@ export function saveStrategy(
   const selections =
     input.selections === undefined
       ? old?.selections
-      : validateSelections(input.selections, platform, key);
+      : validateSelections(input.selections, platform);
   const brief = selections ? selectionBrief(selections) : input;
   const hypotheses =
     input.hypotheses === undefined
@@ -229,9 +229,24 @@ export function planSlots(
 function validCarry(state:State,accountId:string|undefined,target:string,value:unknown){
  if(value===undefined)return false;
  const v=value as {month:string;slotId:string};
- const source=plansForAccount(state,accountId).find(p=>p.month===v.month && p.month<target)?.slots.find(s=>s.id===v.slotId);
+ const sourcePlan=plansForAccount(state,accountId,true).find(p=>p.month===v.month&&p.month<target);
+ const source=sourcePlan?.slots.find(s=>s.id===v.slotId);
+ if(sourcePlan?.deletedAt){const kept=plansForAccount(state,accountId).find(p=>p.month===target)?.slots.some(s=>s.carryFrom?.month===v.month&&s.carryFrom.slotId===v.slotId);if(kept)return true;throw new AppError(400,"削除した計画の投稿枠は新しく引き継げません");}
  if(!source)throw new AppError(400,"持ち越す投稿枠を確認してください");
  if(relatedPost(state.posts,v.month,source,plansForAccount(state,accountId))?.status?.match(/^(published|scheduled|publishing|pending_approval)$/))throw new AppError(409,"この投稿枠は公開・予約・承認依頼済みです");
  if(plansForAccount(state,accountId).filter(p=>p.month!==target).some(p=>p.slots.some(s=>s.carryFrom?.month===v.month&&s.carryFrom?.slotId===v.slotId)))throw new AppError(409,"この投稿枠は別の月へ引き継ぎ済みです");
  return true;
+}
+
+/** Keep history, reports, AI usage and all posts; retire only this monthly plan. */
+export function deleteStrategy(state:State,actor:Actor,input:Record<string,unknown>){
+ assertContentEditor(actor);
+ const key=month(input.month);
+ if(typeof input.accountId!=="string"||!state.accounts.some(a=>a.id===input.accountId))throw new AppError(403,"このアカウントにはアクセスできません。");
+ const plan=findAccountPlan(state,key,input.accountId);
+ if(!plan||plan.deletedAt)throw new AppError(404,"保存した計画が見つかりません。");
+ if(input.revision!==plan.revision)throw new AppError(409,"この計画は更新されています。読み込み直してください。");
+ if(plan.generation&&["queued","running"].includes(plan.generation.status))throw new AppError(409,"AIの生成が完了してから計画を削除してください。");
+ plan.deletedAt=new Date().toISOString();plan.revision++;
+ return plan;
 }

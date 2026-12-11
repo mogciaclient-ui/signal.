@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./style.css";
+import WorkspaceHost from "./workspace-host";
 import ToastCenter from "./toast";
 export const metadata: Metadata = {
   title: "Signal. — Instagram運用ワークスペース",
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ja">
-      <body>{children}<ToastCenter /></body>
+      <body><WorkspaceHost>{children}</WorkspaceHost><ToastCenter /></body>
     </html>
   );
 }

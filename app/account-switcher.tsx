@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+
 import { useEffect, useId, useRef } from "react";
 import type { Account } from "../lib/model";
 import { accountPlatform, platformNames, type SocialPlatform } from "../lib/accounts";
@@ -6,7 +8,7 @@ import { accountPlatform, platformNames, type SocialPlatform } from "../lib/acco
 function AccountLabel({ account, fallback }: { account?: Account; fallback?: SocialPlatform }) {
   const platform = account ? accountPlatform(account) : fallback || "instagram";
   return <>
-    <span className={`avatar social-logo social-logo-${platform}`} aria-hidden="true"><img src={`/social/${platform}.png`} alt="" width="32" height="32" /></span>
+    <span className={`avatar social-logo social-logo-${platform}`} aria-hidden="true"><Image src={`/social/${platform}.png`} alt="" width={32} height={32}  sizes="32px"/></span>
     <span className="account-switch-copy">
       <small>{platformNames[platform]}{platform === "instagram" && account ? account.provider === "zernio" ? " · IG" : " · FB" : ""}</small>
       <b title={account?.username}>{account ? `${platform === "facebook" ? "" : "@"}${account.username}` : "未接続"}</b>

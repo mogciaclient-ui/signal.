@@ -1,3 +1,4 @@
+import {websiteResults,type WebsiteResults} from "./ads-website-results";
 import { createHmac, timingSafeEqual, createHash } from "node:crypto";
 import { accountPlatform } from "./accounts";
 import { AppError, assertRole, demo, type Actor, type Account } from "./model";
@@ -47,6 +48,7 @@ export type AdAccount = {
   timezoneName?: string;
 };
 export type AdRow = {
+  website?: WebsiteResults;
   campaign_id: string;
   campaign_name: string;
   publisher_platform: string;
@@ -359,7 +361,8 @@ export async function adReport(
     accountId: a.zernio!.accountId,
     objectId: selected.id,
     level: "campaign",
-    fields: "campaign_id,campaign_name,spend,impressions,clicks,ctr,cpc,cpm",
+    fields: "campaign_id,campaign_name,spend,impressions,clicks,ctr,cpc,cpm,outbound_clicks,actions",
+    actionBreakdowns: "action_type",
     breakdowns: "publisher_platform",
     filtering: JSON.stringify([
       { field: "publisher_platform", operator: "IN", value: ["instagram"] },
@@ -371,7 +374,7 @@ export async function adReport(
   });
   const next = cursor(input.cursor);
   if (next) q.set("after", next);
-  const r = await svc.request<{ data: AdRow[]; paging?: { after?: string } }>(
+  const r = await svc.request<{ data: (AdRow & {actions?:unknown;outbound_clicks?:unknown})[]; paging?: { after?: string } }>(
     actor,
     a,
     `ads/insights?${q}`,
@@ -385,6 +388,7 @@ export async function adReport(
         campaign_id: String(row.campaign_id),
         campaign_name: String(row.campaign_name || "名称未設定"),
         publisher_platform: "instagram",
+        website: websiteResults(row),
       };
       for (const key of [
         "spend",

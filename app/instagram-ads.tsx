@@ -1,7 +1,15 @@
 "use client";
+import Image from "next/image";
+
 import { SignalLoader } from "../components/SignalLoader";
 import {useSearchParams} from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {notify} from "./toast";
+import AdsLibrary from "./ads-library";
+import AdsPlanner from "./ads-planner";
+import {websiteSummary,websiteEventLabel,adNumber} from "../lib/ads-website-results";
+import styles from "./ads-report.module.css";
+import type {AdsPlan} from "../lib/ads-plan";
 import type { AdAccount, AdRow } from "../lib/instagram-engagement";
 async function request(path: string, body: unknown) {
   const r = await fetch(`/api/instagram/${path}`, {
@@ -10,16 +18,34 @@ async function request(path: string, body: unknown) {
     body: JSON.stringify(body),
   });
   const d = await r.json();
-  if (!r.ok) throw new Error(d.error || "広告データを読み込めませんでした。");
+  if (!r.ok) {if(d.code==="REAUTH_REQUIRED")window.dispatchEvent(new Event("signal:reauth-required"));throw new Error(d.error || "広告データを読み込めませんでした。");}
   return d;
 }
 const day = (offset = 0) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(
     new Date(Date.now() + offset * 86400000),
   );
-export default function InstagramAds({ accountId,canConnect=false }: { accountId: string;canConnect?:boolean }) {
+export default function InstagramAds({accountId,accountName='',canConnect=false,canEdit=false,plans=[]}:{accountId:string;accountName?:string;canConnect?:boolean;canEdit?:boolean;plans?:AdsPlan[];evidence?:import("../lib/model").Account["adsEvidence"]}){
+ const query=useSearchParams();const [tab,setTab]=useState<'plan'|'list'|'report'>(query.has('adsConnection')||query.get('tab')==='report'?'report':query.get('tab')==='list'?'list':'plan');
+ const [library,setLibrary]=useState(plans),[initial,setInitial]=useState<AdsPlan>(),[editorKey,setEditorKey]=useState(0);
+ const open=(plan?:AdsPlan)=>{setInitial(plan);setEditorKey(n=>n+1);setTab('plan')};
+ const saved=(plan:AdsPlan)=>setLibrary(old=>[plan,...old.filter(p=>p.id!==plan.id)]);
+ return <><div className="tabs" role="tablist" aria-label="広告のメニュー">{[{key:'plan',label:'計画・制作'},{key:'list',label:'広告一覧'},{key:'report',label:'成果レポート'}].map(t=><button key={t.key} type="button" role="tab" aria-selected={tab===t.key} className={tab===t.key?'on':''} onClick={()=>setTab(t.key as typeof tab)}>{t.label}</button>)}</div><div hidden={tab!=='plan'}><AdsPlanner key={editorKey} accountId={accountId} accountName={accountName} initial={initial} canEdit={canEdit} onSaved={saved}/></div><div hidden={tab!=='list'}><AdsLibrary plans={library} onOpen={open} onNew={()=>open()} canEdit={canEdit}/></div><div hidden={tab!=='report'}><AdsReport accountId={accountId} canConnect={canConnect}/></div></>;
+}
+
+function AdsReport({ accountId,canConnect=false }: { accountId: string;canConnect?:boolean }) {
   const query=useSearchParams();
   const result=query.get("adsConnection");
+  const notified=useRef(false);
+  useEffect(()=>{
+    if(result!=="connected"||notified.current)return;
+    notified.current=true;
+    notify("広告アカウントを接続しました");
+    const url=new URL(window.location.href);
+    url.searchParams.delete("adsConnection");
+    window.history.replaceState(window.history.state,"",url.pathname+url.search+url.hash);
+  },[result]);
+  const [inquiryEvent,setInquiryEvent]=useState(""),[applicationEvent,setApplicationEvent]=useState("");
   const [accounts, setAccounts] = useState<AdAccount[]>([]),
     [selected, setSelected] = useState(""),
     [from, setFrom] = useState(() => day(-29)),
@@ -33,7 +59,12 @@ export default function InstagramAds({ accountId,canConnect=false }: { accountId
     [cursor, setCursor] = useState<string>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const eventTypes=[...new Set(rows.flatMap(r=>r.website?.events.map(e=>e.action_type)||[]))].sort();
+  const totals=websiteSummary(rows,inquiryEvent,applicationEvent);
+  const eventValue=(row:AdRow,key:string)=>key?adNumber(row.website?.events.find(e=>e.action_type===key)?.value):null;
+  const display=(n:number|null|undefined)=>n===null||n===undefined?"—":n.toLocaleString("ja-JP",{maximumFractionDigits:2});
   function reset() {
+    setInquiryEvent("");setApplicationEvent("");
     setReport(undefined);
     setRows([]);
     setCursor(undefined);
@@ -84,17 +115,8 @@ export default function InstagramAds({ accountId,canConnect=false }: { accountId
   }
   return (
     <section className="panel">
-      <div className="section-title">
-        <h2>Instagram広告の成果</h2>
-        {canConnect&&<button className="button primary" disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await request("ads-connect",{accountId});window.location.assign(result.authUrl)}catch(e){setError((e as Error).message);setBusy(false)}}}>広告アカウントを接続</button>}
-        <button className="button" disabled={busy} onClick={connect}>
-          広告アカウントを取得
-        </button>
-      </div>
-      {result&&<p role={result==="connected"?"status":"alert"} className={`alert ${result==="connected"?"success":"error"}`}>{result==="connected"?"広告用の接続を確認しました。「広告アカウントを取得」で閲覧できる広告アカウントを確認してください":result==="cancelled"?"接続をキャンセルしました":result==="limited"?"権限が不足しているため接続を保存しませんでした。再接続してください":"接続を確認できませんでした。もう一度接続してください"}</p>}
-      <p className="note">
-        広告アカウントのInstagram配信分を集計します。広告の作成・配信・予算変更は行いません。金額は広告アカウントの通貨、日付は広告アカウントのタイムゾーンに基づきます。
-      </p>
+      <div className={styles.reportHeader}><div className={styles.reportTitle}><Image src="/social/instagram.png" alt="" width={32} height={32} sizes="32px"/><div><h2>広告の成果レポート</h2><p>{accounts.length?'確認済みの広告アカウントから、期間を選んで表示':'広告アカウントを確認して、配信結果を表示'}</p></div></div><div className={styles.connectionActions}><button type="button" className="button primary" disabled={busy} onClick={connect}>{busy?<SignalLoader size="inline"/>:accounts.length?'接続状況を更新':'広告アカウントを確認'}</button>{canConnect&&<button type="button" className={styles.connectionLink} disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await request("ads-connect",{accountId});window.location.assign(result.authUrl)}catch(e){setError((e as Error).message);setBusy(false)}}}>接続を設定</button>}</div></div>
+      {result&&result!=="connected"&&<p role="alert" className="alert error">{result==="cancelled"?"接続をキャンセルしました":result==="limited"?"権限が不足しているため接続を保存しませんでした。再接続してください":"接続を確認できませんでした。もう一度接続してください"}</p>}
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -161,6 +183,15 @@ export default function InstagramAds({ accountId,canConnect=false }: { accountId
             {report.range.from}〜{report.range.to}
           </p>
           <p className="note">{report.scope}</p>
+          <div className={styles.funnel} aria-label="サイトへの訪問と成果">{[
+            {label:"サイトへのクリック",stat:totals.outboundClicks,detail:"Metaの外部リンククリック"},
+            {label:"ページ閲覧",stat:totals.landingPageViews,detail:"リンク先ページの読み込み"},
+            {label:"問い合わせ",stat:totals.inquiries,detail:inquiryEvent?websiteEventLabel(inquiryEvent):"計測イベントを選択してください"},
+            {label:"応募",stat:totals.applications,detail:applicationEvent?websiteEventLabel(applicationEvent):"計測イベントを選択してください"},
+          ].map(c=><article key={c.label}><span>{c.label}</span><strong>{display(c.stat.value)}<small>{c.stat.value===null?"":"回"}</small></strong><p>{c.detail}</p>{c.stat.known>0&&c.stat.known<c.stat.total&&<small>取得できた{c.stat.known}/{c.stat.total}件のキャンペーン分</small>}</article>)}</div>
+          <div className={styles.mapping}><div><h3>サイトの成果イベント</h3><p>問い合わせ・応募の完了に対応するイベントを、それぞれ選んでください</p></div>{[{label:"問い合わせ",value:inquiryEvent,other:applicationEvent,set:setInquiryEvent},{label:"応募",value:applicationEvent,other:inquiryEvent,set:setApplicationEvent}].map(m=><label key={m.label}>{m.label}のイベント<select value={m.value} onChange={e=>m.set(e.target.value)}><option value="">未選択</option>{eventTypes.map(type=><option key={type} value={type} disabled={type===m.other}>{websiteEventLabel(type)}</option>)}</select></label>)}</div>
+          {!eventTypes.length&&rows.length>0&&<p className={styles.measurement}>サイト内の成果イベントは取得できていません。リンク先サイトのMetaピクセル／コンバージョンAPIと、問い合わせ・応募完了のイベント設定を確認してください</p>}
+          <p className="note">「—」は未取得です。未計測と0件は区別しています。件数は人数ではなく、Metaの広告成果の計測設定に基づく回数です{cursor?" · 取得済みのキャンペーン分を表示しています":""}</p>
           <div className="table-scroll">
             <table>
               <thead>
@@ -169,7 +200,11 @@ export default function InstagramAds({ accountId,canConnect=false }: { accountId
                     "キャンペーン",
                     `消化金額 (${report.account.currency})`,
                     "表示回数",
-                    "クリック",
+                    "クリック全体",
+                    "サイトへのクリック",
+                    "ページ閲覧",
+                    "問い合わせ",
+                    "応募",
                     "CTR (%)",
                     "CPC",
                     "CPM",
@@ -186,6 +221,10 @@ export default function InstagramAds({ accountId,canConnect=false }: { accountId
                       r.spend,
                       r.impressions,
                       r.clicks,
+                      r.website?.outboundClicks==null?undefined:String(r.website.outboundClicks),
+                      r.website?.landingPageViews==null?undefined:String(r.website.landingPageViews),
+                      eventValue(r,inquiryEvent)==null?undefined:String(eventValue(r,inquiryEvent)),
+                      eventValue(r,applicationEvent)==null?undefined:String(eventValue(r,applicationEvent)),
                       r.ctr,
                       r.cpc,
                       r.cpm,

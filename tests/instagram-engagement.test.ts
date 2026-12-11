@@ -78,6 +78,8 @@ function fixture() {
             campaign_name: "IG",
             publisher_platform: "instagram",
             spend: "20",
+            outbound_clicks:[{action_type:"outbound_click",value:"9"}],
+            actions:[{action_type:"landing_page_view",value:"6"},{action_type:"offsite_conversion.fb_pixel_lead",value:"2"}],
           },
           { campaign_id: "2", publisher_platform: "facebook", spend: "99" },
         ],
@@ -179,8 +181,13 @@ test("ads validate accessible ad accounts and date ranges and restrict results t
   const report = await adReport(actor, input, f.svc);
   assert.equal(report.rows.length, 1);
   assert.equal(report.rows[0].spend, "20");
+  assert.equal(report.rows[0].website?.outboundClicks,9);
+  assert.equal(report.rows[0].website?.landingPageViews,6);
+  assert.equal(report.rows[0].website?.events.length,1);
   const path = f.paths.at(-1)!;
   assert.ok(path.includes("publisher_platform"));
+  assert.ok(path.includes("outbound_clicks"));
+  assert.ok(path.includes("actions"));
   assert.ok(path.includes("instagram"));
   assert.equal(f.writes, 0);
 });

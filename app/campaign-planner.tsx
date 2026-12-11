@@ -1,4 +1,5 @@
 "use client";
+import {AIRobotIcon} from "../components/AIRobotIcon";
 import DesignPicker from "./design-picker";
 import RoughVisual from "./rough-visual";
 import {defaultDesign} from "../lib/brand-design";
@@ -270,12 +271,12 @@ export default function CampaignPlanner({
               </label>
               <label>トーン・見せ方<input value={draft.tone || ""} maxLength={500} placeholder="例：親しみやすく、落ち着いた色合い。写真を中心に" onChange={e=>update({tone:e.target.value})}/></label>
               <label>構成・撮影する内容<textarea value={draft.outline || ""} maxLength={1500} placeholder="例：悩みを提示 → 実演3カット → まとめ。必要な写真・映像も記入" onChange={e=>update({outline:e.target.value})}/></label>
-              <button type="button" className="button" disabled={locked || !config?.ready || !draft.title.trim() || !draft.facts.trim()} onClick={()=>void run(async()=>{
+              <button type="button" className="button primary" disabled={locked || !config?.ready || !draft.title.trim() || !draft.facts.trim()} onClick={()=>void run(async()=>{
                 const response=await aiApi("generate",{operation:"draft",accountId:draft.sourceAccountId,month:draft.month,format:draft.targets.find(t=>t.accountId===draft.sourceAccountId)?.format || "image",text:roughSource,instruction:"制作前に確認するラフです。提供された事実だけを使い、目的・相手・トーンを踏まえて見出しと流れ、必要な素材を提案。構成は1200字以内。未提供の価格・日付・成果を補わない。"});
                 const proposal=response.result.draft;
                 const text=proposal.videoScript || proposal.slides.map((slide:{headline:string;body:string;imagePrompt:string},i:number)=>`${i+1}. ${slide.headline}\n${slide.body}\n素材：${slide.imagePrompt}`).join("\n\n");
                 setOutlineCandidate({text,source:roughSource});
-              })}>AIで構成案を考える</button><AIRemaining/>
+              })}><AIRobotIcon/>AIで構成案を考える</button><AIRemaining/>
               {outlineCandidate && <div className="ai-output"><h3>構成の提案</h3><p className="caption-text">{outlineCandidate.text}</p><button type="button" className="button" disabled={locked || outlineCandidate.source!==roughSource || outlineCandidate.text.length>1500} onClick={()=>{update({outline:outlineCandidate.text});setOutlineCandidate(undefined)}}>ラフに反映</button>{outlineCandidate.source!==roughSource&&<p className="note">内容が変わったため、もう一度提案してください</p>}{outlineCandidate.text.length>1500&&<p className="note">1500文字以内にまとめてから構成欄へ入力してください</p>}</div>}
 
               <strong>制作するSNS</strong>
@@ -412,7 +413,7 @@ export default function CampaignPlanner({
                     </div>
                     {post ? (
                       <NextLink
-                        className="button"
+                        className="button primary"
                         href={socialUrl(
                           accountPlatform(a),
                           post.status === "published" ||
@@ -429,7 +430,7 @@ export default function CampaignPlanner({
                       </NextLink>
                     ) : (
                       <button
-                        className="button"
+                        className="button primary"
                         disabled={locked || dirty || !config?.ready || draft.direction?.status !== "approved" || draft.direction.approvedRevision !== draft.revision}
                         onClick={() =>
                           void run(async () => {
@@ -447,7 +448,7 @@ export default function CampaignPlanner({
                             router.push(socialUrl(accountPlatform(a),`/studio/new?edit=${result.post.id}`,a.id));
                           })
                         }
-                      >
+                      ><AIRobotIcon/>
                         {busy ? <SignalLoader size="inline" /> : "AIで下書きを作成"}
                       </button>
                     )}

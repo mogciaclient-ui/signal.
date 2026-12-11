@@ -16,6 +16,9 @@ export type Actor = {
   system?: boolean;
 };
 export type Account = {
+  siteTracking?:import("./site-tracking").SiteTracking;
+  adsEvidence?:{from:string;to:string;currency:string;adAccountId:string;cpcLow:number;cpcHigh:number;clicks:number;spend:number;capturedAt:string};
+  adsPlans?:import("./ads-plan").AdsPlan[];
   adsConnection?:{accountId:string;profileId:string;connectedAt:string};
   replacedBy?: string;
   platform?: "instagram" | "facebook" | "tiktok";
@@ -56,6 +59,7 @@ export type Post = {
   accountId: string;
   title: string;
   caption: string;
+  approvalRequired?: boolean;
   operatorApprovalRequired?: boolean;
   campaignId?: string;
   studioDraft?: StudioDraft;
@@ -142,6 +146,8 @@ export type State = {
     id: string;
     name: string;
     approvalRequired: boolean;
+    accountLimits?: Record<string,number|null>;
+    accountLimitError?:string;
     strategies?: StrategyPlan[];
     profile?: import("./business-profile").BusinessProfile;
   };
@@ -258,13 +264,14 @@ export type ReviewHandoff = {
   at: string;
 };
 export type StrategyPlan = {
+  deletedAt?:string;
   generation?: import("./strategy-generation").StrategyGeneration;
   reportLedger?: true;
   reportSettings?: import("./monthly-reports").ReportSettings;
   monthlyReport?: import("./monthly-reports").MonthlyReport;
   voice?:{tone:string;avoid:string;cta:string;colors:string[]};
   conversion?:{action:string;target:number;actual:number|null};
-  cadence?:{frequency:4|8|12|"daily";weekdays:number[];time:string};
+  cadence?:{autoSchedule?:boolean;reminderHours?:number[];frequency:4|8|12|"daily";weekdays:number[];time:string};
   profileLedger?: true;
   profileSnapshot?: import("./business-profile").BusinessProfile;
   review?: MonthlyReview;
@@ -296,7 +303,7 @@ export type StrategyPlan = {
   aiRequests?: AIRequest[];
   aiResults?: AIResult[];
 };
-export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image" | "profile" | "classify";
+export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image" | "profile" | "classify" | "ads";
 export type AIRequest = {
   id: string;
   key: string;

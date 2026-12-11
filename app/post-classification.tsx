@@ -1,4 +1,5 @@
 "use client";
+import {AIRobotIcon} from "../components/AIRobotIcon";
 import AIRemaining from "./ai-remaining";
 import {useState,useRef} from "react";
 import {SignalLoader} from "../components/SignalLoader";
@@ -13,5 +14,5 @@ export function ClassificationEditor({post,onSaved,canEdit,industry="",goal=""}:
 }
 export function ClassifyPostsButton({accountId,onSaved,disabled}:{accountId:string;onSaved:()=>Promise<void>;disabled:boolean}){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
- return <div className="classify-posts-action"><button type="button" className="button small" disabled={disabled||busy||!accountId} onClick={async()=>{setBusy(true);setMessage("");try{const response=await fetch("/api/posts/classify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accountId})});const result=await response.json();if(!response.ok)throw Error(result.error);setMessage(`${result.updated}件を分類しました。手動で変更できます`);await onSaved()}catch(e){setMessage((e as Error).message)}finally{setBusy(false)}}}>{busy?<SignalLoader size="inline"/>:"AIで未分類の投稿を整理"}</button><AIRemaining/>{message&&<p role="status" className="note">{message}</p>}</div>;
+ return <div className="classify-posts-action"><button type="button" className="button small primary" disabled={disabled||busy||!accountId} onClick={async()=>{setBusy(true);setMessage("");try{const response=await fetch("/api/posts/classify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accountId})});const result=await response.json();if(!response.ok)throw Error(result.error);setMessage(`${result.updated}件を分類しました。手動で変更できます`);await onSaved()}catch(e){setMessage((e as Error).message)}finally{setBusy(false)}}}><AIRobotIcon/>{busy?<SignalLoader size="inline"/>:"AIで未分類の投稿を整理"}</button><AIRemaining/>{message&&<p role="status" className="note">{message}</p>}</div>;
 }

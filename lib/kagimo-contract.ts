@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {AppError,type State} from './model';
 import {database} from './store';
+import {accountUsage} from './account-capacity';
 type Scope={workspaceId:string;organizationId:string};
 export type Contract={organization_id:string;product_id:'signal';subscription_id:string;status:string;can_login:boolean;revision:number;publication_epoch:string;limits:Record<string,number|null>};
 let tokenCache:{key:string;value:Promise<string>;expires:number}|undefined;
@@ -13,9 +14,11 @@ export function contractScope(workspace:string,env:Record<string,string|undefine
  if(!Array.isArray(scopes)||!scopes.length||scopes.some(s=>!s||!uuid.test(s.workspaceId)||!uuid.test(s.organizationId))||new Set(scopes.map(s=>s.workspaceId)).size!==scopes.length)throw new AppError(503,'契約連携の対象設定を確認してください');
  return scopes.find(s=>s.workspaceId===workspace)||null;
 }
-export function validateContract(value:any,scope:Scope):Contract{
- if(!value||value.organization_id!==scope.organizationId||value.product_id!=='signal'||!uuid.test(value.subscription_id)||!['active','suspended','ended'].includes(value.status)||typeof value.can_login!=='boolean'||!Number.isSafeInteger(value.revision)||value.revision<1||typeof value.publication_epoch!=='string'||!/^\d+$/.test(value.publication_epoch)||!value.limits||!Object.hasOwn(value.limits,'sns_accounts')||typeof value.limits!=='object'||Array.isArray(value.limits)||Object.values(value.limits).some(v=>v!==null&&(!Number.isSafeInteger(v)||Number(v)<0)))throw new AppError(503,'契約の確認結果が正しくありません');
- return value;
+export function validateContract(input:unknown,scope:Scope):Contract{
+ if(!input||typeof input!=='object'||Array.isArray(input))throw new AppError(503,'契約の確認結果が正しくありません');
+ const value=input as Record<string,unknown>;
+ if(value.organization_id!==scope.organizationId||value.product_id!=='signal'||(typeof value.subscription_id!=='string'||!uuid.test(value.subscription_id))||(typeof value.status!=='string'||!['active','suspended','ended'].includes(value.status))||typeof value.can_login!=='boolean'||(typeof value.revision!=='number'||!Number.isSafeInteger(value.revision))||value.revision<1||typeof value.publication_epoch!=='string'||!/^\d+$/.test(value.publication_epoch)||!value.limits||!Object.hasOwn(value.limits,'sns_accounts')||typeof value.limits!=='object'||Array.isArray(value.limits)||Object.values(value.limits).some(v=>v!==null&&(!Number.isSafeInteger(v)||Number(v)<0)))throw new AppError(503,'契約の確認結果が正しくありません');
+ return value as Contract;
 }
 async function json(response:Response){
  if(!response.ok)throw new AppError(503,'kagimoで契約を確認できません 管理者に連絡してください');
@@ -63,7 +66,8 @@ export function stampReservations(before:State,state:State,contract:Contract|nul
  if(!contract||system)return;
  for(const p of state.posts)if(p.status==='scheduled'&&before.posts.find(old=>old.id===p.id)?.status!=='scheduled')p.contractEpoch=contract.publication_epoch;
 }
-export function requireAccountLimit(before:State,state:State,contract:Contract|null){
- const limit=contract?.limits.sns_accounts;
- if(limit!==undefined&&limit!==null&&state.accounts.length>before.accounts.length&&state.accounts.length>limit)throw new AppError(403,'SNS接続数が契約上限に達しています 既存の接続は削除せず、新しい接続を止めました');
+export function requireAccountLimit(before:State,state:State,contract:Pick<Contract,"limits">|null){
+ if(!contract)return;
+ const old=accountUsage(before),next=accountUsage(state);
+ for(const key of ['sns_accounts','instagram_accounts','facebook_accounts','tiktok_accounts'] as const){const limit=contract.limits[key];if(limit!==undefined&&limit!==null&&next[key]>old[key]&&next[key]>limit)throw new AppError(403,'SNS接続数が契約上限に達しています。既存の接続は維持し、新しい追加だけを止めました');}
 }

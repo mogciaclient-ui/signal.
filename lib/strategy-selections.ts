@@ -1,3 +1,4 @@
+import {regions} from "./audience-options";
 import { AppError } from "./model";
 import type { StrategySelections, StrategyPlan } from "./model";
 import { contentFor, type ContentFormat } from "./social-content";
@@ -34,7 +35,7 @@ export const selectionOptions = {
     "年代を限定しない",
   ],
   genders: ["女性", "男性", "性別を限定しない"],
-  region: ["店舗の近く", "市区町村内", "県内", "全国"],
+  region: ["店舗の近く", "市区町村内", "県内", ...regions],
   stage: [
     "これから探す",
     "探している",
@@ -167,7 +168,6 @@ function many(v: unknown, options: readonly string[], limit: number) {
 export function validateSelections(
   value: unknown,
   platform: SocialPlatform,
-  month: string,
 ): StrategySelections {
   const v = {...object(value)};
   if (v.industry === "士業・サービス") v.industry = "サービス";
@@ -302,8 +302,7 @@ export function selectionReady(plan: StrategyPlan) {
     plan.audience.trim() &&
     plan.offer.trim() &&
     (!plan.selections ||
-      (plan.selections.industry &&
-        plan.selections.strengths.length &&
+      (plan.selections.strengths.length &&
         plan.selections.formats.length &&
         (plan.selections.industry !== "その他" || plan.selections.industryOther?.trim())))
   );

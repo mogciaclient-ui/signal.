@@ -1,17 +1,19 @@
+import {assertAccountCapacity} from "./account-capacity";
 import { replaceConnection } from "./replace-connection";
 import { createHash, randomBytes } from "node:crypto";
 import { Actor, AppError, assertRole } from "./model";
 import { database, withState } from "./store";
 import { env, graph, protect, requiredScopes, reveal } from "./platform";
-export async function startOAuth(a: Actor, accountId?: string) {
+export async function startOAuth(a: Actor, accountId?: string, replaceId?:string) {
   const expectedId=await withState(a, false, s => {
     assertRole(a, ["owner", "operator"]);
-    if(!accountId)return undefined;
+    if(replaceId){if(!s.accounts.some(x=>x.id===replaceId&&!x.replacedBy&&(!x.platform||x.platform==="instagram")))throw new AppError(404,"変更前の接続を確認してください");return undefined;}
+    if(!accountId){assertAccountCapacity(s,"instagram");return undefined;}
     const account=s.accounts.find(account=>account.id===accountId && account.provider!=="zernio" && (!account.platform || account.platform==="instagram") && !account.replacedBy);
     if(!account || !/^\d+$/.test(account.externalId)) throw new AppError(404,"再接続するInstagramを確認してください。");
     return account.externalId;
   });
-  const state = `${expectedId ? expectedId+"." : ""}${randomBytes(32).toString("base64url")}`;
+  const state = `${replaceId?"replace_"+replaceId+".":expectedId ? expectedId+"." : ""}${randomBytes(32).toString("base64url")}`;
   await database().query(
     "INSERT INTO oauth_states(digest,auth_subject,workspace_id,expires_at) VALUES($1,$2,$3,$4)",
     [
@@ -91,19 +93,19 @@ export async function finishOAuth(a: Actor, url: URL) {
     [
       a.workspaceId,
       a.subject,
-      await protect(state.includes(".") ? JSON.stringify({token:long.access_token,expectedInstagramId:state.split(".")[0]}) : long.access_token),
+      await protect(state.startsWith("replace_")?JSON.stringify({token:long.access_token,replaceAccountId:state.split(".")[0].slice(8)}):state.includes(".") ? JSON.stringify({token:long.access_token,expectedInstagramId:state.split(".")[0]}) : long.access_token),
       new Date(Date.now() + 600000),
     ],
   );
 }
-async function pendingConnection(a: Actor): Promise<{token:string;expectedInstagramId?:string}> {
+async function pendingConnection(a: Actor): Promise<{token:string;expectedInstagramId?:string;replaceAccountId?:string}> {
   await withState(a, false, () => assertRole(a, ["owner", "operator"]));
   const r = await database().query("SELECT token_encrypted FROM oauth_pending WHERE workspace_id=$1 AND auth_subject=$2 AND expires_at>now()",[a.workspaceId,a.subject]);
   if(!r.rows[0])throw new AppError(400,"Facebookに接続し直してください。");
   const plain=await reveal(r.rows[0].token_encrypted);
   if(!plain.startsWith("{"))return{token:plain};
   const value=JSON.parse(plain);
-  if(typeof value.token!=="string" || typeof value.expectedInstagramId!=="string" || !/^\d+$/.test(value.expectedInstagramId))throw new AppError(400,"接続の確認情報が不正です。");
+  if(typeof value.token!=="string" || !(typeof value.expectedInstagramId==="string"&&/^\d+$/.test(value.expectedInstagramId)||typeof value.replaceAccountId==="string"&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value.replaceAccountId)))throw new AppError(400,"接続の確認情報が不正です。");
   return value;
 }
 export async function pendingToken(a: Actor) { return (await pendingConnection(a)).token; }
@@ -127,6 +129,7 @@ export async function pages(a: Actor) {
   return matching;
 }
 export async function connectPage(a: Actor, pageId: string) {
+  const pending=await pendingConnection(a);
   const page = (await pages(a)).find((p) => p.id === pageId);
   if (!page?.instagram_business_account)
     throw new AppError(
@@ -155,7 +158,7 @@ export async function connectPage(a: Actor, pageId: string) {
     };
     if (old) s.accounts[s.accounts.indexOf(old)] = account;
     else s.accounts.push(account);
-    replaceConnection(s,a,account.id);
+    if(pending.replaceAccountId)replaceConnection(s,a,account.id,pending.replaceAccountId);
   });
   await database().query(
     "DELETE FROM oauth_pending WHERE workspace_id=$1 AND auth_subject=$2",

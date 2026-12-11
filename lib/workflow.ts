@@ -1,3 +1,5 @@
+import {requiresPostApproval} from "./post-approval";
+import {plannedPublishAt} from "./planned-publishing";
 import {validateDesign} from "./brand-design";
 import {assertMediaAvailable} from "./media-policy";
 import {postNeedsRevision} from "./review-flow";
@@ -22,7 +24,7 @@ import { parseDraft } from "./ai-schema";
 export function saveDraft(
   state: State,
   actor: Actor,
-  input: Partial<Post> & { id?: string },
+  input: Partial<Post> & { id?: string; topic?: string },
   expectedVersion?: number,
 ) {
   assertContentEditor(actor);
@@ -56,8 +58,8 @@ export function saveDraft(
   const caption = String(input.caption || "");
   if ([...caption].length > 2200)
     throw new AppError(400, "キャプションは2,200文字以内で入力してください。");
-  if ((caption.match(/#[^\s#]+/gu) || []).length > 30)
-    throw new AppError(400, "ハッシュタグは30個以内にしてください。");
+  if ((caption.match(/#[^\s#]+/gu) || []).length > 5)
+    throw new AppError(400, "ハッシュタグは5個以内にしてください。");
   const media = (input.media || []).map(({removedAt,...m})=>{void removedAt;return m});
   for(const m of media)if(!assertMediaAvailable(state,m.path))throw new AppError(410,"保存期限が終了した素材です。新しくアップロードしてください");
   const account = state.accounts.find((a) => a.id === accountId)!;
@@ -165,9 +167,20 @@ export function saveDraft(
     if(typeof ref.month!=="string" || typeof ref.slotId!=="string" || !(state.workspace.strategies||[]).some(p=>p.accountId===accountId&&p.month===ref.month&&p.slots.some(s=>s.id===ref.slotId))) throw new AppError(400,"引き継ぐ投稿計画を確認してください");
     planRef={month:ref.month,slotId:ref.slotId};
   }
+  let classification=old?.classification;
+  if(input.topic!==undefined){
+    if(typeof input.topic!=="string"||input.topic.trim().length>80)throw new AppError(400,"発信テーマは80文字以内で入力してください");
+    const topic=input.topic.trim();
+    if(topic!==(classification?.topic||""))classification={topic,purpose:classification?.purpose||"",source:"manual",revision:(classification?.revision||0)+1,at:new Date().toISOString()};
+  }
+  if(input.approvalRequired!==undefined&&typeof input.approvalRequired!=="boolean")throw new AppError(400,"承認設定を確認してください");
+  const mayManageApproval=["admin","operator"].includes(actor.role);
+  const approvalRequired=input.approvalRequired??old?.approvalRequired;
+  if(!mayManageApproval&&input.approvalRequired===false&&requiresPostApproval(state,old||{}))throw new AppError(403,"承認設定の変更は運営・担当者が行えます");
   const post: Post = {
     ...(planRef ? {planRef} : {}),
-    ...(old?.classification ? {classification:old.classification} : {}),
+    ...(classification ? {classification} : {}),
+    ...(approvalRequired!==undefined?{approvalRequired}:{}),
     id: old?.id || crypto.randomUUID(),
     accountId: accountId!,
     title: String(input.title || "").slice(0, 100),
@@ -185,7 +198,7 @@ export function saveDraft(
       ? { tiktok: parseTikTokOptions(input.tiktok) }
       : {}),
     status: "draft",
-    scheduledAt: input.scheduledAt || null,
+    scheduledAt: input.scheduledAt || plannedPublishAt(state,{accountId:accountId!,planRef,id:old?.id}) || null,
     publishedAt: null,
     externalId: null,
     permalink: null,
@@ -224,7 +237,7 @@ export function transition(
 ) {
   if(typeof message!=="string"||message.length>1000)throw new AppError(400,"確認メモは1000文字以内で入力してください");
   const post = getPost(state, id);
-  if (actor.role === "operator" && action !== "submit")
+  if (actor.role === "operator" && action !== "submit" && !(action === "schedule" && post.approvalRequired === false))
     throw new AppError(
       403,
       "運営担当は承認依頼まで行えます。承認・予約・公開はお客さん側で操作してください。",
@@ -274,12 +287,13 @@ export function transition(
       post,
       state.accounts.find((a) => a.id === post.accountId),
     );
+    if(!post.scheduledAt)post.scheduledAt=plannedPublishAt(state,post);
     future(post);
     post.approvedVersion = post.version;
     post.status = "scheduled";
   } else if (action === "schedule") {
     assertContentEditor(actor);
-    if (state.workspace.approvalRequired || post.operatorApprovalRequired)
+    if (requiresPostApproval(state,post))
       throw new AppError(403, "このワークスペースは承認が必要です。");
     if (!["draft", "rejected"].includes(post.status))
       throw new AppError(409, "下書きの投稿を選択してください。");
@@ -287,6 +301,7 @@ export function transition(
       post,
       state.accounts.find((a) => a.id === post.accountId),
     );
+    if(!post.scheduledAt)post.scheduledAt=plannedPublishAt(state,post);
     future(post);
     post.status = "scheduled";
   } else if (action === "cancel") {
@@ -312,7 +327,7 @@ export function transition(
         "再試行できません。公開結果の確認または投稿の修正が必要です。",
       );
     if (
-      (state.workspace.approvalRequired || post.operatorApprovalRequired) &&
+      (requiresPostApproval(state,post)) &&
       post.approvedVersion !== post.version
     )
       throw new AppError(403, "再承認が必要です。");

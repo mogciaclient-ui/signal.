@@ -13,7 +13,7 @@ export function relatedPost(posts:Post[],month:string,slot:StrategySlot,plans:St
   const direct=posts.find(p=>!p.deletedAt&&(p.id===current.slot.sourcePostId||(p.planRef?.month===current.month&&p.planRef.slotId===current.slot.id)||(p.studioDraft?.sourceMonth===current.month&&p.studioDraft.sourceSlotId===current.slot.id)));
   if(direct)return direct;
   const parent=current.slot.carryFrom;
-  if(parent&&parent.month<current.month){const source=plans.find(p=>p.month===parent.month)?.slots.find(s=>s.id===parent.slotId);if(source)queue.push({month:parent.month,slot:source});}
+  if(parent&&parent.month<current.month){const existing=posts.find(p=>!p.deletedAt&&((p.planRef?.month===parent.month&&p.planRef.slotId===parent.slotId)||(p.studioDraft?.sourceMonth===parent.month&&p.studioDraft.sourceSlotId===parent.slotId)));if(existing)return existing;const source=plans.find(p=>p.month===parent.month)?.slots.find(s=>s.id===parent.slotId);if(source)queue.push({month:parent.month,slot:source});}
   for(const plan of plans)for(const child of plan.slots)if(plan.month>current.month&&child.carryFrom?.month===current.month&&child.carryFrom.slotId===current.slot.id)queue.push({month:plan.month,slot:child});
  }
  return undefined;
@@ -74,7 +74,8 @@ export function validateCadence(value:unknown):StrategyPlan["cadence"]{
  if(value===undefined)return undefined;
  const v=value as NonNullable<StrategyPlan["cadence"]>;
  if(!v||![4,8,12,"daily"].includes(v.frequency)||!Array.isArray(v.weekdays)||v.weekdays.length>7||new Set(v.weekdays).size!==v.weekdays.length||v.weekdays.some(n=>!Number.isInteger(n)||n<0||n>6)||typeof v.time!=="string"||!(v.time===""||/^([01]\d|2[0-3]):(00|30)$/.test(v.time)))throw new AppError(400,"投稿頻度・曜日・時間を確認してください");
- return {frequency:v.frequency,weekdays:v.weekdays.slice().sort(),time:v.time};
+ if(v.autoSchedule!==undefined&&typeof v.autoSchedule!=='boolean'||v.reminderHours!==undefined&&(!Array.isArray(v.reminderHours)||v.reminderHours.length>4||v.reminderHours.some(h=>![1,6,24,48,72].includes(h))))throw new AppError(400,'予約・通知の設定を確認してください');
+ return {frequency:v.frequency,weekdays:v.weekdays.slice().sort(),time:v.time,...(v.autoSchedule!==undefined?{autoSchedule:v.autoSchedule}:{}),...(v.reminderHours?{reminderHours:[...new Set(v.reminderHours)]}:{})};
 }
 
 export function suggestedTime(posts:Post[]){

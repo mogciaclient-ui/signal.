@@ -1,5 +1,5 @@
 "use client";
-import AIRemaining from "./ai-remaining";
+import {AIRobotIcon} from "../components/AIRobotIcon";
 import {useToastMessage} from "./toast";
 import DesignPicker from "./design-picker";
 import {defaultDesign} from "../lib/brand-design";
@@ -95,11 +95,11 @@ export default function AIStudio(p: Props) {
       });
   }
   return (
-    <section className="ai-studio">
+    <section id="studio-ai" className="ai-studio">
       <div className="ai-studio-heading">
         <button
           type="button"
-          className="button"
+          className="button primary"
           disabled={locked || !config?.ready || !p.accountId || !p.title.trim()}
           onClick={() =>
             void run(async () => {
@@ -116,9 +116,9 @@ export default function AIStudio(p: Props) {
               setCandidateSource(source);
             })
           }
-        >
+        ><AIRobotIcon/>
           {busy ? <SignalLoader size="inline" /> : "AIで原稿・構成を提案"}
-        </button><AIRemaining/>
+        </button>
       </div>
       {error && (
         <p role="alert" className="alert error">

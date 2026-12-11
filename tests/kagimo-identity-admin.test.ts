@@ -29,7 +29,7 @@ test('restricted writer can administer only through audited, replay-safe operati
  await db.exec('SET ROLE signal_identity_writer');
  await assert.rejects(()=>db.query('SELECT * FROM signal_identity.links'));
  const payload={subject:target,name:'Target',email:'target@example.test',enabled:true},op='55555555-5555-4555-8555-555555555555';
- const call=(a=actor,o=org,id=op,p=payload)=>db.query<{result:any}>('SELECT signal_identity.manage_login($1,$2,$3,$4) AS result',[a,o,id,JSON.stringify(p)]);
+ const call=(a=actor,o=org,id=op,p=payload)=>db.query<{result:{signalSubject:string}}>('SELECT signal_identity.manage_login($1,$2,$3,$4) AS result',[a,o,id,JSON.stringify(p)]);
  const first=(await call()).rows[0].result;assert.equal(first.signalSubject,'kagimo_'+target);assert.deepEqual((await call()).rows[0].result,first);
  await assert.rejects(()=>call(actor,org,op,{...payload,enabled:false}));
  await assert.rejects(()=>call('77777777-7777-4777-8777-777777777777',org,'66666666-6666-4666-8666-666666666666',payload));

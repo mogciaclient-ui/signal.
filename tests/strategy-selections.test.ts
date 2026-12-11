@@ -60,28 +60,24 @@ test("selected choices compile into a canonical brief and reject fabricated opti
         strengths: ["価格", "品質・こだわり", "人・スタッフ", "立地"],
       },
       "instagram",
-      p.month,
     ),
   );
   assert.throws(() =>
     validateSelections(
       { ...choices(), goal: "勝手な選択肢" },
       "instagram",
-      p.month,
     ),
   );
   assert.throws(() =>
     validateSelections(
       { ...choices(), formats: ["video"] },
       "instagram",
-      p.month,
     ),
   );
   assert.doesNotThrow(() =>
     validateSelections(
       { ...choices(), supplement: "two\nlines" },
       "instagram",
-      p.month,
     ),
   );
 });
@@ -332,9 +328,9 @@ test("industry and purpose change candidates while legacy industry and custom in
   assert.ok(!hiring.themes.includes("メニュー紹介"));
   assert.ok(hiring.themes.includes("社員インタビュー"));
   assert.ok(!strategyCandidates("サービス", "問い合わせを増やす").themes.includes("社員インタビュー"));
-  const legacy = validateSelections({...choices(), industry:"士業・サービス"}, "instagram", "2099-01");
+  const legacy = validateSelections({...choices(), industry:"士業・サービス"}, "instagram");
   assert.equal(legacy.industry,"サービス");
-  const custom = validateSelections({...choices(), industry:"その他", industryOther:" IT・通信 "}, "instagram", "2099-01");
+  const custom = validateSelections({...choices(), industry:"その他", industryOther:" IT・通信 "}, "instagram");
   assert.ok(selectionBrief(custom).offer.includes("IT・通信"));
-  assert.throws(()=>validateSelections({...choices(), industry:"その他", industryOther:"a".repeat(101)}, "instagram", "2099-01"));
+  assert.throws(()=>validateSelections({...choices(), industry:"その他", industryOther:"a".repeat(101)}, "instagram"));
 });

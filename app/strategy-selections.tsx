@@ -8,7 +8,7 @@ import {
   selectionOptions,
   strategyCandidates,
 } from "../lib/strategy-selections";
-import { contentFor, formatLabel } from "../lib/social-content";
+import { contentFor } from "../lib/social-content";
 function Select({
   label,
   value,
@@ -104,7 +104,7 @@ export default function StrategySelectionsForm({
     ...emptySelections(platform),
     industry: industry || "",
   };
-  const s = {...saved,industry:saved.industry === "士業・サービス" ? "サービス" : saved.industry};
+  const s = {...saved,industry:(industry||saved.industry) === "士業・サービス" ? "サービス" : (industry||saved.industry),audienceDetail:"",stage:""};
   const candidates = strategyCandidates(s.industry,s.goal);
   const content = contentFor(platform);
   const [emptyEvent]=useState(()=>({id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after" as const}));
@@ -120,36 +120,19 @@ export default function StrategySelectionsForm({
   }
   return (
     <div className="strategy-selection-form">
-      <div className="strategy-choice-grid">
-        <Select
-          label="目的"
-          value={s.goal}
-          options={selectionOptions.goal}
-          disabled={disabled}
-          onChange={(goal) => change({ goal })}
-        />
-        <Select
-          label="業種"
-          value={s.industry}
-          options={selectionOptions.industry}
-          disabled={disabled}
-          onChange={(industry) => change({ industry, industryOther: "", keywords: [] })}
-        />
-      </div>
-      {s.industry === "その他" && <label className="strategy-choice-field">業種の内容<input value={s.industryOther||""} maxLength={100} placeholder="例：IT・通信、スポーツ教室" disabled={disabled} onChange={e=>change({industryOther:e.target.value})}/></label>}
       <section className="strategy-choice-section">
         <h3>届けたい相手</h3>
-        <label className="strategy-choice-field">具体的な相手<textarea rows={3} maxLength={500} value={s.audienceDetail||""} disabled={disabled} onChange={e=>change({audienceDetail:e.target.value})}/></label>
+
       <section className="strategy-choice-section event-section">
         <h3>発信したいイベント・取り組み</h3>
         <p className="note">開催日と投稿予定日は別に組み立てます。月をまたぐ内容も引き継ぎます</p>
         {events.map((event,i)=><div className="strategy-event" key={event.id}>
           <label>開催日<input type="date" aria-label={`イベント${i+1}の開催日`} value={event.date} disabled={disabled} onChange={e=>change({events:events.map(x=>x.id===event.id?{...x,date:e.target.value}:x)})}/></label>
           <label>イベント・取り組みの内容<input maxLength={120} aria-label={`イベント${i+1}の内容`} value={event.title||""} placeholder="例：社員旅行、社内研修、新商品の発売" disabled={disabled} onChange={e=>change({events:events.map(x=>x.id===event.id?{...x,title:e.target.value}:x)})}/></label>
-          <Select label="投稿する内容" value={event.timing||"after"} options={["after","before"]} disabled={disabled} onChange={timing=>change({events:events.map(x=>x.id===event.id?{...x,timing:timing as "before"|"after"}:x)})}/>
-          <button type="button" className="icon-button" aria-label={`イベント${i+1}を削除`} disabled={disabled} onClick={()=>{change({events:s.events.filter(x=>x.id!==event.id),eventsEmpty:events.length<=1})}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>
+          <div className="strategy-event-row-actions"><button type="button" className="icon-button" title="新規追加" aria-label={`イベント${i+1}の下に新規追加`} disabled={disabled||events.length>=31} onClick={()=>change({eventsEmpty:false,events:[...events.slice(0,i+1),{id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after"},...events.slice(i+1)]})}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" className="icon-button" title="削除" aria-label={`イベント${i+1}を削除`} disabled={disabled} onClick={()=>{change({events:s.events.filter(x=>x.id!==event.id),eventsEmpty:events.length<=1})}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button></div>
         </div>)}
-        <div className="strategy-event-actions"><button type="button" className="button small" disabled={disabled||s.events.length>=31} onClick={()=>change({eventsEmpty:false,events:[...events,{id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after"}]})}>＋ イベントを追加</button></div>
+        {!events.length&&<button type="button" className="icon-button event-add-empty" title="新規追加" aria-label="イベントを新規追加" disabled={disabled} onClick={()=>change({eventsEmpty:false,events:[{id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after"}]})}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>}
       </section>
         <Multi
           label="年代"
@@ -181,22 +164,7 @@ export default function StrategySelectionsForm({
             })
           }
         />
-        <div className="strategy-choice-grid">
-          <Select
-            label="届けたい地域"
-            value={s.region}
-            options={selectionOptions.region}
-            disabled={disabled}
-            onChange={(region) => change({ region })}
-          />
-          <Select
-            label={s.goal === "採用につなげる" ? "求職者の検討段階" : "届けたい相手の検討段階"}
-            value={s.stage}
-            options={s.goal === "採用につなげる" ? selectionOptions.stage.filter(v=>v!=="利用したことがある") : selectionOptions.stage}
-            disabled={disabled}
-            onChange={(stage) => change({ stage })}
-          />
-        </div>
+
       </section>
       <Multi
         label="伝えたい強み（3つまで）"
@@ -215,47 +183,7 @@ export default function StrategySelectionsForm({
         onChange={(themes) => change({ themes })}
       />
       <section className="strategy-choice-section"><h3>{content.name}での発信</h3>
-        <fieldset className="strategy-choice-group" disabled={disabled}>
-          <legend>使う形式</legend>
-          <div className="strategy-choice-chips">
-            {content.formats
-              .filter(f => platform === "tiktok" ? f !== "image" : platform === "instagram" ? f !== "carousel" : true)
-              .map((f) => (
-                <label
-                  key={f}
-                  className={s.formats.includes(f) || ((platform === "tiktok" && f === "carousel" && s.formats.includes("image")) || (platform === "instagram" && f === "image" && s.formats.includes("carousel"))) ? "selected" : ""}
-                >
-                  <input
-                    type="checkbox"
-                    checked={s.formats.includes(f) || ((platform === "tiktok" && f === "carousel" && s.formats.includes("image")) || (platform === "instagram" && f === "image" && s.formats.includes("carousel")))}
-                    onChange={(e) =>
-                      change({
-                        ...(f === "video" && e.target.checked ? {assets:"動画も撮れる"} : {}),
-                        formats: e.target.checked
-                          ? [...s.formats.filter(x => !((platform === "tiktok" && f === "carousel" && x === "image") || (platform === "instagram" && f === "image" && x === "carousel"))), f]
-                          : s.formats.filter((x) => x !== f && !((platform === "tiktok" && f === "carousel" && x === "image") || (platform === "instagram" && f === "image" && x === "carousel"))),
-                      })
-                    }
-                  />
-                  <span>{formatLabel(platform, f)}</span>
-                </label>
-              ))}
-          </div>
-        </fieldset>
-        <div className="strategy-choice-grid">
-          <Select
-            label={
-              platform === "facebook"
-                ? "投稿で案内する行き先"
-                : "プロフィールで案内する行き先"
-            }
-            value={s.destination}
-            options={selectionOptions.destination}
-            disabled={disabled}
-            onChange={(destination) => change({ destination })}
-          />
-
-        </div>
+        <label className="strategy-choice-field">使う形式<select disabled={disabled} value={s.formats.includes('video')?(s.formats.some(f=>f!=='video')?'both':'video'):'image'} onChange={e=>change({formats:e.target.value==='both'?[platform==='tiktok'?'carousel':'image','video']:e.target.value==='video'?['video']:[platform==='tiktok'?'carousel':'image']})}><option value="image">{platform==='instagram'?'フィードのみ':'写真のみ'}</option><option value="video">{platform==='instagram'?'リールのみ':'動画のみ'}</option><option value="both">どちらも</option></select></label>
         {platform === "facebook" && (
           <Select
             label="主な使い方"

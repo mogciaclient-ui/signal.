@@ -1,3 +1,4 @@
+import {requiresPostApproval} from "./post-approval";
 import { runZernioPublish } from "./zernio-publish";
 import { runZernioSync } from "./zernio-sync";
 import { zernioAccount, directInstagram } from "./accounts";
@@ -98,7 +99,7 @@ export async function runPublish(
     if (p.leaseUntil && Date.parse(p.leaseUntil) > Date.now())
       throw new AppError(503, "投稿処理中です。");
     if (
-      (state.workspace.approvalRequired || p.operatorApprovalRequired) &&
+      (requiresPostApproval(state,p)) &&
       p.approvedVersion !== p.version
     )
       throw new AppError(409, "再承認が必要です。");

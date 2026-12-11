@@ -359,7 +359,7 @@ export default function ReviewHandoff({
         </button>
         {(transferred ||
           nextPlan?.reviewInputs?.some((r) => r.sourceMonth === month)) && (
-          <Link className="button" href={`/strategy?month=${next}`}>
+          <Link className="button primary" href={`/strategy?month=${next}`}>
             翌月のStrategyを開く
           </Link>
         )}

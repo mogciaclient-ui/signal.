@@ -1,13 +1,11 @@
 "use client";
 import AIRemaining from "./ai-remaining";
 import {notify} from "./toast";
-import {ColorChoices} from "./profile-choices";
 
 import { useEffect, useState } from "react";
 import { SignalLoader } from "../components/SignalLoader";
 import { blankProfile, type BusinessProfile, type ProfileData } from "../lib/business-profile";
 import { selectionOptions, strategyCandidates } from "../lib/strategy-selections";
-import Link from "./social-link";
 
 export default function BusinessProfileForm({profile,canEdit,onSaved,onDirtyChange}:{profile?:BusinessProfile;canEdit:boolean;onSaved:()=>Promise<void>;onDirtyChange:(value:boolean)=>void}) {
  const [draft,setDraft]=useState<ProfileData>(()=>profile||blankProfile());
@@ -53,8 +51,7 @@ export default function BusinessProfileForm({profile,canEdit,onSaved,onDirtyChan
        <label>サービス・商品と特徴<textarea required rows={4} maxLength={1000} placeholder="何を提供しているか、確認できている特徴や条件" value={draft.services} onChange={e=>change({services:e.target.value})}/></label>
        {multi("strengths","伝えたい強み",3)}
        <label>強みの具体的な内容（任意）<textarea rows={3} maxLength={500} value={draft.strengthsDetail} onChange={e=>change({strengthsDetail:e.target.value})}/></label>
-       <ColorChoices colors={draft.colors||["#ff8a15","#ffffff","#222222"]} disabled={locked} onChange={colors=>change({colors})}/>
-       <div className="direction-actions"><button className="button primary" type="submit" disabled={locked||(!dirty&&revision>0)}>{busy?<SignalLoader size="inline"/>:"共通プロフィールを保存"}</button>{revision>0&&<Link href="/strategy" className="button">運用計画へ進む</Link>}</div>
+       <div className="direction-actions"><button className="button primary" type="submit" disabled={locked||(!dirty&&revision>0)}>{busy?<SignalLoader size="inline"/>:"共通プロフィールを保存"}</button></div>
      </fieldset>
    </form>
  </section>;

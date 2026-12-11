@@ -8,12 +8,12 @@ const env={KAGIMO_CONTRACT_PILOT_ENABLED:'1',KAGIMO_CONTRACT_PILOT_SCOPE:JSON.st
 const contract={organization_id:organization,product_id:'signal' as const,subscription_id:'11111111-2222-4333-8444-555555555555',status:'active',can_login:true,revision:1,publication_epoch:'5',limits:{sns_accounts:1}};
 test('contract pilot only targets explicitly bound workspace and fails closed on invalid or unavailable confirmation',async()=>{
  assert.equal(contractScope('other',env),null);assert.equal(contractScope(workspace,{}),null);assert.throws(()=>contractScope(workspace,{KAGIMO_CONTRACT_PILOT_ENABLED:'1'}));
- let calls=0;const db=()=>({query:async()=>({rowCount:1,rows:[{}]})}) as any;
+ let calls=0;const db=()=>({query:async()=>({rowCount:1,rows:[{}]})}) as unknown as ReturnType<NonNullable<Parameters<typeof workspaceContract>[1]>["db"]>;
  const fetcher=(async(url:string)=>{calls++;return Response.json(url.endsWith('/token')?{access_token:'fixture-access',token_type:'Bearer'}:contract);}) as typeof fetch;
  assert.equal(await workspaceContract('other',{env,fetch:fetcher,db}),null);assert.equal(calls,0);
  assert.deepEqual(await workspaceContract(workspace,{env,fetch:fetcher,db}),contract);
  assert.deepEqual(await workspaceContract(workspace,{env,fetch:fetcher,db}),contract);assert.equal(calls,3); // only token is cached
- await assert.rejects(()=>workspaceContract(workspace,{env,fetch:fetcher,db:()=>({query:async()=>({rowCount:0,rows:[]})}) as any}));
+ await assert.rejects(()=>workspaceContract(workspace,{env,fetch:fetcher,db:()=>({query:async()=>({rowCount:0,rows:[]})}) as unknown as ReturnType<NonNullable<Parameters<typeof workspaceContract>[1]>["db"]>}));
  await assert.rejects(()=>workspaceContract(workspace,{env,db,fetch:(async()=>{throw Error('Offline');}) as typeof fetch}));
  assert.throws(()=>validateContract({...contract,organization_id:'other'},scope));
  assert.throws(()=>requireContract({...contract,status:'suspended',can_login:false}));

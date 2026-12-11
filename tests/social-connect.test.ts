@@ -134,7 +134,7 @@ test("Instagram login method cannot be changed in a callback",async()=>{
 test("new Instagram Login replaces the active connection while preserving historical posts",async()=>{
   const f=fixture();const original=structuredClone(f.state.accounts[0]);const postAccountId=f.state.posts[0].accountId;
   f.svc.accounts=async()=>[{_id:f.accountId,platform:"instagram",username:original.username,profileId:f.profileId}];
-  const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc);
+  const start=await startSocialConnect(f.actor,"instagram","https://signal-tool.com",f.svc,original.id,"instagram_login",true);
   const url=f.url();url.searchParams.set("connected","instagram");
   await finishSocialConnect("owner",url,start.nonce,f.svc);
   assert.deepEqual(f.state.accounts[0],{...original,status:"disconnected",replacedBy:f.state.accounts.at(-1)!.id});
@@ -149,4 +149,13 @@ test("reconnect is pinned to the stored account and refuses foreign account IDs"
  await startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc,account.id);
  assert.equal(new URLSearchParams(f.paths[0].split("?")[1]).get("reconnectAccountId"),f.accountId);
  await assert.rejects(startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc,"foreign-id"),/ワークスペース/);
+});
+
+test('adding a second Instagram never replaces the first and callbacks cannot change the replacement target',async()=>{
+ const f=fixture(),old=structuredClone(f.state.accounts[0]);
+ f.svc.accounts=async()=>[{_id:f.accountId,platform:'instagram',username:'second_instagram',profileId:f.profileId}];
+ const start=await startSocialConnect(f.actor,'instagram','https://signal-tool.com',f.svc);const url=f.url();url.searchParams.set('connected','instagram');await finishSocialConnect('owner',url,start.nonce,f.svc);assert.deepEqual(f.state.accounts[0],old);assert.equal(f.state.accounts.filter(a=>!a.replacedBy).length,2);
+ const g=fixture(),target=g.state.accounts[0].id;g.svc.accounts=async()=>[{_id:g.accountId,platform:'instagram',username:'replacement_instagram',profileId:g.profileId}];
+ const replacement=await startSocialConnect(g.actor,'instagram','https://signal-tool.com',g.svc,target,'instagram_login',true);const altered=g.url();altered.searchParams.set('connected','instagram');altered.searchParams.set('signal_target',crypto.randomUUID());await assert.rejects(()=>finishSocialConnect('owner',altered,replacement.nonce,g.svc),/有効期限/);
+ altered.searchParams.delete('signal_target');await assert.rejects(()=>finishSocialConnect('owner',altered,replacement.nonce,g.svc),/有効期限/);
 });

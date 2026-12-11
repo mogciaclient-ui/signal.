@@ -15,6 +15,7 @@ export function retentionCandidates(state:State,now=Date.now()){
  }
  for(const post of state.posts)for(const media of [post.studioDraft?.logo,...(post.studioDraft?.slides.map(s=>s.background)||[])])if(media&&ownedMediaPath(state.workspace.id,media.path)){const list=refs.get(media.path)||[];list.push({media,eligible:false});refs.set(media.path,list)}
  for(const plan of state.workspace.strategies||[])for(const campaign of plan.campaigns||[])if(campaign.referenceImage){const m=campaign.referenceImage,list=refs.get(m.path)||[];list.push({media:m,eligible:false});refs.set(m.path,list)}
+ for(const account of state.accounts)for(const plan of account.adsPlans||[])if(plan.cover){const m=plan.cover,list=refs.get(m.path)||[];list.push({media:m,eligible:false});refs.set(m.path,list)}
  return [...refs].filter(([,list])=>list.every(x=>x.eligible)&&list.some(x=>!x.media.removedAt)).map(([path])=>path);
 }
 export function assertMediaAvailable(state:State,path:string){return !state.posts.some(p=>p.media.some(m=>m.path===path&&!!m.removedAt))}

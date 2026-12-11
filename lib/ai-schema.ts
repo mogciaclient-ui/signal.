@@ -167,7 +167,7 @@ export function parseDraft(value: unknown, carousel: boolean): StudioDraft {
   )
     throw new AppError(502, "ページ構成を確認できませんでした。");
   const caption = text(v.caption, 2200);
-  if ((caption.match(/#[^\s#]+/gu) || []).length > 30)
+  if ((caption.match(/#[^\s#]+/gu) || []).length > 5)
     throw new AppError(502, "ハッシュタグが多すぎます。");
   return {
     caption,
@@ -197,7 +197,7 @@ export const videoDraftSchema = object({
 export function parseVideoDraft(value: unknown): StudioDraft {
   const v = value as { caption: unknown; script: unknown };
   const caption = text(v?.caption, 2200);
-  if ((caption.match(/#[^\s#]+/gu) || []).length > 30)
+  if ((caption.match(/#[^\s#]+/gu) || []).length > 5)
     throw new AppError(502, "ハッシュタグが多すぎます。");
   return { caption, videoScript: text(v?.script, 6000), slides: [] };
 }

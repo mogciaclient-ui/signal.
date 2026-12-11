@@ -1,3 +1,5 @@
+"use client";
+import {useEffect,useState} from "react";
 import type { Post, Metric } from "../lib/model";
 import type { SocialPlatform } from "../lib/accounts";
 import { contentFor, formatLabel, metricNames } from "../lib/social-content";
@@ -13,7 +15,9 @@ export default function InsightBreakdown({ posts, metrics, platform, range }: {
 }) {
   const key = contentFor(platform).rankingMetric;
   const metricLabel = key === "views" && platform === "tiktok" ? "再生数" : metricNames[key];
-  const now = Date.now(), start = now - range * 86400000;
+  const [now,setNow]=useState(0);
+  useEffect(()=>{const frame=requestAnimationFrame(()=>setNow(Date.now()));return()=>cancelAnimationFrame(frame)},[posts,metrics,range]);
+  const start = now - range * 86400000;
   const groups = formatPerformance(posts, metrics, key, start, now, platform);
   const ranked = posts.filter(p =>
     p.status === "published" && Date.parse(p.publishedAt || "") >= start &&
@@ -44,8 +48,8 @@ export default function InsightBreakdown({ posts, metrics, platform, range }: {
           {latestPostMetric(metrics, best.id, key)?.toLocaleString("ja-JP")}<small> {metricLabel}</small>
         </strong>
         <p>この投稿のテーマ・見せ方を参考に、次の企画で1つずつ条件を変えて比較しましょう</p>
-        <Link href={`/insight?post=${best.id}`} className="text-link">投稿の数値を見る</Link>
-        {" · "}<Link href="/review" className="text-link">振り返りに進む</Link>
+        <Link href={`/insight?post=${best.id}`} className="button primary">投稿の数値を見る</Link>
+        {" · "}<Link href="/review" className="button primary">振り返りに進む</Link>
       </> : <p className="muted">投稿データを同期すると、参考にする投稿を表示します</p>}
     </section>
   </div>;

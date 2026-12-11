@@ -1,3 +1,11 @@
+import {instagramAccountInsights} from "../../../lib/instagram-account-insights";
+import {zernioRequest as accountInsightsRequest} from "../../../lib/zernio";
+import {saveSiteTracking,startTrackingTest,trackingAccount,trackingCapability,publicTracking} from "../../../lib/site-tracking";
+import {requireRecentAuthentication,RecentAuthenticationRequired} from "../../../lib/recent-auth";
+import {publishingReminders} from "../../../lib/planned-publishing";
+import {generateAdsAdvice} from "../../../lib/ads-advice";
+import {observedAdCosts} from "../../../lib/ads-evidence";
+import {saveAdsPlan} from "../../../lib/ads-plan";
 import {startAdsConnect,finishAdsConnect} from "../../../lib/ads-connect";
 import {publicStrategy,publicPlanResult} from "../../../lib/public-strategy";
 import {reviewNotifications} from "../../../lib/review-flow";
@@ -75,7 +83,7 @@ import {
 } from "../../../lib/model";
 import { withState } from "../../../lib/store";
 import { saveDraft, transition } from "../../../lib/workflow";
-import { saveStrategy } from "../../../lib/strategy";
+import { deleteStrategy, saveStrategy } from "../../../lib/strategy";
 import { generateAI, selectAI, aiUsage } from "../../../lib/ai";
 import { aiConfiguration } from "../../../lib/ai-provider";
 import { enqueue, runPublish, runSync } from "../../../lib/jobs";
@@ -247,7 +255,7 @@ async function handler(req: Request, context: Context) {
         throw new AppError(400, "お知らせの形式を確認してください。");
       return NextResponse.json({ notice: await manageNotice(subject, input) });
     }
-    if(route==="ads/callback"&&req.method==="GET") {const subject=await sessionSubject(),jar=await cookies();let destination=new URL("/instagram/insight/ads?adsConnection=failed",process.env.APP_URL||url.origin);try{const result=await finishAdsConnect(subject,url,jar.get("signal-ads-connect")?.value,undefined,await hasKagimoSession()?(await readKagimoSession()).workspaces:undefined);jar.set("signal-workspace",result.workspaceId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/"});destination=new URL(`/instagram/insight/ads?${new URLSearchParams({account:result.accountId,adsConnection:result.status})}`,process.env.APP_URL||url.origin);}catch{/* Never display provider errors or callback credentials. */}finally{jar.delete("signal-ads-connect")}return NextResponse.redirect(destination);}
+    if(route==="ads/callback"&&req.method==="GET") {const subject=await sessionSubject(),jar=await cookies();let destination=new URL("/instagram/ads?adsConnection=failed",process.env.APP_URL||url.origin);try{const result=await finishAdsConnect(subject,url,jar.get("signal-ads-connect")?.value,undefined,await hasKagimoSession()?(await readKagimoSession()).workspaces:undefined);jar.set("signal-workspace",result.workspaceId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/"});destination=new URL(`/instagram/ads?${new URLSearchParams({account:result.accountId,adsConnection:result.status})}`,process.env.APP_URL||url.origin);}catch{/* Never display provider errors or callback credentials. */}finally{jar.delete("signal-ads-connect")}return NextResponse.redirect(destination);}
     if (route === "connections/callback" && req.method === "GET") {
       const subject = await sessionSubject();
       const jar = await cookies();
@@ -263,8 +271,23 @@ async function handler(req: Request, context: Context) {
     if (route === "operator/registry" && req.method === "GET") return NextResponse.json({ operators: await registeredOperators(await sessionSubject()) });
     const a = await actor();
     if (req.method === "POST") originCheck(req);
-    if(a.authAt&&['disconnect','oauth/start','oauth/connect','integrations/zernio','connections/start'].includes(route)&&Date.now()-Date.parse(a.authAt)>600000)throw new AppError(401,'kagimo.でもう一度本人確認してください');
-    if(route==="instagram/ads-connect"&&req.method==="POST"){if(a.authAt&&Date.now()-Date.parse(a.authAt)>600000)throw new AppError(401,"kagimoでもう一度本人確認してください");const result=await startAdsConnect(a,(await req.json()).accountId,process.env.APP_URL||url.origin);(await cookies()).set("signal-ads-connect",result.nonce,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/",maxAge:600});return NextResponse.json({authUrl:result.authUrl});}
+    if(['disconnect','oauth/start','oauth/connect','connections/start'].includes(route)){try{requireRecentAuthentication(a)}catch(error){if(error instanceof RecentAuthenticationRequired&&req.method==='GET')return NextResponse.redirect(new URL('/kagimo',process.env.APP_URL||url.origin));throw error;}}
+    if(route==='site-tracking-settings'&&req.method==='GET'){
+      return NextResponse.json(await withState(a,false,s=>{const c=trackingAccount(s,url.searchParams.get('accountId')).siteTracking;const canManage=['admin','owner','operator'].includes(a.role);const app=new URL(process.env.APP_URL||url.origin);return {config:c?publicTracking(c):null,canManage,local:process.env.NODE_ENV!=='production',scriptUrl:c&&canManage?new URL(`/api/site-tracking/script?site=${encodeURIComponent(trackingCapability(a.workspaceId,String(url.searchParams.get('accountId')),c))}`,app).href:null};}));
+    }
+    if(route==='site-tracking-settings'&&req.method==='POST'){const body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw new AppError(400,'設定内容を確認してください');await withState(a,true,s=>saveSiteTracking(s,a,body,process.env.NODE_ENV!=='production'));return NextResponse.json({saved:true});}
+    if(route==='site-tracking-test'&&req.method==='POST'){const body=await req.json();return NextResponse.json(await withState(a,true,s=>{const test=startTrackingTest(s,a,body.accountId);const c=trackingAccount(s,body.accountId).siteTracking!;const cap=trackingCapability(a.workspaceId,String(body.accountId),c);return {...test,websiteUrl:`${c.origin}/#signal_test=${test.challenge}`,previewUrl:process.env.NODE_ENV!=='production'?`/api/site-tracking/preview?site=${encodeURIComponent(cap)}&challenge=${test.challenge}#signal_test=${test.challenge}`:null};}));}
+    if(route==="instagram/ads-ai"&&req.method==="POST"){const result=await generateAdsAdvice(a,await req.json());return NextResponse.json({...result,plan:{...result.plan,...(result.plan.cover?{cover:{...result.plan.cover,url:await mediaUrl(result.plan.cover.path)}}:{})}});}
+    if(route==="instagram/ads-evidence"&&req.method==="POST"){
+      const body=await req.json();await withState(a,false,()=>assertContentEditor(a));
+      const rows=[];let cursor: string|undefined;let report;let pages=0;
+      do{report=await adReport(a,{...body,cursor});rows.push(...report.rows);cursor=report.nextCursor||undefined;if(++pages>=10&&cursor)throw new AppError(400,"対象が多いため期間を短くしてください");}while(cursor);
+      if(report.account.currency!=="JPY")throw new AppError(400,"円建ての広告アカウントを選択してください");
+      const evidence={...observedAdCosts(rows),from:report.range.from,to:report.range.to,currency:report.account.currency,adAccountId:report.account.id,capturedAt:new Date().toISOString()};
+      await withState(a,true,s=>{assertContentEditor(a);const account=s.accounts.find(x=>x.id===body.accountId&&!x.replacedBy);if(!account)throw new AppError(404,"アカウントが見つかりません");account.adsEvidence=evidence});return NextResponse.json({evidence});
+    }
+    if(route==="instagram/ads-plan"&&req.method==="POST"){const body=await req.json();if(!body||typeof body!=="object"||Array.isArray(body))throw new AppError(400,"入力内容を確認してください");const plan=await withState(a,true,s=>saveAdsPlan(s,a,body));return NextResponse.json({plan:{...plan,...(plan.cover?{cover:{...plan.cover,url:await mediaUrl(plan.cover.path)}}:{})}});}
+    if(route==="instagram/ads-connect"&&req.method==="POST"){requireRecentAuthentication(a);const result=await startAdsConnect(a,(await req.json()).accountId,process.env.APP_URL||url.origin);(await cookies()).set("signal-ads-connect",result.nonce,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/",maxAge:600});return NextResponse.json({authUrl:result.authUrl});}
     if (route.startsWith("instagram/") && req.method === "POST") {
       const input = await req.json();
       if (!input || typeof input !== "object" || Array.isArray(input))
@@ -296,7 +319,7 @@ async function handler(req: Request, context: Context) {
     if (route === "connections/check" && req.method === "POST") return NextResponse.json({ check: await checkConnection(a,(await req.json()).accountId) });
     if (route === "connections/start" && req.method === "POST") {
       const body = await req.json();
-      const result = await startSocialConnect(a, body.platform, process.env.APP_URL || url.origin, undefined, body.accountId, body.instagramMethod);
+      const result = await startSocialConnect(a, body.platform, process.env.APP_URL || url.origin, undefined, body.accountId, body.instagramMethod, body.replace===true);
       (await cookies()).set("signal-connect", result.nonce, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 600 });
       return NextResponse.json({ authUrl: result.authUrl });
     }
@@ -357,7 +380,7 @@ async function handler(req: Request, context: Context) {
     }
     if (route === "oauth/start") {
       if (demo()) throw new AppError(400, "デモではFacebookに接続しません。");
-      return NextResponse.redirect(await startOAuth(a, url.searchParams.get("accountId") || undefined));
+      return NextResponse.redirect(await startOAuth(a, url.searchParams.get("accountId") || undefined,url.searchParams.get("replaceId")||undefined));
     }
     if (route === "oauth/callback") {
       await finishOAuth(a, url);
@@ -386,7 +409,12 @@ async function handler(req: Request, context: Context) {
         ),
       });
     }
-    if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plans=s.workspace.strategies||[];const jobs=plans.flatMap(p=>p.generation?.status==="complete"?[{id:p.generation.id,label:"AIの3案ができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),`/strategy?month=${p.month}`,p.accountId)}]:[]);const reports=["admin","operator"].includes(a.role)?plans.flatMap(p=>p.monthlyReport?.status==="review"?[{id:p.monthlyReport.id,label:"月次レポートができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),"/review",p.accountId)}]:[]):[];return {items:[...reports,...jobs,...reviewNotifications(s)].slice(0,30),pending:plans.some(p=>p.generation&&["queued","running"].includes(p.generation.status))};}));
+    if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plans=s.workspace.strategies||[];const jobs=plans.flatMap(p=>p.generation?.status==="complete"?[{id:p.generation.id,label:"AIの3案ができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),`/strategy?month=${p.month}`,p.accountId)}]:[]);const reports=["admin","operator"].includes(a.role)?plans.flatMap(p=>p.monthlyReport?.status==="review"?[{id:p.monthlyReport.id,label:"月次レポートができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),"/review",p.accountId)}]:[]):[];return {items:[...publishingReminders(s).map(r=>({...r,url:socialUrl(accountPlatform(s.accounts.find(a=>a.id===r.accountId)),r.url,r.accountId)})),...reports,...jobs,...reviewNotifications(s)].slice(0,30),pending:plans.some(p=>p.generation&&["queued","running"].includes(p.generation.status))};}));
+    if(route==='instagram/account-insights'&&req.method==='GET'){
+      const account=await withState(a,false,s=>s.accounts.find(x=>x.id===url.searchParams.get('accountId')));
+      if(!account)throw new AppError(404,'接続が見つかりません');
+      return NextResponse.json(await instagramAccountInsights(account,url.searchParams.get('month')||'',route=>accountInsightsRequest(a,account,route)));
+    }
     if(route==="dashboard"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>dashboardData(s,a,url.searchParams.get("accountId")||"")));
     if(route==="ai/strategy-job"&&req.method==="POST") {
       const input=await req.json();const job=await withState(a,true,s=>requestGeneration(s,a,input));
@@ -409,7 +437,7 @@ async function handler(req: Request, context: Context) {
       const state = await withState(a, false, (s) => structuredClone(s));
       // Report drafts, recipients and forecast visibility are server-owned.
       state.workspace.strategies=(state.workspace.strategies||[]).filter(p=>!p.reportLedger).map(publicStrategy);
-      const media = [...state.posts.flatMap(p=>[...p.media,...(p.studioDraft?.logo?[p.studioDraft.logo]:[]),...(p.studioDraft?.slides.flatMap(s=>s.background?[s.background]:[])||[])]),...(state.workspace.strategies||[]).flatMap(p=>(p.campaigns||[]).flatMap(c=>c.referenceImage?[c.referenceImage]:[]))];
+      const media = [...state.accounts.flatMap(a=>(a.adsPlans||[]).flatMap(p=>p.cover?[p.cover]:[])),...state.posts.flatMap(p=>[...p.media,...(p.studioDraft?.logo?[p.studioDraft.logo]:[]),...(p.studioDraft?.slides.flatMap(s=>s.background?[s.background]:[])||[])]),...(state.workspace.strategies||[]).flatMap(p=>(p.campaigns||[]).flatMap(c=>c.referenceImage?[c.referenceImage]:[]))];
       const paths=[...new Set(media.filter(m=>!m.removedAt&&m.path.startsWith(`workspaces/${a.workspaceId}/`)).map(m=>m.path))];
       const urls=new Map(await Promise.all(paths.map(async path=>[path,demo()?`/api/media/${path.split("/").at(-1)?.replace(/\.(jpg|mp4)$/i,"")}${path.endsWith(".mp4")?"?type=video":""}`:await mediaUrl(path)] as const)));
       for(const m of media)if(urls.has(m.path))m.url=urls.get(m.path);
@@ -418,6 +446,7 @@ async function handler(req: Request, context: Context) {
         announcement: await noticeFor(a.workspaceId),
         accounts: state.accounts.map(({ tokenEncrypted, ...safe }) => {
           void tokenEncrypted;
+          delete safe.siteTracking;
           return safe;
         }),
         zernioReady: ["admin","owner","operator"].includes(a.role) && zernioConfigured(a),
@@ -611,6 +640,12 @@ async function handler(req: Request, context: Context) {
         ),
       );
     }
+    if(route==="strategy/delete"&&req.method==="POST"){
+      const input=await req.json();
+      if(!input||typeof input!=="object"||Array.isArray(input))throw new AppError(400,"削除する計画を確認してください。");
+      await withState(a,true,s=>deleteStrategy(s,a,input));
+      return NextResponse.json({ok:true});
+    }
     if (route === "strategy" && req.method === "POST") {
       const body = await req.json();
       if (!body || typeof body !== "object" || Array.isArray(body))
@@ -661,6 +696,7 @@ async function handler(req: Request, context: Context) {
     );
     return NextResponse.json(
       {
+        ...(error instanceof RecentAuthenticationRequired?{code:error.code}:{}),
         error:
           error instanceof AppError
             ? error.message
