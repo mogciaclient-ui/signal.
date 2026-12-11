@@ -207,6 +207,10 @@ export function mergeZernioAnalytics(
   }
   return { imported, metrics: count };
 }
+export function importedPostStart(state:State,accountId:string,recentStart:string){
+  return state.posts.filter(p=>p.accountId===accountId&&p.status==="published"&&!p.deletedAt&&p.publishedAt&&Number.isFinite(Date.parse(p.publishedAt)))
+    .map(p=>jstDay(new Date(p.publishedAt!))).reduce((start,date)=>date<start?date:start,recentStart);
+}
 export async function runZernioSync(
   actor: Actor,
   account: Account,
@@ -231,8 +235,11 @@ export async function runZernioSync(
   let daily: Daily | undefined;
   let stories: InstagramStory[] = [];
   try {
-    const fromDate = jstDay(new Date(Date.now() - 90 * 86400000)),
+    const recentStart = jstDay(new Date(Date.now() - 90 * 86400000)),
       toDate = jstDay();
+    // Refresh images for already imported older posts too. Daily aggregates keep
+    // their rolling window so extending thumbnail coverage cannot rewrite old days.
+    const fromDate = await svc.store(actor,false,s=>importedPostStart(s,account.id,recentStart));
     const query = new URLSearchParams({
       profileId: account.zernio!.profileId,
       accountId: account.zernio!.accountId,
@@ -266,7 +273,7 @@ export async function runZernioSync(
       daily = await svc.request<Daily>(
         actor,
         account,
-        `analytics/daily-metrics?${query}&attribution=received`,
+        `analytics/daily-metrics?${new URLSearchParams({...Object.fromEntries(query),fromDate:recentStart})}&attribution=received`,
       );
       if (!Array.isArray(daily.dailyData))
         throw new AppError(502, "日次データを読み取れませんでした。");

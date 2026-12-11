@@ -10,7 +10,7 @@ import {
   type ZernioPublishingServices,
   type ZernioRequest,
 } from "../lib/zernio-publish";
-import { mergeZernioAnalytics, runZernioSync } from "../lib/zernio-sync";
+import { importedPostStart, mergeZernioAnalytics, runZernioSync } from "../lib/zernio-sync";
 import { saveDraft, transition } from "../lib/workflow";
 import { videoInfo } from "../lib/media";
 import {
@@ -448,3 +448,11 @@ test('sync refreshes expiring imported image URLs without duplicating posts or r
  post.source='signal';post.media[0].path='workspaces/owned.jpg';post.media[0].removedAt=new Date().toISOString();delete post.media[0].url;
  row.mediaItems=[{type:'image',url:'https://media.example.com/new.jpg'}];mergeZernioAnalytics(f.s,f.account,[row],undefined);assert.equal(post.media[0].url,undefined);
 });
+
+ test('older imported posts keep image refresh coverage beyond the daily metrics window',()=>{
+ const f=fixture('instagram');f.post.status='published';f.post.publishedAt='2026-09-11T11:00:00Z';
+ assert.equal(importedPostStart(f.s,f.account.id,'2026-09-12'),'2026-09-11');
+ const foreign={...f.post,id:'foreign',accountId:'other',publishedAt:'2020-01-01T00:00:00Z'};f.s.posts.push(foreign);
+ assert.equal(importedPostStart(f.s,f.account.id,'2026-09-12'),'2026-09-11');
+ f.post.deletedAt='2026-12-01T00:00:00Z';assert.equal(importedPostStart(f.s,f.account.id,'2026-09-12'),'2026-09-12');
+ });
