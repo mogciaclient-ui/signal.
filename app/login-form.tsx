@@ -23,15 +23,19 @@ async function api(path: string, body?: unknown) {
 }
 export default function Login({
   onSuccess,
+  initialTab = "email",
+  initialError = "",
 }: {
   onSuccess: () => Promise<void>;
+  initialTab?: "email" | "qr";
+  initialError?: string;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState("email");
+  const [tab, setTab] = useState(initialTab);
   const [message, setMessage] = useState("");
   return (
     <main className="login-page">
@@ -52,6 +56,7 @@ export default function Login({
           <button type="button" role="tab" id="qr-tab" aria-selected={tab === "qr"} aria-controls="login-panel" onClick={() => setTab("qr")}>QRコード</button>
         </div>
         <div className="login-panel" id="login-panel" role="tabpanel" aria-labelledby={tab === "email" ? "email-tab" : "qr-tab"}>
+        {initialError && <p role="alert" className="invalid">{initialError}</p>}
         {tab === "email" ? <>
         <h2>ログイン</h2>
         <p className="login-description">登録したメールアドレスでログインしてください</p>
