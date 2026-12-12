@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import {NativeKagimoLogin} from "./native-kagimo-login";
 
 import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
@@ -138,13 +139,7 @@ export default function Login({
             {busy ? <SignalLoader size="inline" /> : "ログイン"}
           </button>
         </form>
-        </> : <div className="login-qr-pending">
-          <div className="login-qr-symbol" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><g stroke="currentColor" strokeWidth="2.5"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="29" y="5" width="14" height="14" rx="2"/><rect x="5" y="29" width="14" height="14" rx="2"/></g><g fill="currentColor"><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="34" y="10" width="4" height="4" rx="1"/><rect x="10" y="34" width="4" height="4" rx="1"/><rect x="25" y="25" width="6" height="6" rx="1"/><rect x="37" y="25" width="6" height="6" rx="1"/><rect x="31" y="31" width="6" height="6" rx="1"/><rect x="25" y="37" width="6" height="6" rx="1"/></g><circle cx="40" cy="40" r="3" fill="#ff8a15"/></svg></div>
-          <h2>スマホでログイン</h2>
-          <p>QRコードを読み取って本人確認<br />完了すると、このPCでSignalが開きます</p>
-          <form action="/api/kagimo/start" method="get" className="auth-start-form"><button type="submit" className="button primary">QRコードを表示 <span aria-hidden="true">→</span></button></form>
-          <small className="login-qr-provider">本人確認はkagimoで行います</small>
-        </div>}
+        </> : <div className="login-qr-pending"><h2>スマホ・PCでログイン</h2><NativeKagimoLogin endpoint="/api/kagimo/native" onSuccess={onSuccess} buttonClass="button primary"/></div>}
         </div>
       </section>
       </div>

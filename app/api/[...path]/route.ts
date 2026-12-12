@@ -27,7 +27,8 @@ import { saveProfile } from "../../../lib/business-profile";
 import { importWebsite } from "../../../lib/website-profile";
 import { reviewDirection } from "../../../lib/creative-direction";
 import { sessionVerificationError } from "../../../lib/session-errors";
-import {hasKagimoSession,readKagimoSession,startKagimo,finishKagimo,logoutKagimo} from "../../../lib/kagimo";
+import {kagimoCallback} from "../../../lib/kagimo-native";
+import {hasKagimoSession,readKagimoSession,startKagimo,logoutKagimo} from "../../../lib/kagimo";
 import {intersectRole} from "../../../lib/kagimo-policy";
 import { checkConnection } from "../../../lib/connection-health";
 import { setApprovalPolicy } from "../../../lib/workspace-policy";
@@ -119,10 +120,7 @@ async function handler(req: Request, context: Context) {
         "データ移行中です。しばらくしてから再度お試しください。",
       );
     if(route==='kagimo/start'&&req.method==='GET')return NextResponse.redirect(await startKagimo());
-    if(route==='kagimo/callback'&&req.method==='GET'){
-      try{return NextResponse.redirect(await finishKagimo(req));}
-      catch(error){console.error('kagimo_callback_failed',error instanceof Error?error.name:'unknown');return NextResponse.redirect(new URL('/kagimo?error=login',process.env.APP_URL||req.url));}
-    }
+    if(route==='kagimo/callback'&&req.method==='GET')return kagimoCallback(req);
     if(route==='kagimo/logout'&&req.method==='POST'){originCheck(req);await logoutKagimo();return NextResponse.redirect(new URL('/kagimo',process.env.APP_URL||req.url),303);}
     if (route === "session" && req.method === "POST") {
       originCheck(req);
