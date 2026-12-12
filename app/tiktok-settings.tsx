@@ -1,6 +1,6 @@
 "use client";
 import { SignalLoader } from "../components/SignalLoader";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { TikTokOptions, TikTokCreator } from "../lib/model";
 export const tiktokPrivacyLabels: Record<string, string> = {
   PUBLIC_TO_EVERYONE: "全員に公開",
@@ -9,9 +9,18 @@ export const tiktokPrivacyLabels: Record<string, string> = {
   SELF_ONLY: "自分のみ",
 };
 export const tiktokCommercialLabels: Record<string, string> = {
-  none: "商用コンテンツではない",
-  brand_organic: "自社ブランドの紹介",
-  brand_content: "タイアップ・広告",
+  none: "宣伝・PRを含まない",
+  brand_organic: "自社・自分のブランドの宣伝",
+  brand_content: "他社とのタイアップ・PR",
+};
+function SettingHelp({ label, children }: { label: string; children: string }) {
+  const id = useId();
+  return <span className="tiktok-setting-help"><button type="button" aria-label={`${label}の説明`} aria-describedby={id} onClick={e => { e.preventDefault(); e.stopPropagation(); }}><span aria-hidden="true">!</span></button><span id={id} role="tooltip">{children}</span></span>;
+}
+const interactionHelp: Record<string, string> = {
+  allowComment: "この投稿に、ほかの人がコメントできるようにします",
+  allowDuet: "ほかの人が、この動画と自分の動画を並べた「デュエット」を作れるようにします",
+  allowStitch: "ほかの人が、この動画の一部を使って自分の動画につなげられるようにします",
 };
 export const blankTikTok: TikTokOptions = {
   privacy: "",
@@ -97,8 +106,7 @@ export default function TikTokSettings({
     });
   }
   return (
-    <section className="tiktok-settings">
-      <h3>TikTokの公開設定</h3>
+    <section className="tiktok-settings" aria-label="TikTokの公開設定">
       {error && (
         <p role="alert" className="alert error">
           {error}
@@ -114,9 +122,8 @@ export default function TikTokSettings({
       {!creator && !error && <SignalLoader size="section" message="公開範囲を確認しています…" />}
       {creator && (
         <>
-          <p className="muted">投稿先：{creator.creator.nickname}</p>
           <div className="tiktok-core-settings"><label>
-            公開範囲
+            <span className="tiktok-setting-label">公開範囲<SettingHelp label="公開範囲">この投稿を誰が見られるかを選びます。接続したアカウントで利用できる範囲だけが表示されます</SettingHelp></span>
             <select
               aria-label="TikTokの公開範囲"
               value={value.privacy}
@@ -131,7 +138,7 @@ export default function TikTokSettings({
             </select>
           </label>
           <label>
-            商用コンテンツ
+            <span className="tiktok-setting-label">商用コンテンツ<SettingHelp label="商用コンテンツ">会社・商品・サービスの宣伝やPRを含むかの設定です。自社の宣伝は「自社・自分のブランドの宣伝」、他社から報酬や商品提供などを受けたPRは「他社とのタイアップ・PR」を選びます。広告の配信や課金を始める設定ではありません</SettingHelp></span>
             <select
               aria-label="TikTokの商用コンテンツ"
               value={value.commercial}
@@ -150,7 +157,6 @@ export default function TikTokSettings({
             </select>
           </label>
           </div>
-          <p className="note">公開範囲は誰に見せるか、商用区分は自社の紹介・タイアップなどの投稿目的です</p>
           <details className="tiktok-extra-settings"><summary>コメント・共有・AI表示の設定</summary>
           {(
             [
@@ -168,7 +174,7 @@ export default function TikTokSettings({
                   disabled={!control.enabled}
                   onChange={(e) => change({ [key]: e.target.checked })}
                 />
-                {label}
+                <span className="tiktok-setting-label">{label}<SettingHelp label={label}>{interactionHelp[key]}</SettingHelp></span>
               </label>
             ) : null;
           })}
@@ -179,7 +185,7 @@ export default function TikTokSettings({
               disabled={aiGenerated}
               onChange={(e) => change({ aiGenerated: e.target.checked })}
             />
-            AI生成コンテンツであることを表示する
+            <span className="tiktok-setting-label">AI生成コンテンツであることを表示する<SettingHelp label="AI生成コンテンツ">AIで生成・大きく加工した画像、映像、音声を含む投稿に、AI生成の表示を付ける設定です。AIで文章を整えただけの場合とは区別します</SettingHelp></span>
           </label>
           {!video && (aiGenerated || value.aiGenerated) && (
             <p className="note">
@@ -195,7 +201,7 @@ export default function TikTokSettings({
                 change({ previewConfirmed: e.target.checked }, true)
               }
             />
-            画像・動画と原稿を確認した
+            <span className="tiktok-setting-label">画像・動画と原稿を確認した<SettingHelp label="内容の確認">プレビューで画像・動画と文章を確認してからチェックしてください。内容を変更した場合は、もう一度確認が必要です</SettingHelp></span>
           </label>
           <label className="checkbox-row">
             <input
@@ -203,7 +209,7 @@ export default function TikTokSettings({
               checked={value.consentGiven}
               onChange={(e) => change({ consentGiven: e.target.checked }, true)}
             />
-            この公開設定で投稿・予約することに同意する
+            <span className="tiktok-setting-label">この公開設定で投稿・予約することに同意する<SettingHelp label="投稿・予約への同意">選んだ公開範囲やPR区分で、TikTokに投稿・予約することを確認するチェックです。チェックするだけでは投稿されません</SettingHelp></span>
           </label></div>
         </>
       )}

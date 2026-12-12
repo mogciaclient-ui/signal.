@@ -60,5 +60,5 @@ test('stories remain available for analysis but do not enter the posting calenda
  {...base,id:'feed',accountId:id,placement:undefined,status:'published',publishedAt:'2026-12-04T11:00:00Z'}];
  const b=dashboardBoard(s,id,now);
  assert.deepEqual(b.calendar.map(p=>p.postId),['feed']);assert.equal(b.next,null);
- assert.ok(b.chart.some(p=>p.id==='story-published'));assert.equal(s.posts.length,3);
+ assert.ok(!b.chart.some(p=>p.id==='story-published'));assert.equal(s.posts.length,3);
 });

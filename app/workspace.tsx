@@ -52,6 +52,7 @@ import {
 } from "../lib/accounts";
 import AIStudio from "./ai-studio";
 import DashboardOverview from "./dashboard-overview";
+import SchedulePostDialog from "./schedule-post-dialog";
 import {relatedPost} from "../lib/editorial-plan";
 import type {StrategyPlan} from "../lib/model";
 import MonthlyReports,{ReportSettingsForm} from "./monthly-reports";
@@ -230,7 +231,7 @@ export default function Workspace() {
   const accountId = data
     ? routeAccount(
         data.accounts,
-        route.platform,
+        route.platform || (!route.platform && pathname === "/dashboard" && data.accounts.some(a=>!a.replacedBy&&accountPlatform(a)==="instagram") ? "instagram" : undefined),
         query.get("account"),
         preferredAccountId,
       )
@@ -416,7 +417,7 @@ export default function Workspace() {
       setBusy(false);
     }
   }
-  if (login) return <Login onSuccess={load} />;
+  if (login) return <Login onSuccess={async()=>{router.replace("/dashboard");await load();}} />;
   const active = pathname === "/review" ? "/insight" : pathname.startsWith("/studio")
     ? "/studio/posts"
     : pathname.startsWith("/insight")
@@ -464,7 +465,7 @@ export default function Workspace() {
     <SocialNavigationContext.Provider
       value={{ platform, accountId: scopedAccount }}
     >
-      <div className="app">
+      <div className="app" data-platform={platform}>
         <aside className={`sidebar ${menu ? "expanded" : ""}`}>
           <Link href="/dashboard" className="brand">
             <Image src="/signal-mark.svg" alt=""  width={40} height={40} sizes="40px"/>
@@ -721,7 +722,7 @@ export default function Workspace() {
               {pathname === "/dashboard" && (
                 <>
                   {(posts.some(p=>p.status==="failed") || account?.status!=="connected") && <div className="dashboard-notice" role="status">{account?.status!=="connected"?<Link className="button primary" href="/settings">アカウントの接続を確認 →</Link>:<Link className="button primary" href="/studio/posts">公開できなかった投稿が{posts.filter(p=>p.status==="failed").length}件あります →</Link>}</div>}
-                  <DashboardOverview key={`${data.workspace.id}-${accountId}`} accountId={accountId} stateVersion={data}/>
+                  <DashboardOverview key={`${data.workspace.id}-${accountId}`} accountId={accountId} stateVersion={data} canEdit={edit} onRefresh={load}/>
                 </>
               )}
 
@@ -767,7 +768,6 @@ export default function Workspace() {
                     canManageApproval={managePolicy}
                     approvalRequired={currentEdit?requiresPostApproval(data,currentEdit):data.workspace.approvalRequired||data.role==="operator"}
                     busy={busy}
-                    onDelete={currentEdit&&["draft","rejected"].includes(currentEdit.status)?()=>removeDraft(currentEdit):undefined}
                     onSave={async (input, action) => {
                       setBusy(true);
                       setError("");
@@ -866,7 +866,7 @@ export default function Workspace() {
                     </div>
                   </div>
                   {calendar ? (
-                    <Calendar plans={accountPlans}
+                    <Calendar plans={accountPlans} accountId={accountId} platform={platform} canEdit={edit} onRefresh={load}
                       posts={posts.filter(
                         (p) =>
                           (filter === "all" || p.status === filter) &&
@@ -980,7 +980,7 @@ export default function Workspace() {
                                         編集
                                       </Link>
                                     ) : null}
-                                    {edit&&["draft","rejected"].includes(p.status)&&<button type="button" className="text-button danger" disabled={busy} onClick={()=>void removeDraft(p)}>下書きを削除</button>}
+                                    {edit&&["draft","rejected"].includes(p.status)&&<button type="button" className="icon-button post-draft-delete" title="下書きを削除" aria-label={`${p.title||"タイトル未設定"}の下書きを削除`} disabled={busy} onClick={()=>void removeDraft(p)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>}
                                   {canDeleteFacebookPost(account, p, data.role) && (
                                       <button className="text-link post-delete" disabled={busy} onClick={() => deleteFacebookPost(p)}>投稿を削除</button>
                                     )}
@@ -1380,7 +1380,6 @@ function Empty({ text }: { text: string }) {
   );
 }
 function Composer({
-  onDelete,
   profileColors,
   revisionRequested,
   reviewEvents,
@@ -1404,7 +1403,6 @@ function Composer({
   busy,
   onSave,
 }: {
-  onDelete?:()=>Promise<void>;
   profileColors?:string[];
   frequentTags:string[];
   revisionRequested: boolean;
@@ -1487,6 +1485,7 @@ function Composer({
     media.length >= (format === "carousel" ? 2 : 1) &&
     [...caption].length <= 2200 &&
     hashtags <= 5;
+  const readyToFinalize=valid&&publishingEnabled&&(platform!=="tiktok"||tiktokValid)&&(when==="now"||!!at);
   function payload(): Partial<Post>&{message?:string;topic?:string} {
     return {
       message:revisionMessage,
@@ -1599,7 +1598,7 @@ function Composer({
           }
           maxLength={100}
         /></div>
-        <label className="composer-type">投稿タイプ
+        <label className={`composer-type${platform === "tiktok" ? " composer-type-tiktok" : ""}`}>投稿タイプ
           <select aria-label="投稿タイプ" value={platform === "instagram" ? placement === "story" ? `story-${format}` : format === "video" ? "reel" : "feed" : format === "video" ? "video" : "photo"} disabled={busy || uploading || aiBusy} onChange={e => {
             const next = e.target.value;
             const targetPlacement = next.startsWith("story-") ? "story" : "feed";
@@ -1809,8 +1808,7 @@ function Composer({
         )}
         {!!reviewEvents.length && <details className="review-history"><summary>確認・修正の履歴</summary>{reviewEvents.filter(e=>["submit","reject","approve"].includes(e.kind)).map(e=><div className="review-history-item" key={e.id}><b>{e.kind==="submit"?"公開承認を依頼":e.kind==="reject"?"修正依頼":"公開承認OK"}</b>{e.message&&<p className="caption-text">{e.message}</p>}</div>)}</details>}
         {revisionRequested&&<label>修正した内容<textarea maxLength={1000} value={revisionMessage} onChange={e=>setRevisionMessage(e.target.value)} placeholder="依頼された点にどう対応したかを記入"/></label>}
-        {onDelete&&<button type="button" className="text-button danger" disabled={busy||uploading||aiBusy} onClick={()=>void onDelete()}>下書きを削除</button>}
-        <label className="post-approval-toggle"><input type="checkbox" checked={approvalRequired} disabled={busy||(!canManageApproval&&defaultApprovalRequired)} onChange={e=>setApprovalRequired(e.target.checked)}/>公開前に承認を依頼する</label>
+        {canManageApproval&&<label className="post-approval-toggle"><input type="checkbox" checked={approvalRequired} disabled={busy||(!canManageApproval&&defaultApprovalRequired)} onChange={e=>setApprovalRequired(e.target.checked)}/>この投稿を承認依頼しますか？</label>}
         <div className="field-label">公開日時（未定でも下書き保存できます）</div>
         <div className="schedule-row">
           {!approvalRequired && (
@@ -1842,8 +1840,10 @@ function Composer({
           <span className="muted">日本時間</span>
         </div>
         <div className="inline-info">
-          {approvalRequired
-            ? "承認された内容を指定日時で公開します。"
+          {!readyToFinalize
+            ? "未入力の項目がある場合は、下書きとして保存します。"
+            : approvalRequired
+            ? "保存すると承認依頼を送信します。承認後、指定日時で公開します。"
             : "予約した日時になると自動で公開します。「今すぐ」は約1分後の公開処理になります。"}
         </div>
         {initial?.approvedVersion && (
@@ -1858,37 +1858,18 @@ function Composer({
         )}
         <div className="composer-actions">
           <button
-            className="button"
-            disabled={busy || uploading || aiBusy || !accountId}
-            onClick={() => save()}
-          >
-            下書き保存
-          </button>
-          <button
             className="button primary"
             disabled={
               busy ||
               uploading ||
               aiBusy ||
-              !accountId ||
-              !valid ||
-              !publishingEnabled ||
-              (platform === "tiktok" && !tiktokValid)
+              !accountId
             }
-            onClick={() => save(approvalRequired ? "submit" : "schedule")}
+            onClick={() => save(readyToFinalize ? approvalRequired ? "submit" : "schedule" : undefined)}
           >
-            {busy
-              ? <SignalLoader size="inline" />
-              : !publishingEnabled
-                ? "投稿連携を準備中"
-                : approvalRequired
-                  ? "承認を依頼する"
-                  : when === "now"
-                    ? "公開を予約する"
-                    : "予約する"}
+            {busy ? <SignalLoader size="inline" /> : "保存する"}
           </button>
         </div>
-        {!media.length&&<p className="note">{format === "video" ? "動画を1本追加してください" : "画像を1枚以上追加してください"}</p>}
       </section>
       <aside className="preview-column">
 
@@ -2000,7 +1981,8 @@ function localInput(value: string) {
     .format(d)
     .replace(" ", "T");
 }
-function Calendar({ posts:allPosts,plans }: { posts: Post[];plans:StrategyPlan[] }) {
+function Calendar({ posts:allPosts,plans,accountId,platform,canEdit,onRefresh }: { posts: Post[];plans:StrategyPlan[];accountId:string;platform:string;canEdit:boolean;onRefresh:()=>Promise<void> }) {
+  const [newDate,setNewDate]=useState<string|null>(null);
   const posts=allPosts.filter(p=>p.placement!=="story");
   const [offset, setOffset] = useState(0);
   const today = new Date(day(new Date())+"T12:00:00");
@@ -2009,6 +1991,7 @@ function Calendar({ posts:allPosts,plans }: { posts: Post[];plans:StrategyPlan[]
   const blank = (d.getDay() + 6) % 7;
   return (
     <div>
+      {newDate&&<SchedulePostDialog accountId={accountId} platform={platform} date={newDate} onClose={()=>setNewDate(null)} onSaved={onRefresh}/>}
       <div className="calendar-heading">
         <button className="button small" onClick={() => setOffset(offset - 1)}>
           前月
@@ -2037,7 +2020,7 @@ function Calendar({ posts:allPosts,plans }: { posts: Post[];plans:StrategyPlan[]
             >
               {n > 0 && n <= days && (
                 <>
-                  <span>{n}</span>
+                  <div className="calendar-day-heading"><span>{n}</span>{canEdit&&<button type="button" className="calendar-add" aria-label={`${target}に投稿予定を追加`} title="投稿予定を追加" onClick={()=>setNewDate(target)}>＋</button>}</div>
                   {plans.flatMap(plan=>plan.slots.filter(slot=>slot.date===target&&!relatedPost(posts,plan.month,slot,plans)).map(slot=><Link className="calendar-post planned" key={slot.id} href={`/strategy?month=${plan.month}&slot=${slot.id}`}>{slot.title||"未作成の投稿"}</Link>))}
                   {posts
                     .filter(
@@ -2054,7 +2037,7 @@ function Calendar({ posts:allPosts,plans }: { posts: Post[];plans:StrategyPlan[]
                             ? `/insight?post=${p.id}`
                             : `/studio/new?edit=${p.id}`
                         }
-                        className={`calendar-post ${p.status}`}
+                        className={`calendar-post ${p.calendarOnly?"planned":p.status}`}
                         title={p.title}
                       >
                         {p.title || "タイトル未設定"}

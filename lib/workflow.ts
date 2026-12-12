@@ -178,6 +178,8 @@ export function saveDraft(
   const approvalRequired=input.approvalRequired??old?.approvalRequired;
   if(!mayManageApproval&&input.approvalRequired===false&&requiresPostApproval(state,old||{}))throw new AppError(403,"承認設定の変更は運営・担当者が行えます");
   const post: Post = {
+    ...(old?.calendarRequestId?{calendarRequestId:old.calendarRequestId}:{}),
+    calendarOnly:false,
     ...(planRef ? {planRef} : {}),
     ...(classification ? {classification} : {}),
     ...(approvalRequired!==undefined?{approvalRequired}:{}),

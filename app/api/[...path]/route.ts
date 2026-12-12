@@ -1,3 +1,5 @@
+import {tiktokAccountInsights} from "../../../lib/tiktok-account-insights";
+import {addPostPlan} from "../../../lib/quick-post-plan";
 import {dispatchDailySync,dispatchWorkspaceSync,syncDay} from "../../../lib/daily-sync";
 import {verifyJobRequest} from "../../../lib/auth";
 import {instagramAccountInsights} from "../../../lib/instagram-account-insights";
@@ -427,10 +429,10 @@ async function handler(req: Request, context: Context) {
       });
     }
     if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plans=s.workspace.strategies||[];const jobs=plans.flatMap(p=>p.generation?.status==="complete"?[{id:p.generation.id,label:"AIの3案ができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),`/strategy?month=${p.month}`,p.accountId)}]:[]);const reports=["admin","operator"].includes(a.role)?plans.flatMap(p=>p.monthlyReport?.status==="review"?[{id:p.monthlyReport.id,label:"月次レポートができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),"/review",p.accountId)}]:[]):[];return {items:[...publishingReminders(s).map(r=>({...r,url:socialUrl(accountPlatform(s.accounts.find(a=>a.id===r.accountId)),r.url,r.accountId)})),...reports,...jobs,...reviewNotifications(s)].slice(0,30),pending:plans.some(p=>p.generation&&["queued","running"].includes(p.generation.status))};}));
-    if(route==='instagram/account-insights'&&req.method==='GET'){
+    if(['instagram/account-insights','tiktok/account-insights'].includes(route)&&req.method==='GET'){
       const account=await withState(a,false,s=>s.accounts.find(x=>x.id===url.searchParams.get('accountId')));
       if(!account)throw new AppError(404,'接続が見つかりません');
-      return NextResponse.json(await instagramAccountInsights(account,url.searchParams.get('month')||'',route=>accountInsightsRequest(a,account,route)));
+      return NextResponse.json(await (route.startsWith('tiktok/')?tiktokAccountInsights:instagramAccountInsights)(account,url.searchParams.get('month')||'',route=>accountInsightsRequest(a,account,route)));
     }
     if(route==="dashboard"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>dashboardData(s,a,url.searchParams.get("accountId")||"")));
     if(route==="ai/strategy-job"&&req.method==="POST") {
@@ -555,6 +557,11 @@ async function handler(req: Request, context: Context) {
     }
     if(parts[0]==="posts"&&parts[2]==="delete-draft"&&parts.length===3&&req.method==="POST"){
       const body=await req.json();return NextResponse.json(await withState(a,true,s=>deleteDraft(s,a,parts[1],body.version)));
+    }
+    if(route === "posts/plan" && req.method === "POST"){
+      const body=await req.json();
+      if(!body||typeof body!=="object"||Array.isArray(body))throw new AppError(400,"投稿予定を確認してください");
+      return NextResponse.json({post:await withState(a,true,s=>addPostPlan(s,a,body))});
     }
     if (route === "posts" && req.method === "POST") {
       const b = await req.json();

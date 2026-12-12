@@ -71,3 +71,34 @@ test('local plan saves and deletion never send mutations upstream, preserve post
  assert.deepEqual(state,original);
  const forged=await localPreview(request('strategy/delete',{method:'POST',headers:{...headers,origin:'https://evil.invalid'},body:'{}'}),fetcher);assert.equal(forged.status,403);
 });
+
+test('quick schedules and draft edits stay local, isolated and never publish or change existing posts',async()=>{
+ const state={...seed(),role:'owner'},snapshot=structuredClone(state),accountId=state.accounts[0].id;
+ const headers={origin:'http://127.0.0.1:3100',cookie:'signal-preview-session=quick-calendar-fixture'};
+ const fetcher=(async(url,init)=>{assert.equal(url,'https://signal-tool.com/api/state');assert.equal(init?.method,'GET');assert.equal(init?.body,undefined);return Response.json(state)}) as typeof fetch;
+ const post=async(path:string,body:object)=>localPreview(request(path,{method:'POST',headers,body:JSON.stringify(body)}),fetcher);
+ const day=new Date(Date.now()+86400000*7).toISOString().slice(0,10);
+ const created=await post('posts/plan',{accountId,requestId:crypto.randomUUID(),title:'ローカルの企画',date:day,time:'20:00',format:'image'});assert.equal(created.status,200);const result=await created.json();assert.equal(result.localOnly,true);
+ const read=async(cookie=headers.cookie)=>{const r=await localPreview(request('state',{headers:{cookie}}),fetcher);return r.json()};
+ assert.ok((await read()).posts.some((p:{id:string})=>p.id===result.post.id));assert.ok(!(await read('signal-preview-session=other-calendar-session')).posts.some((p:{id:string})=>p.id===result.post.id));
+ const edited=await post('posts',{...result.post,caption:'制作中'});assert.equal(edited.status,200);assert.equal((await edited.json()).post.calendarOnly,false);
+ assert.equal((await post('posts',{...state.posts[0],version:state.posts[0].version})).status,403);
+ assert.equal((await post('posts',{...result.post,action:'schedule'})).status,403);
+ assert.equal((await post(`posts/${result.post.id}/delete-draft`,{version:2})).status,200);
+ assert.ok((await read()).posts.find((p:{id:string})=>p.id===result.post.id).deletedAt);assert.deepEqual(state,snapshot);
+});
+
+test('TikTok creator settings are read-only and only forward account and video fields',async()=>{
+ const r=await localPreview(request('tiktok/creator',{method:'POST',headers:{origin:'http://127.0.0.1:3100'},body:JSON.stringify({accountId:'own',video:true,publish:true})}),(async(url,init)=>{assert.equal(url,'https://signal-tool.com/api/tiktok/creator');assert.deepEqual(JSON.parse(String(init?.body)),{accountId:'own',video:true});return Response.json({creator:{nickname:'TikTok'}})}) as typeof fetch);assert.equal(r.status,200);
+});
+
+test('TikTok account insights use authenticated state and cannot request a foreign account',async()=>{
+ const state=seed();let calls=0;const response=await localPreview(request('tiktok/account-insights?accountId=foreign&month=2026-12'),(async(url,init)=>{calls++;assert.equal(url,'https://signal-tool.com/api/state');assert.equal(init?.method,'GET');return Response.json(state)}) as typeof fetch);assert.equal(response.status,403);assert.equal(calls,1);
+});
+
+test('local combined AI requires same-origin and editor permissions; never forwards an AI write to production',async()=>{
+ const state={...seed(),role:'viewer'};let calls=0;const fetcher=(async(url,init)=>{calls++;assert.equal(url,'https://signal-tool.com/api/state');assert.equal(init?.method,'GET');assert.equal(init?.body,undefined);return Response.json(state)}) as typeof fetch;
+ const body=JSON.stringify({month:'2026-12',question:'両SNSを分析して'});
+ assert.equal((await localPreview(request('ai/combined-review',{method:'POST',headers:{origin:'https://evil.invalid'},body}),fetcher)).status,403);assert.equal(calls,0);
+ assert.equal((await localPreview(request('ai/combined-review',{method:'POST',headers:{origin:'http://127.0.0.1:3100'},body}),fetcher)).status,403);assert.equal(calls,1);
+});

@@ -59,12 +59,23 @@ function metricsFor(account: Account, m: Metrics) {
     accountPlatform(account) === "tiktok"
       ? ["views", "likes", "comments", "shares"]
       : Object.keys(metricNames).filter(k => k !== "saves" || accountPlatform(account) === "instagram");
-  return allowed
+  const basic = allowed
     .filter(
       (k) =>
         typeof m[k] === "number" && Number.isFinite(m[k]) && Number(m[k]) >= 0,
     )
     .map((k) => ({ key: metricNames[k], value: Number(m[k]) }));
+  if(accountPlatform(account)==='tiktok'){
+    // Unsupported TikTok lanes return placeholder zeros. Require real watch evidence.
+    const total=m.igReelsVideoViewTotalTime,average=m.igReelsAvgWatchTime,completion=m.completionRate;
+    const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>0;
+    if(positive(total)||positive(average)){
+      if(positive(total))basic.push({key:'watch_time_ms',value:total});
+      if(positive(average))basic.push({key:'average_watch_time_ms',value:average});
+      if(typeof completion==='number'&&Number.isFinite(completion)&&completion>=0&&completion<=1)basic.push({key:'completion_rate',value:completion});
+    }
+  }
+  return basic;
 }
 export function mergeZernioAnalytics(
   s: State,
@@ -98,6 +109,17 @@ export function mergeZernioAnalytics(
       continue;
     const nativeId = target?.platformPostId || row.postId;
     if (typeof nativeId !== "string" || nativeId.length > 200) continue;
+    const remoteType = row.mediaType?.toLowerCase();
+    const permalink = target?.platformPostUrl || row.platformPostUrl || "";
+    const isTikTok = accountPlatform(account) === "tiktok";
+    // Explicit provider media metadata wins: TikTok may use /video/ URLs for photo posts too.
+    const detectedFormat = remoteType === "video" ? "video" as const
+      : remoteType === "carousel" ? "carousel" as const
+      : ["image", "photo"].includes(remoteType || "") ? "image" as const
+      : row.mediaItems?.some(m => m.type?.toLowerCase() === "video") ? "video" as const
+      : row.mediaItems?.some(m => m.type?.toLowerCase() === "image") ? "image" as const
+      : isTikTok && /^https:\/\/(?:www\.)?tiktok\.com\/@[^/]+\/video\//.test(permalink) ? "video" as const
+      : isTikTok && /^https:\/\/(?:www\.)?tiktok\.com\/@[^/]+\/photo\//.test(permalink) ? "image" as const : undefined;
     const providerId = row.latePostId || undefined;
     let post = s.posts.find(
       (p) =>
@@ -118,12 +140,7 @@ export function mergeZernioAnalytics(
         title: caption.slice(0, 80) || "SNSから取り込んだ投稿",
         caption,
         ...(row.mediaProductType?.toUpperCase() === "STORY" ? { placement: "story" as const } : {}),
-        format:
-          row.mediaType === "video"
-            ? "video"
-            : row.mediaType === "carousel"
-              ? "carousel"
-              : "image",
+        format: detectedFormat || "image",
         media: urls
           .slice(0, 10)
           .filter((m) => m.url?.startsWith("https://"))
@@ -167,6 +184,7 @@ export function mergeZernioAnalytics(
       }));
       if(fresh.length) post.media = fresh;
     }
+    if (post.source === "external" && detectedFormat) post.format = detectedFormat;
     post.permalink = target?.platformPostUrl || row.platformPostUrl || post.permalink;
 
     const values = target?.analytics || row.analytics;
