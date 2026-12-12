@@ -1,5 +1,6 @@
 
 import Image from "next/image";
+import {NativeKagimoLogin} from "../native-kagimo-login";
 import Link from 'next/link';
 import styles from './page.module.css';
 export const metadata={title:'ログイン | Signal.',robots:{index:false,follow:false}};
@@ -14,8 +15,8 @@ export default async function KagimoLogin({searchParams}:{searchParams:Promise<{
     <span className={styles.eyebrow}>QRコードでログイン</span>
     <h2 id="qr-login-title">{failed?'ログインできませんでした':'Signalへログイン'}</h2>
     <p className={styles.description} role={failed?'alert':undefined}>{failed?'認証の確認中に問題が発生しました\nもう一度お試しください':'スマホで本人確認して、Signalを開きます'}</p>
-    <div className={styles.actions}><form action="/api/kagimo/start" method="get" className="auth-start-form"><button type="submit" className="button primary">{failed?'もう一度試す':'QRコードでログイン'}</button></form><Link className="button primary" href="/">メールアドレスでログイン</Link></div>
-    <p className={styles.note}>本人確認はkagimoで行います</p>
+    <NativeKagimoLogin endpoint="/api/kagimo/native" successPath="/dashboard" buttonClass="button primary"/>
+    <Link className="button primary" href="/">メールアドレスでログイン</Link>
    </div></section>
   </div><footer className="login-footer"><span>© Signal.</span></footer>
  </main>;
