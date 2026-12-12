@@ -1,0 +1,5 @@
+.text{line-height:1.9;overflow-wrap:anywhere;white-space:normal}
+.text p{margin:0 0 8px!important;white-space:normal}
+.text p:last-child{margin-bottom:0!important}
+.text mark{background:linear-gradient(transparent 38%,#ffe8cf 38%,#ffe8cf 94%,transparent 94%);color:inherit;font-weight:600;padding:0 2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.space{height:6px}
