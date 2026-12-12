@@ -139,7 +139,7 @@ export default function Login({
             {busy ? <SignalLoader size="inline" /> : "ログイン"}
           </button>
         </form>
-        </> : <div className="login-qr-pending"><h2>スマホ・PCでログイン</h2><NativeKagimoLogin endpoint="/api/kagimo/native" onSuccess={onSuccess} buttonClass="button primary"/></div>}
+        </> : <div className="login-qr-pending"><NativeKagimoLogin showIntro autoStart={false} endpoint="/api/kagimo/native" onSuccess={onSuccess} buttonClass="button primary"/></div>}
         </div>
       </section>
       </div>
