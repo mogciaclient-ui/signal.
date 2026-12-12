@@ -1,4 +1,5 @@
 'use client';
+import {nativePollDelay} from "../lib/native-polling";
 import Image from "next/image";
 import {SignalLoader} from "../components/SignalLoader";
 import {LoginQRMark} from "../components/LoginQRMark";
@@ -20,13 +21,13 @@ export function NativeKagimoLogin({endpoint,onSuccess,successPath='/',buttonClas
  useEffect(()=>{mounted.current=true;const generationRef=generation;const timer=autoStart?setTimeout(()=>void startQR(),0):undefined;return()=>{clearTimeout(timer);mounted.current=false;generationRef.current++;popup.current?.close();};},[startQR,autoStart]);
  useEffect(()=>{
   if(!qr)return;let stopped=false;let timer:ReturnType<typeof setTimeout>;
-  const poll=async()=>{try{
+  const poll=async()=>{const startedAt=Date.now();try{
    const result=await call({action:'poll',id:qr.id});if(stopped||!mounted.current)return;
    if(result.status==='complete'){await done();return;}
    if(result.status==='expired'||result.status==='denied'){setQR(null);setStatus('');setError(result.status==='denied'?'このログインは取り消されました。':'QRの有効期限が切れました。表示し直してください。');return;}
-   if(result.status==='scanned')setStatus('スマホで本人確認してください');timer=setTimeout(()=>void poll(),1500);
+   if(result.status==='scanned')setStatus('スマホで本人確認してください');timer=setTimeout(()=>void poll(),nativePollDelay(startedAt,result.status==='scanned'));
   }catch(e){if(!stopped&&mounted.current){setQR(null);setStatus('');setError(e instanceof Error?e.message:'本人確認を確認できませんでした');}}};
-  timer=setTimeout(()=>void poll(),1500);return()=>{stopped=true;clearTimeout(timer);};
+  timer=setTimeout(()=>void poll(),500);return()=>{stopped=true;clearTimeout(timer);};
  },[qr,call,done]);
  useEffect(()=>{if(!qr)return;const tick=()=>setRemaining(Math.max(0,Math.ceil((Date.parse(qr.expiresAt)-Date.now())/1000)));const initial=setTimeout(tick,0),timer=setInterval(tick,1000);return()=>{clearTimeout(initial);clearInterval(timer)};},[qr]);
  useEffect(()=>{
@@ -46,7 +47,6 @@ export function NativeKagimoLogin({endpoint,onSuccess,successPath='/',buttonClas
   {qr?<div className="native-qr-active"><Image unoptimized src={qr.qr} alt="スマホで本人確認するログイン用QRコード" width={220} height={220}/><p className="native-confirm-number">PCの確認番号<strong aria-label={`確認番号 ${qr.number}`}>{qr.number}</strong></p><small>残り{remaining}秒</small><button type="button" className="native-refresh" onClick={()=>void startQR()} disabled={busy}>QRを表示し直す</button></div>:<button type="button" className={buttonClass} onClick={()=>void startQR()} disabled={busy}>{busy?<SignalLoader size="inline"/>:'QRコードを表示'}</button>}
   {status&&<p role="status" className="native-login-status">{status}</p>}
   {error&&<p role="alert" className="native-login-error">{error}</p>}
-  <small className="native-login-provider">本人確認は kagimo. で行います</small>
   <button type="button" className="native-pc-login" disabled={busy} onClick={()=>void pc()}>このPCのパスキーでログイン</button>
  </section>;
 }
