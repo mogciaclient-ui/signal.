@@ -116,6 +116,11 @@ async function handler(req: Request, context: Context) {
           projectId: process.env["NEXT_PUBLIC_" + "FIREBASE_PROJECT_ID"],
         },
       });
+    if(route==='logout'&&req.method==='POST'){
+      originCheck(req);
+      await logoutKagimo();
+      return NextResponse.json({ok:true},{headers:{'Cache-Control':'no-store'}});
+    }
     if (process.env.SIGNAL_MAINTENANCE === "1")
       throw new AppError(
         503,

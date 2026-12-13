@@ -1,3 +1,4 @@
+import {clearSignalSession} from './logout-session';
 import {kagimoLoginEnabled} from './login-mode';
 import {kagimoSessionVerificationError} from "./session-errors";
 import {assertWorkspaceContract} from './kagimo-contract';
@@ -103,7 +104,5 @@ export async function validatedSession(tokenHash:string,db:Database=database(),s
  }catch(error){await client.query('ROLLBACK');throw kagimoSessionVerificationError(error);}finally{client.release();}
 }
 export async function logoutKagimo(){
- const jar=await cookies(),token=jar.get('signal-kagimo-session')?.value;
- if(token)await database().query('UPDATE signal_identity.sessions SET revoked_at=now() WHERE token_hash=$1',[digest(token)]);
- jar.delete('signal-kagimo-session');jar.delete('signal-workspace');jar.delete('signal-session');
+ await clearSignalSession(await cookies(),token=>database().query('UPDATE signal_identity.sessions SET revoked_at=now() WHERE token_hash=$1',[digest(token)]));
 }

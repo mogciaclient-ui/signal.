@@ -575,6 +575,12 @@ export default function Workspace() {
                 </span>
               </Link>
 
+              <button type="button" className="button primary small sidebar-logout" disabled={busy} onClick={async()=>{
+                if(dirty&&!window.confirm('未保存の変更を破棄してログアウトしますか？'))return;
+                setBusy(true);setError('');
+                try{await api('logout',{});setData(null);setDirty(false);setLogin(true);window.location.replace('/');}
+                catch(error){setError((error as Error).message);setBusy(false);}
+              }}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4H4v16h5M13 8l4 4-4 4M8 12h13"/></svg>ログアウト</button>
             </div>
           </div>
         </aside>

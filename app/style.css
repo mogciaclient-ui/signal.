@@ -2544,3 +2544,5 @@ td:first-child {
 .native-login-error { color: #a52222; }
 .native-login-status { color: #666; }
 @media(max-height:720px) and (min-width:801px){.native-qr-mark{width:108px;height:108px;margin-bottom:16px}.native-login-designed h2{font-size:22px}.login-qr-pending .native-login-description{margin-bottom:16px}}
+
+.sidebar-logout{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px}
