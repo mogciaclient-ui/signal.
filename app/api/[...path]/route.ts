@@ -132,7 +132,7 @@ async function handler(req: Request, context: Context) {
       catch(error) { throw sessionVerificationError(error); }
       const access = await accessFor(decoded.sub);
       if (!access.workspaces.length && !access.operator)
-        throw new AppError(403, "ワークスペースへの招待が必要です。");
+        throw new AppError(403, "このアカウントの会社登録がまだありません。管理者に連絡してください。");
       const jar = await cookies();
       await logoutKagimo();
       jar.set("signal-session", body.idToken, {
@@ -237,7 +237,7 @@ async function handler(req: Request, context: Context) {
       const subject = await sessionSubject(),
         access = await pilotAccess(subject);
       if (!access.workspaces.length && !access.operator)
-        throw new AppError(403, "ワークスペースへの招待が必要です。");
+        throw new AppError(403, "このアカウントの会社登録がまだありません。管理者に連絡してください。");
       const current = (await cookies()).get("signal-workspace")?.value;
       return NextResponse.json({
         ...access,
@@ -290,7 +290,7 @@ async function handler(req: Request, context: Context) {
     if (route === "operator/registry" && req.method === "GET") return NextResponse.json({ operators: await registeredOperators(await sessionSubject()) });
     const a = await actor();
     if (req.method === "POST") originCheck(req);
-    if(['disconnect','oauth/start','oauth/connect','connections/start'].includes(route)){try{requireRecentAuthentication(a)}catch(error){if(error instanceof RecentAuthenticationRequired&&req.method==='GET')return NextResponse.redirect(new URL('/kagimo',process.env.APP_URL||url.origin));throw error;}}
+    if(['disconnect','oauth/start','oauth/connect','connections/start'].includes(route)){try{requireRecentAuthentication(a)}catch(error){if(error instanceof RecentAuthenticationRequired&&req.method==='GET')return NextResponse.redirect(new URL('/',process.env.APP_URL||url.origin));throw error;}}
     if(route==='site-tracking-settings'&&req.method==='GET'){
       return NextResponse.json(await withState(a,false,s=>{const c=trackingAccount(s,url.searchParams.get('accountId')).siteTracking;const canManage=['admin','owner','operator'].includes(a.role);const app=new URL(process.env.APP_URL||url.origin);return {config:c?publicTracking(c):null,canManage,local:process.env.NODE_ENV!=='production',scriptUrl:c&&canManage?new URL(`/api/site-tracking/script?site=${encodeURIComponent(trackingCapability(a.workspaceId,String(url.searchParams.get('accountId')),c))}`,app).href:null};}));
     }

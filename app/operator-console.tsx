@@ -57,7 +57,7 @@ export default function OperatorConsole({
       <span className="eyebrow-label">OPERATOR</span>
       <h2>運営からのお知らせ</h2>
       <p className="muted">
-        全ワークスペース、または担当先へ表示するお知らせを管理します。SNSには投稿されません。
+        全会社、または担当先へ表示するお知らせを管理します。SNSには投稿されません。
       </p>
       {error && (
         <p className="alert error" role="alert">
@@ -114,7 +114,7 @@ export default function OperatorConsole({
                 setMessage("");
               }}
             >
-              <option value="global">すべてのワークスペース</option>
+              <option value="global">すべての会社</option>
               {access.workspaces.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
@@ -165,10 +165,10 @@ export default function OperatorConsole({
         </form>
       )}
       <hr />
-      <h3>担当ワークスペース</h3>
+      <h3>担当会社</h3>
       {access.workspaces.length ? (
         <p>
-          左上のワークスペース切り替えから担当先を選び、Studioで投稿を作成して承認依頼を送れます。
+          左上の会社切り替えから担当先を選び、Studioで投稿を作成して承認依頼を送れます。
         </p>
       ) : (
         <p>
@@ -176,7 +176,7 @@ export default function OperatorConsole({
         </p>
       )}
       <p className="muted">
-        運用代行は担当先の設定・SNS接続・投稿作成を管理します。運営管理者はすべてのワークスペースを管理できます。
+        運用代行は担当先の設定・SNS接続・投稿作成を管理します。運営管理者はすべての会社を管理できます。
       </p>
     </section>
   );
@@ -224,7 +224,7 @@ export function OperatorAssignments() {
     <section className="panel operator-assignment-panel">
       <h2>運用代行の割り当て</h2>
       <p className="muted">
-        現在選択中のワークスペースを担当する運用代行を設定します。この画面は運営管理者だけに表示されます。
+        現在選択中の会社を担当する運用代行を設定します。この画面は運営管理者だけに表示されます。
       </p>
       {error && (
         <p className="alert error" role="alert">

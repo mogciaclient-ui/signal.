@@ -485,7 +485,7 @@ export default function Workspace() {
             {data?.access &&
               data.access.workspaces.length > 1 && (
                 <label className="workspace-switch">
-                  ワークスペース
+                  会社
                   <select
                     value={data.workspace.id}
                     disabled={busy || !data.access.workspaces.length}
@@ -586,7 +586,7 @@ export default function Workspace() {
           </aside>
           <header className={`page-header ${pathname === "/dashboard" ? "dashboard-page-header" : pathname === "/insight" ? "insight-hidden-header" : ""}`}>
             <div>
-              <div className="overline">{pathname.startsWith("/settings") ? `${data?.workspace.name || "WORKSPACE"} · ${socialName.toUpperCase()} SETTINGS` : `${socialName.toUpperCase()} · YOUR SOCIAL WORKSPACE`}</div>
+              <div className="overline">{pathname.startsWith("/settings") ? `${data?.workspace.name || "会社"} · ${socialName.toUpperCase()} SETTINGS` : `${socialName.toUpperCase()} · SOCIAL MEDIA`}</div>
               <h1>
                 <b className="page-title-name">
                   {pathname === "/operator"
@@ -659,7 +659,7 @@ export default function Workspace() {
             </div>
           </header>
           {pathname.startsWith("/studio")&&tabs}
-          {reauthPath===rawPathname&&data&&<div className="alert" role="alert"><p>安全のため、この設定を変更する前に本人確認してください</p><form action="/api/kagimo/start" method="get" className="auth-start-form"><button type="submit" className="button primary">本人確認する</button></form><button type="button" className="text-button" onClick={()=>setReauthPath(null)}>閉じる</button></div>}
+          {reauthPath===rawPathname&&data&&<div className="alert" role="alert"><p>安全のため、この設定を変更する前に本人確認してください</p><button type="button" className="button primary" onClick={()=>setLogin(true)}>メール・パスワードでログインし直す</button><button type="button" className="text-button" onClick={()=>setReauthPath(null)}>閉じる</button></div>}
           {error && data && (
             <div className="alert error" role="alert">
               <span>{error}</span>
@@ -1321,7 +1321,7 @@ export default function Workspace() {
                   </section>
                 </>
               )}
-              {pathname.startsWith("/settings") && !data.workspace.id && <Empty text="担当するワークスペースがまだありません。運営管理者による割り当てをお待ちください。" />}
+              {pathname.startsWith("/settings") && !data.workspace.id && <Empty text="担当する会社がまだありません。運営管理者による割り当てをお待ちください。" />}
 
               {pathname === "/strategy" && (
                 <StrategyPlanner

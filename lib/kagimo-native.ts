@@ -1,11 +1,12 @@
 import {cookies} from 'next/headers';
 import {NextResponse} from 'next/server';
-import {startKagimo,finishKagimo} from './kagimo';
+import {kagimoEnabled,startKagimo,finishKagimo} from './kagimo';
 import {kagimoSettings} from './kagimo-oidc';
 import {protect,reveal} from './platform';
 import {nativeAction,popupResult} from './native-login';
 const options=()=>({httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax' as const,path:'/'});
 export async function nativeKagimo(request:Request){
+ if(!kagimoEnabled())return NextResponse.json({error:'メールアドレスとパスワードでログインしてください'},{status:404});
  const s=kagimoSettings(),jar=await cookies();
  return nativeAction(request,{origin:s.app,issuer:s.issuer,callback:s.callback,clientId:s.clientId,
   start:startKagimo,finish:url=>finishKagimo(new Request(url)),protect,reveal,
@@ -15,6 +16,7 @@ export async function nativeKagimo(request:Request){
  });
 }
 export async function kagimoCallback(request:Request){
+ if(!kagimoEnabled())return NextResponse.redirect(new URL('/',request.url));
  const s=kagimoSettings(),jar=await cookies(),state=new URL(request.url).searchParams.get('state');
  const isPopup=Boolean(state&&jar.get('signal-kagimo-popup')?.value===state);
  try{const target=await finishKagimo(request);return isPopup?popupResult(s.app,state!,true,'/dashboard'):NextResponse.redirect(target);}

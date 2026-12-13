@@ -1,3 +1,4 @@
+import {kagimoLoginEnabled} from './login-mode';
 import {kagimoSessionVerificationError} from "./session-errors";
 import {assertWorkspaceContract} from './kagimo-contract';
 import {mappedIdentity,currentGrants} from './kagimo-identity';
@@ -11,13 +12,13 @@ import {AppError} from './model';
 import {protect,reveal} from './platform';
 import {sessionAlive,type WorkspaceGrant} from './kagimo-policy';
 
-export const kagimoEnabled=()=>process.env.KAGIMO_PILOT_ENABLED==='1';
+export const kagimoEnabled=kagimoLoginEnabled;
 export async function pilotSubjectAllowed(subject:string,db:Pick<Pool,'query'>=database()){
  if(!kagimoEnabled())return false;
  const row=(await db.query("SELECT login_enabled,revoked_at FROM signal_identity.links WHERE issuer=$1 AND subject=$2",[kagimoSettings().issuer,subject])).rows[0];
  return Boolean(row?.login_enabled&&!row.revoked_at);
 }
-export async function hasKagimoSession(){return Boolean((await cookies()).get('signal-kagimo-session')?.value);}
+export async function hasKagimoSession(){return kagimoEnabled()&&Boolean((await cookies()).get('signal-kagimo-session')?.value);}
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 const random=()=>randomBytes(32).toString('base64url');
 const options=()=>({httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax' as const,path:'/'});

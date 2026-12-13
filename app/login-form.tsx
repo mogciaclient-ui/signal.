@@ -1,6 +1,5 @@
 "use client";
 import Image from "next/image";
-import {NativeKagimoLogin} from "./native-kagimo-login";
 
 import { SignalLoader } from "../components/SignalLoader";
 import { useState } from "react";
@@ -23,11 +22,9 @@ async function api(path: string, body?: unknown) {
 }
 export default function Login({
   onSuccess,
-  initialTab = "email",
   initialError = "",
 }: {
   onSuccess: () => Promise<void>;
-  initialTab?: "email" | "qr";
   initialError?: string;
 }) {
   const [email, setEmail] = useState("");
@@ -35,7 +32,6 @@ export default function Login({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState(initialTab);
   const [message, setMessage] = useState("");
   return (
     <main className="login-page">
@@ -51,13 +47,8 @@ export default function Login({
         <p>承認待ち、投稿の予定、伸び始めた投稿<br />ログインすると、まず今日の一手が見えます</p>
       </section>
       <section className="login-card" aria-label="ログイン">
-        <div className="login-tabs" role="tablist" aria-label="ログイン方法">
-          <button type="button" role="tab" id="email-tab" aria-selected={tab === "email"} aria-controls="login-panel" onClick={() => setTab("email")}>メールアドレス</button>
-          <button type="button" role="tab" id="qr-tab" aria-selected={tab === "qr"} aria-controls="login-panel" onClick={() => setTab("qr")}>QRコード</button>
-        </div>
-        <div className="login-panel" id="login-panel" role="tabpanel" aria-labelledby={tab === "email" ? "email-tab" : "qr-tab"}>
+        <div className="login-panel">
         {initialError && <p role="alert" className="invalid">{initialError}</p>}
-        {tab === "email" ? <>
         <h2>ログイン</h2>
         <p className="login-description">登録したメールアドレスでログインしてください</p>
         <form
@@ -144,7 +135,6 @@ export default function Login({
             {busy ? <SignalLoader size="inline" /> : "ログイン"}
           </button>
         </form>
-        </> : <div className="login-qr-pending"><NativeKagimoLogin showIntro autoStart={false} endpoint="/api/kagimo/native" onSuccess={onSuccess} buttonClass="button primary"/></div>}
         </div>
       </section>
       </div>
