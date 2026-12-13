@@ -5,6 +5,7 @@ import {organizationsClaim,type WorkspaceGrant} from './kagimo-policy';
 type Database=Pick<Pool,'query'|'connect'>;
 export async function currentGrants(client:PoolClient,issuer:string,subject:string,value:unknown){
  const claims=organizationsClaim(value);
+ if(claims.length!==1)throw new AppError(403,'kagimo.でログイン先の会社を1社選んでください。');
  await client.query("SELECT set_config('signal.auth_subject',$1,true)",[subject]);
  const {rows}=await client.query(`SELECT b.organization_id,b.workspace_id FROM signal_identity.workspace_bindings b
  WHERE b.issuer=$1 AND b.organization_id=ANY($3::text[]) AND b.active AND (
