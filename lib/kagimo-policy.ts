@@ -20,3 +20,14 @@ export function intersectRole(local:Role,remote:Role):Role{
 export function sessionAlive(row:{created_at:Date|string;last_seen_at:Date|string;auth_at:Date|string;expires_at:Date|string;revoked_at?:Date|string|null},now=Date.now()){
  return !row.revoked_at&&new Date(row.expires_at).getTime()>now&&now-new Date(row.created_at).getTime()<12*3600_000&&now-new Date(row.last_seen_at).getTime()<2*3600_000&&now-new Date(row.auth_at).getTime()<12*3600_000;
 }
+
+export function requireSingleWorkspace(grants:WorkspaceGrant[]){
+ if(grants.length!==1)throw new AppError(403,'kagimo.でログイン先の会社を1社選んでください。');
+ return grants[0];
+}
+export function scopedKagimoAccess<T extends {operator:boolean;admin?:boolean;canManageNotices:boolean;workspaces:{id:string;role:Role;name:string}[]}>(access:T,grants:WorkspaceGrant[]){
+ const selected=requireSingleWorkspace(grants);
+ const workspace=access.workspaces.find(w=>w.id===selected.id);
+ if(!workspace)throw new AppError(403,'選択した会社の利用権限がありません。');
+ return {...access,operator:false,admin:false,canManageNotices:false,workspaces:[{...workspace,role:intersectRole(workspace.role,selected.role)}]};
+}

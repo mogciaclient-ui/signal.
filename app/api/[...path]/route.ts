@@ -31,7 +31,7 @@ import { reviewDirection } from "../../../lib/creative-direction";
 import { sessionVerificationError } from "../../../lib/session-errors";
 import {kagimoCallback} from "../../../lib/kagimo-native";
 import {hasKagimoSession,readKagimoSession,startKagimo,logoutKagimo} from "../../../lib/kagimo";
-import {intersectRole} from "../../../lib/kagimo-policy";
+import {scopedKagimoAccess} from "../../../lib/kagimo-policy";
 import { checkConnection } from "../../../lib/connection-health";
 import { setApprovalPolicy } from "../../../lib/workspace-policy";
 import { startSocialConnect, finishSocialConnect, connectPlatform } from "../../../lib/social-connect";
@@ -269,7 +269,7 @@ async function handler(req: Request, context: Context) {
       return NextResponse.json({ ok: true });
     }
     if(route.startsWith('operator/')&&await hasKagimoSession()){
-      const s=await readKagimoSession();if(!s.workspaces.some(w=>w.role==='owner'))throw new AppError(403,'管理操作は許可されていません');
+      throw new AppError(403,'このログインは選択した会社専用です。全社管理には別途ログインしてください');
     }
     if (route === "operator/notice" && req.method === "POST") {
       originCheck(req);
@@ -741,5 +741,5 @@ export const POST = handler;
 async function pilotAccess(subject:string){
  const access=await accessFor(subject);if(!await hasKagimoSession())return access;
  const session=await readKagimoSession();
- return {...access,admin:access.admin&&session.workspaces.some(w=>w.role==='owner'),canManageNotices:access.canManageNotices&&session.workspaces.some(w=>w.role==='owner'),workspaces:access.workspaces.flatMap(w=>{const grant=session.workspaces.find(g=>g.id===w.id);return grant?[{...w,role:intersectRole(w.role,grant.role)}]:[];})};
+ return scopedKagimoAccess(access,session.workspaces);
 }

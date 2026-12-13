@@ -11,7 +11,7 @@ import type {Pool} from 'pg';
 import {database} from './store';
 import {AppError} from './model';
 import {protect,reveal} from './platform';
-import {sessionAlive,type WorkspaceGrant} from './kagimo-policy';
+import {sessionAlive,requireSingleWorkspace,type WorkspaceGrant} from './kagimo-policy';
 
 export const kagimoEnabled=kagimoLoginEnabled;
 export async function pilotSubjectAllowed(subject:string,db:Pick<Pool,'query'>=database()){
@@ -55,8 +55,9 @@ export async function finishKagimo(request:Request){
  if(!await pilotSubjectAllowed(claims.sub))throw new AppError(403,'このアカウントはログイン連携の対象外です');
  stage='identity';
  const identity=await mappedIdentity(s.issuer,claims.sub,email,user.organizations);
+ const selected=requireSingleWorkspace(identity.workspaces);
  stage='contract';
- await assertWorkspaceContract(identity.workspaces[0].id);
+ await assertWorkspaceContract(selected.id);
  stage='encrypt';
  const token=random();const [access,refresh]=await Promise.all([protect(accessToken),protect(refreshToken)]);
  const expires=new Date(Math.min(Date.now()+12*3600_000,authTime*1000+12*3600_000));
@@ -67,7 +68,7 @@ export async function finishKagimo(request:Request){
  await database().query(`INSERT INTO signal_identity.sessions(token_hash,issuer,subject,auth_subject,email,workspaces,access_encrypted,refresh_encrypted,auth_at,expires_at,access_expires_at,check_after)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,LEAST($11,now()+interval '9 minutes'))`,[digest(token),s.issuer,claims.sub,identity.subject,email,JSON.stringify(identity.workspaces),access,refresh,new Date(authTime*1000),expires,accessExpires]);
  jar.set('signal-kagimo-session',token,{...options(),maxAge:Math.max(0,Math.floor((expires.getTime()-Date.now())/1000))});
- jar.set('signal-workspace',identity.workspaces[0].id,options());jar.delete('signal-session');
+ jar.set('signal-workspace',selected.id,options());jar.delete('signal-session');
  return new URL('/dashboard',s.app);
  }catch(error){const e=error as {name?:string;code?:string;message?:string;cause?:{code?:string}};const code=[e.code,e.cause?.code].find(v=>typeof v==='string'&&/^[A-Z0-9_]{3,64}$/.test(v));const reason=['auth_time','nonce','signature','state','PKCE','JWT','refresh','permission denied','invalid input syntax'].find(v=>e.message?.includes(v));console.error('kagimo_login_stage_failed',{stage,name:e.name,code,reason});throw error;}
 }
@@ -96,9 +97,14 @@ export async function validatedSession(tokenHash:string,db:Database=database(),s
    const info=await oidc.fetchUserInfo(config,access,row.subject);
    if(info.email_verified!==true||typeof info.email!=='string'||info.email.toLowerCase()!==row.email.toLowerCase())throw new AppError(401,'kagimo.のアカウント情報が変わりました。もう一度本人確認してください。');
    // A separate transaction cannot share this locked session's connection. Only read binding/membership data on this client.
-   row.workspaces=await currentGrants(client,row.issuer,row.auth_subject,info.organizations);
+   const previous=requireSingleWorkspace(row.workspaces);
+   const refreshed=await currentGrants(client,row.issuer,row.auth_subject,info.organizations);
+   const selected=requireSingleWorkspace(refreshed);
+   if(previous.id!==selected.id)throw new AppError(403,'ログイン先の会社が変わりました。もう一度本人確認してください。');
+   row.workspaces=refreshed;
    await client.query(`UPDATE signal_identity.sessions SET workspaces=$2,access_encrypted=$3,refresh_encrypted=$4,access_expires_at=$5,check_after=LEAST($5,now()+interval '9 minutes') WHERE token_hash=$1`,[tokenHash,JSON.stringify(row.workspaces),row.access_encrypted,refresh,accessExpires]);
   }
+  requireSingleWorkspace(row.workspaces);
   await client.query('UPDATE signal_identity.sessions SET last_seen_at=now() WHERE token_hash=$1',[tokenHash]);await client.query('COMMIT');
   return {subject:row.auth_subject as string,authAt:new Date(row.auth_at),workspaces:row.workspaces as WorkspaceGrant[]};
  }catch(error){await client.query('ROLLBACK');throw kagimoSessionVerificationError(error);}finally{client.release();}

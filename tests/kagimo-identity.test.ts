@@ -19,6 +19,7 @@ test('OIDC grants require an explicit company binding and current Signal access,
   const client={query:db.query.bind(db)} as unknown as PoolClient;
   const claims=[{id:'company',name:'Company',role:'owner'}];
   assert.deepEqual(await currentGrants(client,'https://www.kagimo.app','registered-admin',claims),[{id:workspace,role:'owner'}]);
+  await assert.rejects(()=>currentGrants(client,'https://www.kagimo.app','registered-admin',[...claims,{id:'other',name:'Other',role:'owner'}]));
   await assert.rejects(()=>currentGrants(client,'https://www.kagimo.app','unassigned-user',claims));
   await assert.rejects(()=>currentGrants(client,'https://www.kagimo.app','registered-admin',[{id:'other',name:'Other',role:'owner'}]));
   await assert.rejects(()=>db.query("UPDATE signal_identity.links SET email='attacker@example.test'"));
