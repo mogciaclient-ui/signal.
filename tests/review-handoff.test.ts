@@ -205,7 +205,7 @@ test("Review and improvement actions validate SNS metrics and server-owned prove
     }),
   );
   assert.throws(() =>
-    saveMonthlyReview(s, { ...actor, role: "approver" }, input),
+    saveMonthlyReview(s, { ...actor, role: "viewer" }, input),
   );
   s.accounts[0].platform = "tiktok";
   assert.throws(() => saveMonthlyReview(s, actor, input));

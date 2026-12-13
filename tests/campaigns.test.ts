@@ -171,7 +171,7 @@ test("Each platform gets its own draft context; retry and edits preserve child i
   );
   await assert.rejects(
     expandCampaign(
-      { ...actor, role: "approver" },
+      { ...actor, role: "viewer" },
       { id: c.id, revision: c.revision, accountId: c.targets[0].accountId },
       { store: store(s), generate },
     ),

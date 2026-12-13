@@ -55,10 +55,6 @@ test("strategy rejects unauthorized and stale changes and keeps monthly history"
     () => saveStrategy(state, { ...actor, role: "viewer" }, plan),
     /権限/,
   );
-  assert.throws(
-    () => saveStrategy(state, { ...actor, role: "approver" }, plan),
-    /権限/,
-  );
   const first = saveStrategy(state, actor, plan);
   assert.throws(() => saveStrategy(state, actor, plan), /更新/);
   saveStrategy(state, actor, { ...first, objective: "認知を広げる" });
@@ -99,4 +95,9 @@ test("strategy validates month, real dates, bounded counts and unique slots", ()
     /ID/,
   );
   assert.throws(() => planSlots({ ...plan, audience: "" }), /届けたい/);
+});
+
+test("self-operating company approvers can save their content plan",()=>{
+ const {actor,state}=empty();
+ assert.equal(saveStrategy(state,{...actor,role:'approver'},blankStrategy('2026-12')).month,'2026-12');
 });

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { seed, DEMO_WORKSPACE } from "../lib/seed";
 import { Actor, AppError, upsertMetric } from "../lib/model";
 import { saveDraft, transition } from "../lib/workflow";
+import {setApprovalPolicy} from "../lib/workspace-policy";
 import { dailyTotal, saveRate } from "../lib/analytics";
 const actor = (role: Actor["role"]): Actor => ({
   subject: role,
@@ -144,4 +145,15 @@ test('caption accepts five hashtags and rejects six on save',()=>{
  const post=saveDraft(s,actor('editor'),{...base,caption:'#a #b #c #d #e'},base.version);
  assert.equal(post.caption,'#a #b #c #d #e');
  assert.throws(()=>saveDraft(s,actor('editor'),{...post,caption:'#a #b #c #d #e #f'},post.version),/5個/);
+});
+
+test("company approvers can create and edit content without changing approval policy or waiving approval",()=>{
+ const s=seed(),a=actor("approver"),template=s.posts.find(p=>p.status==='draft')!;
+ const created=saveDraft(s,a,{accountId:template.accountId,title:'自社で作成',caption:'投稿本文',format:'image',media:[]});
+ assert.equal(created.status,'draft');
+ const edited=saveDraft(s,a,{...created,title:'自社で編集'},created.version);
+ assert.equal(edited.title,'自社で編集');
+ assert.throws(()=>setApprovalPolicy(s,a,false),/権限/);
+ assert.throws(()=>saveDraft(s,a,{...edited,approvalRequired:false},edited.version),/承認設定/);
+ assert.throws(()=>saveDraft(s,actor('viewer'),{...edited,title:'閲覧者から変更'},edited.version),/権限/);
 });

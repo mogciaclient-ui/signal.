@@ -465,5 +465,5 @@ export function getPost(state: State, id: string) {
 }
 
 export function assertContentEditor(actor: Actor) {
-  assertRole(actor, ["owner", "editor", "operator"]);
+  assertRole(actor, ["owner", "editor", "approver", "operator"]);
 }

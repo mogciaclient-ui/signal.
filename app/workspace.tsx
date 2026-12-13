@@ -342,6 +342,7 @@ export default function Workspace() {
     data?.role === "admin" ||
     data?.role === "owner" ||
     data?.role === "editor" ||
+    data?.role === "approver" ||
     data?.role === "operator";
   const approve = data?.role === "admin" || data?.role === "owner" || data?.role === "approver";
   const managePolicy = data?.role === "admin" || data?.role === "operator";
