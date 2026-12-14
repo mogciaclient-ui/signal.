@@ -5,7 +5,7 @@ import {SignalLoader} from "../components/SignalLoader";
 import {LoginQRMark} from "../components/LoginQRMark";
 import {useCallback,useEffect,useRef,useState} from 'react';
 type QR={id:string;qr:string;number:number;expiresAt:string};
-export function NativeKagimoLogin({endpoint,onSuccess,successPath='/',buttonClass='primary',showIntro=false,autoStart=true}:{endpoint:string;onSuccess?:()=>void|Promise<void>;successPath?:string;buttonClass?:string;showIntro?:boolean;autoStart?:boolean}){
+export function NativeKagimoLogin({endpoint,onSuccess,successPath='/',buttonClass='button primary',showIntro=false,autoStart=true}:{endpoint:string;onSuccess?:()=>void|Promise<void>;successPath?:string;buttonClass?:string;showIntro?:boolean;autoStart?:boolean}){
  const [qr,setQR]=useState<QR|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[remaining,setRemaining]=useState(60);
  const [companies,setCompanies]=useState<{id:string;name:string}[]>([]),[selected,setSelected]=useState('');
  const mounted=useRef(true),generation=useRef(0),starting=useRef<Promise<QR>|null>(null),popup=useRef<Window|null>(null),popupState=useRef(''),complete=useRef(false),success=useRef(onSuccess);
