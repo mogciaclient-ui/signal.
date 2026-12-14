@@ -2,8 +2,9 @@
 import Image from "next/image";
 
 import { SignalLoader } from "../components/SignalLoader";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import {NativeKagimoLogin} from "./native-kagimo-login";
 import { loginErrorMessage } from "../lib/login-errors";
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -27,6 +28,9 @@ export default function Login({
   onSuccess: () => Promise<void>;
   initialError?: string;
 }) {
+  const [method,setMethod]=useState<'email'|'kagimo'>('email');
+  const [kagimoAvailable,setKagimoAvailable]=useState(false);
+  useEffect(()=>{let alive=true;void api('public-config').then(config=>{if(alive)setKagimoAvailable(config.kagimoEnabled===true)}).catch(()=>{});return()=>{alive=false}},[]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -47,7 +51,10 @@ export default function Login({
         <p>下書き、投稿の予定、伸び始めた投稿<br />ログインすると、まず今日の一手が見えます</p>
       </section>
       <section className="login-card" aria-label="ログイン">
+        {kagimoAvailable&&<div className="login-tabs" role="tablist" aria-label="ログイン方法"><button type="button" className={method==='email'?'active':''} aria-selected={method==='email'} role="tab" onClick={()=>setMethod('email')}>メールアドレス</button><button type="button" className={method==='kagimo'?'active':''} aria-selected={method==='kagimo'} role="tab" onClick={()=>setMethod('kagimo')}>QR・パスキー</button></div>}
         <div className="login-panel">
+        {method==='kagimo'?<NativeKagimoLogin endpoint="/api/kagimo/native" onSuccess={onSuccess} showIntro autoStart={false}/>:<>
+
         {initialError && <p role="alert" className="invalid">{initialError}</p>}
         <h2>ログイン</h2>
         <p className="login-description">登録したメールアドレスでログインしてください</p>
@@ -135,6 +142,7 @@ export default function Login({
             {busy ? <SignalLoader size="inline" /> : "ログイン"}
           </button>
         </form>
+        </>}
         </div>
       </section>
       </div>

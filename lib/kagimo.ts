@@ -2,7 +2,7 @@ import {clearSignalSession} from './logout-session';
 import {kagimoLoginEnabled} from './login-mode';
 import {kagimoSessionVerificationError} from "./session-errors";
 import {assertWorkspaceContract} from './kagimo-contract';
-import {mappedIdentity,currentGrants} from './kagimo-identity';
+import {mappedIdentity,currentGrants,administratorGrants} from './kagimo-identity';
 import {kagimoClient,kagimoSettings,exchangeKagimo,kagimoLoginParameters} from './kagimo-oidc';
 import * as oidc from 'openid-client';
 import {createHash,randomBytes} from 'node:crypto';
@@ -11,7 +11,7 @@ import type {Pool} from 'pg';
 import {database} from './store';
 import {AppError} from './model';
 import {protect,reveal} from './platform';
-import {sessionAlive,requireSingleWorkspace,type WorkspaceGrant} from './kagimo-policy';
+import {sessionAlive,initialWorkspace,type WorkspaceGrant} from './kagimo-policy';
 
 export const kagimoEnabled=kagimoLoginEnabled;
 export async function pilotSubjectAllowed(subject:string,db:Pick<Pool,'query'>=database()){
@@ -55,7 +55,7 @@ export async function finishKagimo(request:Request){
  if(!await pilotSubjectAllowed(claims.sub))throw new AppError(403,'このアカウントはログイン連携の対象外です');
  stage='identity';
  const identity=await mappedIdentity(s.issuer,claims.sub,email,user.organizations);
- const selected=requireSingleWorkspace(identity.workspaces);
+ const selected=initialWorkspace(identity.workspaces);
  stage='contract';
  await assertWorkspaceContract(selected.id);
  stage='encrypt';
@@ -97,14 +97,15 @@ export async function validatedSession(tokenHash:string,db:Database=database(),s
    const info=await oidc.fetchUserInfo(config,access,row.subject);
    if(info.email_verified!==true||typeof info.email!=='string'||info.email.toLowerCase()!==row.email.toLowerCase())throw new AppError(401,'kagimo.のアカウント情報が変わりました。もう一度本人確認してください。');
    // A separate transaction cannot share this locked session's connection. Only read binding/membership data on this client.
-   const previous=requireSingleWorkspace(row.workspaces);
+   const previous=initialWorkspace(row.workspaces);
    const refreshed=await currentGrants(client,row.issuer,row.auth_subject,info.organizations);
-   const selected=requireSingleWorkspace(refreshed);
+   const selected=initialWorkspace(refreshed);
    if(previous.id!==selected.id)throw new AppError(403,'ログイン先の会社が変わりました。もう一度本人確認してください。');
    row.workspaces=refreshed;
    await client.query(`UPDATE signal_identity.sessions SET workspaces=$2,access_encrypted=$3,refresh_encrypted=$4,access_expires_at=$5,check_after=LEAST($5,now()+interval '9 minutes') WHERE token_hash=$1`,[tokenHash,JSON.stringify(row.workspaces),row.access_encrypted,refresh,accessExpires]);
   }
-  requireSingleWorkspace(row.workspaces);
+  initialWorkspace(row.workspaces);
+  if(row.workspaces[0]?.adminScope===true){const refreshed=await administratorGrants(client,row.auth_subject,initialWorkspace(row.workspaces));if(!refreshed)throw new AppError(403,'MOGCIA管理者の利用権限が変更されました。');row.workspaces=refreshed;}
   await client.query('UPDATE signal_identity.sessions SET last_seen_at=now() WHERE token_hash=$1',[tokenHash]);await client.query('COMMIT');
   return {subject:row.auth_subject as string,authAt:new Date(row.auth_at),workspaces:row.workspaces as WorkspaceGrant[]};
  }catch(error){await client.query('ROLLBACK');throw kagimoSessionVerificationError(error);}finally{client.release();}

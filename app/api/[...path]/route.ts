@@ -32,7 +32,7 @@ import { importWebsite } from "../../../lib/website-profile";
 import { reviewDirection } from "../../../lib/creative-direction";
 import { sessionVerificationError } from "../../../lib/session-errors";
 import {kagimoCallback} from "../../../lib/kagimo-native";
-import {hasKagimoSession,readKagimoSession,startKagimo,logoutKagimo} from "../../../lib/kagimo";
+import {hasKagimoSession,readKagimoSession,kagimoEnabled,startKagimo,logoutKagimo} from "../../../lib/kagimo";
 import {scopedKagimoAccess} from "../../../lib/kagimo-policy";
 import { checkConnection } from "../../../lib/connection-health";
 import { setApprovalPolicy } from "../../../lib/workspace-policy";
@@ -112,6 +112,7 @@ async function handler(req: Request, context: Context) {
     if (route === "public-config")
       return NextResponse.json({
         demo: demo(),
+        kagimoEnabled:kagimoEnabled(),
         firebase: {
           apiKey: process.env["NEXT_PUBLIC_" + "FIREBASE_API_KEY"],
           authDomain: process.env["NEXT_PUBLIC_" + "FIREBASE_AUTH_DOMAIN"],

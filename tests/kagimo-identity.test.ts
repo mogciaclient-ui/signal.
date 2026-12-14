@@ -15,13 +15,25 @@ test('OIDC grants require an explicit company binding and current Signal access,
   await db.exec("INSERT INTO signal_operator.operators(auth_subject,display_name,is_admin) VALUES('registered-admin','Admin',true)");
   await db.query("INSERT INTO signal_identity.workspace_bindings(issuer,organization_id,workspace_id) VALUES('https://www.kagimo.app','company',$1)",[workspace]);
   // Match the existing production runtime grant (provisioned outside migrations)
-  await db.exec('GRANT SELECT ON memberships TO signal_v2_app; SET ROLE signal_v2_app');
+  await db.exec('GRANT SELECT ON memberships,workspaces TO signal_v2_app; SET ROLE signal_v2_app');
   const client={query:db.query.bind(db)} as unknown as PoolClient;
   const claims=[{id:'company',name:'Company',role:'owner'}];
   assert.deepEqual(await currentGrants(client,'https://www.kagimo.app','registered-admin',claims),[{id:workspace,role:'owner'}]);
   await assert.rejects(()=>currentGrants(client,'https://www.kagimo.app','registered-admin',[...claims,{id:'other',name:'Other',role:'owner'}]));
   await assert.rejects(()=>currentGrants(client,'https://www.kagimo.app','unassigned-user',claims));
   await assert.rejects(()=>currentGrants(client,'https://www.kagimo.app','registered-admin',[{id:'other',name:'Other',role:'owner'}]));
+  await db.exec('RESET ROLE');
+  const other='22222222-2222-4222-8222-222222222222';
+  await db.query("INSERT INTO workspaces(id,name) VALUES($1,'Client')",[other]);
+  await db.exec('SET ROLE signal_v2_app');
+  const old=process.env.KAGIMO_ADMIN_WORKSPACE_ID;process.env.KAGIMO_ADMIN_WORKSPACE_ID=workspace;
+  try{
+   const admin=await currentGrants(client,'https://www.kagimo.app','registered-admin',claims);
+   assert.deepEqual(admin,[{id:workspace,role:'owner',adminScope:true},{id:other,role:'owner'}]);
+   assert.deepEqual(await currentGrants(client,'https://www.kagimo.app','registered-admin',[{...claims[0],role:'viewer'}]),[{id:workspace,role:'viewer'}]);
+   await db.exec('RESET ROLE');await db.query("UPDATE signal_operator.operators SET active=false WHERE auth_subject='registered-admin'");await db.exec('SET ROLE signal_v2_app');
+   await assert.rejects(()=>currentGrants(client,'https://www.kagimo.app','registered-admin',claims));
+  }finally{if(old===undefined)delete process.env.KAGIMO_ADMIN_WORKSPACE_ID;else process.env.KAGIMO_ADMIN_WORKSPACE_ID=old;}
   await assert.rejects(()=>db.query("UPDATE signal_identity.links SET email='attacker@example.test'"));
   await db.exec('RESET ROLE; SET ROLE anon');
   await assert.rejects(()=>db.query('SELECT * FROM signal_identity.sessions'));

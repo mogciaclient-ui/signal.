@@ -1,6 +1,6 @@
 import { AppError, type Role } from './model';
 export type OrganizationClaim={id:string;name:string;role:'viewer'|'editor'|'approver'|'owner'};
-export type WorkspaceGrant={id:string;role:'viewer'|'editor'|'approver'|'owner'};
+export type WorkspaceGrant={id:string;role:'viewer'|'editor'|'approver'|'owner';adminScope?:true};
 const roles=['viewer','editor','approver','owner'] as const;
 export function organizationsClaim(value:unknown):OrganizationClaim[]{
  if(!Array.isArray(value)||value.length===0||value.length>100)throw new AppError(403,'kagimo.で利用できる会社がありません。');
@@ -25,7 +25,13 @@ export function requireSingleWorkspace(grants:WorkspaceGrant[]){
  if(grants.length!==1)throw new AppError(403,'kagimo.でログイン先の会社を1社選んでください。');
  return grants[0];
 }
+/** Only server-issued grants for a currently registered administrator can span companies. */
+export function initialWorkspace(grants:WorkspaceGrant[]){
+ if(grants[0]?.adminScope===true&&grants[0].role==='owner'&&new Set(grants.map(g=>g.id)).size===grants.length&&grants.every(g=>g.role==='owner'))return grants[0];
+ return requireSingleWorkspace(grants);
+}
 export function scopedKagimoAccess<T extends {operator:boolean;admin?:boolean;canManageNotices:boolean;workspaces:{id:string;role:Role;name:string}[]}>(access:T,grants:WorkspaceGrant[]){
+ if(access.admin===true&&grants[0]?.adminScope===true){initialWorkspace(grants);const workspaces=access.workspaces.filter(w=>grants.some(g=>g.id===w.id&&g.role==='owner'));if(!workspaces.some(w=>w.id===grants[0].id))throw new AppError(403,'MOGCIA管理者の会社を確認できません。');return {...access,workspaces};}
  const selected=requireSingleWorkspace(grants);
  const workspace=access.workspaces.find(w=>w.id===selected.id);
  if(!workspace)throw new AppError(403,'選択した会社の利用権限がありません。');

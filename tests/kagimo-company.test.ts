@@ -13,3 +13,12 @@ test('company-bound kagimo login cannot expose or select another locally authori
  assert.throws(()=>requireSingleWorkspace([]));assert.throws(()=>requireSingleWorkspace([{id:A,role:'owner'},{id:B,role:'owner'}]));
  assert.equal(scopedKagimoAccess(local,[{id:A,role:'viewer'}]).workspaces[0].role,'viewer');
 });
+
+test('only server-verified admin sessions retain MOGCIA company switching',async()=>{
+ const {initialWorkspace}=await import('../lib/kagimo-policy');
+ const local={operator:true,admin:true,canManageNotices:true,workspaces:[{id:A,name:'MOGCIA',role:'admin' as const},{id:B,name:'Client',role:'admin' as const}]};
+ const grants=[{id:A,role:'owner' as const,adminScope:true as const},{id:B,role:'owner' as const}];
+ const access=scopedKagimoAccess(local,grants);assert.equal(access.admin,true);assert.equal(access.operator,true);assert.equal(access.workspaces.length,2);assert.equal(requireAssigned(access,B),B);assert.equal(initialWorkspace(grants).id,A);
+ assert.throws(()=>scopedKagimoAccess({...local,admin:false},grants));assert.throws(()=>scopedKagimoAccess(local,grants.map(({id,role})=>({id,role}))));
+ assert.throws(()=>initialWorkspace([{id:A,role:'viewer',adminScope:true},{id:B,role:'owner'}]));
+});

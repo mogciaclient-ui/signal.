@@ -1,6 +1,3 @@
-// Signal currently accepts Firebase email/password login only.
-// Keep the OIDC implementation for a future deliberate reactivation.
-export const EMAIL_PASSWORD_ONLY = true;
-export function kagimoLoginEnabled(env:Record<string,string|undefined>=process.env){
- return !EMAIL_PASSWORD_ONLY && env.KAGIMO_PILOT_ENABLED==='1';
-}
+// Both Firebase email/password and explicitly enabled kagimo OIDC are supported.
+export const EMAIL_PASSWORD_ONLY = false;
+export function kagimoLoginEnabled(env:Record<string,string|undefined>=process.env){return env.KAGIMO_PILOT_ENABLED==='1';}
