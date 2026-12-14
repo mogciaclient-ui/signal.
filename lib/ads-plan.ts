@@ -7,15 +7,16 @@ import {adObjectives,regions,ageBands,interests} from './audience-options';
 import {randomUUID} from 'node:crypto';
 import {AppError,assertContentEditor,type Actor,type State} from './model';
 export type AdsAdvice={creative?:AdCopy;summary:string;ideas:{title:string;approach:string;metric:string;watch:string}[];generatedAt:string};
-export type AdsPlan={budgetType?:"daily"|"lifetime";totalBudget?:number|null;cover?:Media;creative?:AdCopy;metaSettings?:MetaAdSettings;goal?:AdGoal;targeting?:{regions:string[];ages:string[];interests:string[]};aiAdvice?:AdsAdvice;id:string;revision:number;title:string;objective:keyof typeof adObjectives|keyof typeof adGoalMetrics;budget:number;from:string;to:string;cpcLow:number;cpcHigh:number;cvrLow:number;cvrHigh:number;audience:string;destination:string;notes:string;updatedAt:string};
+export type AdsPlan={delivery?:import("./ads-delivery").AdDelivery;budgetType?:"daily"|"lifetime";totalBudget?:number|null;cover?:Media;creative?:AdCopy;metaSettings?:MetaAdSettings;goal?:AdGoal;targeting?:{regions:string[];ages:string[];interests:string[]};aiAdvice?:AdsAdvice;id:string;revision:number;title:string;objective:keyof typeof adObjectives|keyof typeof adGoalMetrics;budget:number;from:string;to:string;cpcLow:number;cpcHigh:number;cvrLow:number;cvrHigh:number;audience:string;destination:string;notes:string;updatedAt:string};
 export type AdsAssumptions=Pick<AdsPlan,'budget'|'cpcLow'|'cpcHigh'|'cvrLow'|'cvrHigh'>;
 
 function text(v:unknown,max:number,required=false){if(typeof v!=='string'||v.length>max||(required&&!v.trim()))throw new AppError(400,'入力内容を確認してください');return v.trim();}
 function number(v:unknown,min:number,max:number){if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)throw new AppError(400,'予算・想定単価・率を確認してください');return v;}
 function date(v:unknown){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)throw new AppError(400,'配信期間を確認してください');return v;}
 export function saveAdsPlan(s:State,a:Actor,input:Record<string,unknown>){
- assertContentEditor(a);const account=s.accounts.find(x=>x.id===input.accountId&&!x.replacedBy&&(x.platform||'instagram')==='instagram');if(!account)throw new AppError(404,'対象のInstagramが見つかりません');
+ assertContentEditor(a);const account=s.accounts.find(x=>x.id===input.accountId&&!x.replacedBy&&['instagram','facebook'].includes(x.platform||'instagram'));if(!account)throw new AppError(404,'対象のInstagramが見つかりません');
  const plans=account.adsPlans||[],old=plans.find(p=>p.id===input.id);
+ if(old?.delivery&&old.delivery.status!=='prepared')throw new AppError(409,'作成済みの広告は配信画面で確認してください。別の広告は新しい計画に保存してください');
  if(input.id&&!old)throw new AppError(404,'計画が見つかりません');
  if(input.revision!==(old?.revision||0))throw new AppError(409,'計画が更新されています。再読み込みしてください');
  if(!old&&plans.length>=20)throw new AppError(400,'保存できる広告計画は20件までです');

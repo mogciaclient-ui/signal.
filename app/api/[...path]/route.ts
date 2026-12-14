@@ -1,3 +1,5 @@
+import {deliveryContext,searchAdGeo,prepareAdDelivery,changeAdDelivery,inspectAdDelivery} from '../../../lib/ads-delivery';
+import {startAdsManageConnect} from '../../../lib/ads-connect';
 import {tiktokAccountInsights} from "../../../lib/tiktok-account-insights";
 import {addPostPlan} from "../../../lib/quick-post-plan";
 import {dispatchDailySync,dispatchWorkspaceSync,syncDay} from "../../../lib/daily-sync";
@@ -279,7 +281,7 @@ async function handler(req: Request, context: Context) {
         throw new AppError(400, "お知らせの形式を確認してください。");
       return NextResponse.json({ notice: await manageNotice(subject, input) });
     }
-    if(route==="ads/callback"&&req.method==="GET") {const subject=await sessionSubject(),jar=await cookies();let destination=new URL("/instagram/ads?adsConnection=failed",process.env.APP_URL||url.origin);try{const result=await finishAdsConnect(subject,url,jar.get("signal-ads-connect")?.value,undefined,await hasKagimoSession()?(await readKagimoSession()).workspaces:undefined);jar.set("signal-workspace",result.workspaceId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/"});destination=new URL(`/instagram/ads?${new URLSearchParams({account:result.accountId,adsConnection:result.status})}`,process.env.APP_URL||url.origin);}catch{/* Never display provider errors or callback credentials. */}finally{jar.delete("signal-ads-connect")}return NextResponse.redirect(destination);}
+    if(route==="ads/callback"&&req.method==="GET") {const subject=await sessionSubject(),jar=await cookies();let destination=new URL("/instagram/ads?adsConnection=failed",process.env.APP_URL||url.origin);try{const result=await finishAdsConnect(subject,url,jar.get("signal-ads-connect")?.value,undefined,await hasKagimoSession()?(await readKagimoSession()).workspaces:undefined);jar.set("signal-workspace",result.workspaceId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/"});destination=new URL(`/${result.platform}/ads?${new URLSearchParams({account:result.accountId,adsConnection:result.status})}`,process.env.APP_URL||url.origin);}catch{/* Never display provider errors or callback credentials. */}finally{jar.delete("signal-ads-connect")}return NextResponse.redirect(destination);}
     if (route === "connections/callback" && req.method === "GET") {
       const subject = await sessionSubject();
       const jar = await cookies();
@@ -301,6 +303,19 @@ async function handler(req: Request, context: Context) {
     }
     if(route==='site-tracking-settings'&&req.method==='POST'){const body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw new AppError(400,'設定内容を確認してください');await withState(a,true,s=>saveSiteTracking(s,a,body,process.env.NODE_ENV!=='production'));return NextResponse.json({saved:true});}
     if(route==='site-tracking-test'&&req.method==='POST'){const body=await req.json();return NextResponse.json(await withState(a,true,s=>{const test=startTrackingTest(s,a,body.accountId);const c=trackingAccount(s,body.accountId).siteTracking!;const cap=trackingCapability(a.workspaceId,String(body.accountId),c);return {...test,websiteUrl:`${c.origin}/#signal_test=${test.challenge}`,previewUrl:process.env.NODE_ENV!=='production'?`/api/site-tracking/preview?site=${encodeURIComponent(cap)}&challenge=${test.challenge}#signal_test=${test.challenge}`:null};}));}
+    if(route==='ads/delivery'&&req.method==='POST'){
+      const body=await req.json();if(!body||typeof body!=='object'||Array.isArray(body))throw new AppError(400,'広告の操作を確認してください');
+      if(body.action==='inspect')return NextResponse.json({delivery:await inspectAdDelivery(a,body)});
+      if(body.action==='context')return NextResponse.json(await deliveryContext(a,body));
+      if(body.action==='search')return NextResponse.json(await searchAdGeo(a,body));
+      if(body.action==='prepare')return NextResponse.json({delivery:await prepareAdDelivery(a,body)});
+      return NextResponse.json({delivery:await changeAdDelivery(a,body)});
+    }
+    if(route==='ads/connect-manage'&&req.method==='POST'){
+      requireRecentAuthentication(a);const result=await startAdsManageConnect(a,(await req.json()).accountId,process.env.APP_URL||url.origin);
+      (await cookies()).set('signal-ads-connect',result.nonce,{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',path:'/',maxAge:600});
+      return NextResponse.json({authUrl:result.authUrl});
+    }
     if(route==="instagram/ads-ai"&&req.method==="POST"){const result=await generateAdsAdvice(a,await req.json());return NextResponse.json({...result,plan:{...result.plan,...(result.plan.cover?{cover:{...result.plan.cover,url:await mediaUrl(result.plan.cover.path)}}:{})}});}
     if(route==="instagram/ads-evidence"&&req.method==="POST"){
       const body=await req.json();await withState(a,false,()=>assertContentEditor(a));
@@ -494,7 +509,7 @@ async function handler(req: Request, context: Context) {
           : await completeVideo(a, body.id, body),
       );
     }
-    if (route === "upload" && req.method === "POST") {
+    if (["upload","ads/upload"].includes(route) && req.method === "POST") {
       await withState(a, false, () => assertContentEditor(a));
       const form = await req.formData();
       const file = form.get("file");
@@ -529,7 +544,7 @@ async function handler(req: Request, context: Context) {
           "8MB以内のJPEGまたはPNG画像を選択してください。",
         );
       return NextResponse.json(
-        await saveMedia(a, Buffer.from(await file.arrayBuffer()), form.get("placement") === "story" || await withState(a,false,s=>accountPlatform(s.accounts.find(x=>x.id===form.get("accountId"))) === "tiktok")),
+        await saveMedia(a, Buffer.from(await file.arrayBuffer()), ["story","reel-cover"].includes(String(form.get("placement"))) || await withState(a,false,s=>accountPlatform(s.accounts.find(x=>x.id===form.get("accountId"))) === "tiktok")),
       );
     }
     if(parts[0]==="posts"&&parts[2]==="media"&&parts[4]==="download"&&parts.length===5&&req.method==="GET"){

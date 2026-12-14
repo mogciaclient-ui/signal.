@@ -7,12 +7,12 @@ import { accountPlatform, directInstagram, platformNames, type SocialPlatform } 
 import {platformLimitKeys} from "../lib/account-capacity";
 type InstagramMethod = "instagram_login" | "facebook_login";
 function time(value?: string|null, empty = "未確認") { return value ? new Date(value).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : empty; }
-export default function AccountSettings({ accounts, workspaceName, selectedPlatform, demo, canConnect, busy, zernioReady, onImport, onSync, onVerify, onConnect, limits,limitError }: {
-  limits?:Record<string,number|null>;limitError?:string;accounts:Account[]; workspaceName:string; selectedPlatform:SocialPlatform; demo:boolean; canConnect:boolean; busy:boolean; zernioReady:boolean;
+export default function AccountSettings({ startAdding=false, accounts, workspaceName, selectedPlatform, demo, canConnect, busy, zernioReady, onImport, onSync, onVerify, onConnect, limits,limitError }: {
+  startAdding?:boolean;limits?:Record<string,number|null>;limitError?:string;accounts:Account[]; workspaceName:string; selectedPlatform:SocialPlatform; demo:boolean; canConnect:boolean; busy:boolean; zernioReady:boolean;
   onImport:()=>void; onSync:(id:string)=>void; onVerify:(id:string)=>void;
   onConnect:(platform:SocialPlatform,method?:InstagramMethod,accountId?:string,replace?:boolean)=>void;
 }) {
-  const [adding,setAdding]=useState<SocialPlatform|null>(null);
+  const [adding,setAdding]=useState<SocialPlatform|null>(startAdding?selectedPlatform:null);
   const [replaceId,setReplaceId]=useState<string|undefined>();
   const usage=accounts.filter(a=>!a.replacedBy),used=usage.filter(a=>accountPlatform(a)===selectedPlatform).length,limit=limits?.[platformLimitKeys[selectedPlatform]],total=limits?.sns_accounts;
   const full=(limit!==undefined&&limit!==null&&used>=limit)||(total!==undefined&&total!==null&&usage.length>=total);

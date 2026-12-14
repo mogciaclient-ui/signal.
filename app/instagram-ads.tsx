@@ -5,6 +5,7 @@ import { SignalLoader } from "../components/SignalLoader";
 import {useSearchParams} from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {notify} from "./toast";
+import AdsDelivery from './ads-delivery';
 import AdsLibrary from "./ads-library";
 import AdsPlanner from "./ads-planner";
 import {websiteSummary,websiteEventLabel,adNumber} from "../lib/ads-website-results";
@@ -25,15 +26,15 @@ const day = (offset = 0) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(
     new Date(Date.now() + offset * 86400000),
   );
-export default function InstagramAds({accountId,accountName='',canConnect=false,canEdit=false,plans=[]}:{accountId:string;accountName?:string;canConnect?:boolean;canEdit?:boolean;plans?:AdsPlan[];evidence?:import("../lib/model").Account["adsEvidence"]}){
- const query=useSearchParams();const [tab,setTab]=useState<'plan'|'list'|'report'>(query.has('adsConnection')||query.get('tab')==='report'?'report':query.get('tab')==='list'?'list':'plan');
+export default function InstagramAds({accountId,accountName='',canConnect=false,canEdit=false,plans=[],platform='instagram'}:{accountId:string;platform?:'instagram'|'facebook';accountName?:string;canConnect?:boolean;canEdit?:boolean;plans?:AdsPlan[];evidence?:import("../lib/model").Account["adsEvidence"]}){
+ const query=useSearchParams();const [tab,setTab]=useState<'plan'|'list'|'report'|'delivery'>(query.has('adsConnection')||query.get('tab')==='report'?'report':query.get('tab')==='list'?'list':query.get('tab')==='delivery'?'delivery':'plan');
  const [library,setLibrary]=useState(plans),[initial,setInitial]=useState<AdsPlan>(),[editorKey,setEditorKey]=useState(0);
  const open=(plan?:AdsPlan)=>{setInitial(plan);setEditorKey(n=>n+1);setTab('plan')};
  const saved=(plan:AdsPlan)=>setLibrary(old=>[plan,...old.filter(p=>p.id!==plan.id)]);
- return <><div className="tabs" role="tablist" aria-label="広告のメニュー">{[{key:'plan',label:'計画・制作'},{key:'list',label:'広告一覧'},{key:'report',label:'成果レポート'}].map(t=><button key={t.key} type="button" role="tab" aria-selected={tab===t.key} className={tab===t.key?'on':''} onClick={()=>setTab(t.key as typeof tab)}>{t.label}</button>)}</div><div hidden={tab!=='plan'}><AdsPlanner key={editorKey} accountId={accountId} accountName={accountName} initial={initial} canEdit={canEdit} onSaved={saved}/></div><div hidden={tab!=='list'}><AdsLibrary plans={library} onOpen={open} onNew={()=>open()} canEdit={canEdit}/></div><div hidden={tab!=='report'}><AdsReport accountId={accountId} canConnect={canConnect}/></div></>;
+ return <><div className="tabs" role="tablist" aria-label="広告のメニュー">{[{key:'delivery',label:'広告を配信'},{key:'plan',label:'計画・制作'},{key:'list',label:'広告一覧'},{key:'report',label:'成果レポート'}].map(t=><button key={t.key} type="button" role="tab" aria-selected={tab===t.key} className={tab===t.key?'on':''} onClick={()=>setTab(t.key as typeof tab)}>{t.label}</button>)}</div><div hidden={tab!=='delivery'}>{tab==='delivery'&&<AdsDelivery accountId={accountId} accountName={accountName} plans={library} canEdit={canEdit} onSaved={saved} onEdit={open} onReport={()=>setTab('report')}/>}</div><div hidden={tab!=='plan'}><AdsPlanner key={editorKey} accountId={accountId} accountName={accountName} platform={platform} initial={initial} canEdit={canEdit} onSaved={saved}/></div><div hidden={tab!=='list'}><AdsLibrary plans={library} onOpen={open} onNew={()=>open()} canEdit={canEdit}/></div><div hidden={tab!=='report'}><AdsReport accountId={accountId} canConnect={canConnect} platform={platform}/></div></>;
 }
 
-function AdsReport({ accountId,canConnect=false }: { accountId: string;canConnect?:boolean }) {
+function AdsReport({ accountId,canConnect=false,platform='instagram' }: { accountId: string;canConnect?:boolean;platform?:'instagram'|'facebook' }) {
   const query=useSearchParams();
   const result=query.get("adsConnection");
   const notified=useRef(false);
@@ -115,7 +116,7 @@ function AdsReport({ accountId,canConnect=false }: { accountId: string;canConnec
   }
   return (
     <section className="panel">
-      <div className={styles.reportHeader}><div className={styles.reportTitle}><Image src="/social/instagram.png" alt="" width={32} height={32} sizes="32px"/><div><h2>広告の成果レポート</h2><p>{accounts.length?'確認済みの広告アカウントから、期間を選んで表示':'広告アカウントを確認して、配信結果を表示'}</p></div></div><div className={styles.connectionActions}><button type="button" className="button primary" disabled={busy} onClick={connect}>{busy?<SignalLoader size="inline"/>:accounts.length?'接続状況を更新':'広告アカウントを確認'}</button>{canConnect&&<button type="button" className={styles.connectionLink} disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await request("ads-connect",{accountId});window.location.assign(result.authUrl)}catch(e){setError((e as Error).message);setBusy(false)}}}>接続を設定</button>}</div></div>
+      <div className={styles.reportHeader}><div className={styles.reportTitle}><Image src={`/social/${platform}.png`} alt="" width={32} height={32} sizes="32px"/><div><h2>広告の成果レポート</h2><p>{accounts.length?'確認済みの広告アカウントから、期間を選んで表示':'広告アカウントを確認して、配信結果を表示'}</p></div></div><div className={styles.connectionActions}><button type="button" className="button primary" disabled={busy} onClick={connect}>{busy?<SignalLoader size="inline"/>:accounts.length?'接続状況を更新':'広告アカウントを確認'}</button>{canConnect&&<button type="button" className={styles.connectionLink} disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const result=await request("ads-connect",{accountId});window.location.assign(result.authUrl)}catch(e){setError((e as Error).message);setBusy(false)}}}>接続を設定</button>}</div></div>
       {result&&result!=="connected"&&<p role="alert" className="alert error">{result==="cancelled"?"接続をキャンセルしました":result==="limited"?"権限が不足しているため接続を保存しませんでした。再接続してください":"接続を確認できませんでした。もう一度接続してください"}</p>}
       {error && (
         <p className="alert error" role="alert">
@@ -237,7 +238,7 @@ function AdsReport({ accountId,canConnect=false }: { accountId: string;canConnec
             </table>
           </div>
           {!rows.length && (
-            <p>指定期間に取得できるInstagram広告の成果はありません。</p>
+            <p>指定期間に取得できる広告の成果はありません。</p>
           )}
           {cursor && (
             <button

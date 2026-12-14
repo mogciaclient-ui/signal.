@@ -13,7 +13,7 @@ export function socialUrl(platform: SocialPlatform, href: string, accountId?: st
   if (!href.startsWith("/") || href.startsWith("//")) return href;
   const u = new URL(href, "https://signal.invalid");
   const route = socialRoute(u.pathname);
-  const page = ["/inbox","/ads"].includes(route.page) && platform !== "instagram" ? "/dashboard" : route.page;
+  const page = ((route.page === "/inbox" && platform !== "instagram") || (route.page === "/ads" && platform === "tiktok")) ? "/dashboard" : route.page;
   if (!["dashboard", "strategy", "studio", "inbox", "ads", "insight", "review", "settings"].includes(page.split("/")[1])) return href;
   if (accountId) u.searchParams.set("account", accountId);
   else u.searchParams.delete("account");

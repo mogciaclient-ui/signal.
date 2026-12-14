@@ -1,3 +1,4 @@
+import {localAdsPreview,localAdsPaths,overlayLocalAds} from './local-ads-preview';
 import {localCombinedReview,localCombinedReviewConfig} from "./local-combined-review";
 import {enrichLocalTikTok} from "./local-social-preview";
 import {addPostPlan} from "./quick-post-plan";
@@ -36,6 +37,7 @@ export async function localPreview(req: Request, fetcher: typeof fetch = fetch):
   const json = (body: unknown, status = 200) => Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
   if (!['localhost', '127.0.0.1'].includes(url.hostname) || req.headers.get('sec-fetch-site') === 'cross-site') return json({error: 'ローカルからのみ利用できます'}, 403);
   const path = url.pathname.slice('/api/'.length);
+  if(localAdsPaths.has(path))return localAdsPreview(req,fetcher);
   const localStrategy=req.method==='POST'&&['strategy','strategy/delete'].includes(path);
   const localPost=req.method==='POST'&&(path==='posts/plan'||path==='posts'||/^posts\/[a-f0-9-]{36}\/delete-draft$/.test(path));
   const localMutation=localStrategy||localPost;
@@ -92,6 +94,7 @@ export async function localPreview(req: Request, fetcher: typeof fetch = fetch):
       if(state.workspace&&Array.isArray(state.accounts)){
         if(localAI||['state','dashboard'].includes(path))await enrichLocalTikTok(state,fetcher);
         const overlayKey=overlayState(state,cookieValues.get('signal-preview-session')||'');
+        overlayLocalAds(state,cookieValues.get('signal-preview-session')||'');
         if(localAI||path==='ai/combined-review-config'){
           try{return json(localAI?await localCombinedReview(state,{subject:'local-preview',workspaceId:state.workspace.id,role:state.role},JSON.parse(body!)):localCombinedReviewConfig(state))}
           catch(e){return json({error:e instanceof AppError?e.message:'総合分析を完了できませんでした'},e instanceof AppError?e.status:502)}

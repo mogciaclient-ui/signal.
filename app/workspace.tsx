@@ -43,6 +43,7 @@ import TikTokSettings, {
 import { uploadVideo } from "./video-upload";
 import AccountSettings from "./account-settings";
 import AccountSwitcher from "./account-switcher";
+import AccountTabs from "./account-tabs";
 import {
   accountPlatform,
   publishingAvailable,
@@ -536,7 +537,7 @@ export default function Workspace() {
               onChange={switchAccount}
             />
             <nav aria-label="メインナビゲーション">
-              {nav.filter(([href]) => !["/inbox","/ads"].includes(href) || platform === "instagram").map(([href, icon, en, ja]) => (
+              {nav.filter(([href]) => href!=="/inbox"&&href!=="/ads" || href==="/inbox"&&platform==="instagram" || href==="/ads"&&["instagram","facebook"].includes(platform)).map(([href, icon, en, ja]) => (
                 <Link
                   key={href}
                   href={href}
@@ -665,6 +666,10 @@ export default function Workspace() {
             ) : null}
             </div>
           </header>
+          {data&&pathname!=="/operator"&&<AccountTabs accounts={data.accounts} platform={platform} value={accountId} busy={busy} onChange={switchAccount} onAdd={canConnect?()=>{
+            if(dirty&&!window.confirm("未保存の変更があります。変更を破棄して接続設定を開きますか？"))return;
+            setDirty(false);router.push(pageUrl('/settings?addAccount=1'));
+          }:undefined}/>}
           {pathname.startsWith("/studio")&&tabs}
           {reauthPath===rawPathname&&data&&<div className="alert" role="alert"><p>安全のため、この設定を変更する前に本人確認してください</p><button type="button" className="button primary" onClick={()=>setLogin(true)}>メール・パスワードでログインし直す</button><button type="button" className="text-button" onClick={()=>setReauthPath(null)}>閉じる</button></div>}
           {error && data && (
@@ -704,8 +709,8 @@ export default function Workspace() {
                 </>
               )}
               {pathname === "/ads" &&
-                (instagramContext && account ? (
-                  <InstagramAds accountName={account.username} canConnect={canConnect} canEdit={edit} plans={account.adsPlans||[]} evidence={account.adsEvidence}
+                (["instagram","facebook"].includes(platform) && account ? (
+                  <InstagramAds platform={platform as "instagram"|"facebook"} accountName={account.username} canConnect={canConnect} canEdit={edit} plans={account.adsPlans||[]} evidence={account.adsEvidence}
                     key={`${data.workspace.id}-${accountId}`}
                     accountId={accountId}
                   />
@@ -1249,7 +1254,8 @@ export default function Workspace() {
                   </details>
                   {data.access?.admin && !data.demo && <OperatorAssignments key={data.workspace.id} />}
                   <AccountSettings
-                    key={data.workspace.id}
+                    key={`${data.workspace.id}-${platform}-${query.get("addAccount")||""}`}
+                    startAdding={query.get("addAccount")==="1"}
                     workspaceName={data.workspace.name}
                     selectedPlatform={platform}
                     onConnect={(social, method, id, replace) => void connectSocial(social, method, id,replace)}
@@ -1779,7 +1785,7 @@ function Composer({
             onChange={(e) => void upload(e.target.files)}
           />
         </div>
-        {platform === "instagram" && format === "video" && placement !== "story" && <div className="reel-cover-picker"><label className="button primary small">{reelCover?'サムネイル画像を変更':'サムネイル画像を追加'}<input hidden type="file" accept="image/jpeg,image/png" disabled={uploading||busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setUploading(true);setError('');try{const form=new FormData();form.set('file',await prepareImage(file,true));form.set('accountId',accountId);const response=await fetch('/api/upload',{method:'POST',body:form});const value=await response.json();if(!response.ok)throw Error(value.error);setReelCover(value)}catch(error){setError((error as Error).message)}finally{setUploading(false)}}}/></label>{reelCover&&<><Image src={reelCover.url||`/api/media/${reelCover.id}`} alt="リールのサムネイル" width={90} height={120} unoptimized/><button type="button" className="button small" onClick={()=>setReelCover(undefined)} disabled={busy||uploading}>画像を外す</button></>}<small>画像だけでも保存できます。リールの公開には動画が必要です</small></div>}
+        {platform === "instagram" && format === "video" && placement !== "story" && <div className="reel-cover-picker"><label className="button primary small">{reelCover?'サムネイル画像を変更':'サムネイル画像を追加'}<input hidden type="file" accept="image/jpeg,image/png" disabled={uploading||busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setUploading(true);setError('');try{const form=new FormData();form.set('file',await prepareImage(file,true));form.set('accountId',accountId);form.set('placement','reel-cover');const response=await fetch('/api/upload',{method:'POST',body:form});const value=await response.json();if(!response.ok)throw Error(value.error);setReelCover(value)}catch(error){setError((error as Error).message)}finally{setUploading(false)}}}/></label>{reelCover&&<><Image src={reelCover.url||`/api/media/${reelCover.id}`} alt="リールのサムネイル" width={90} height={120} unoptimized/><button type="button" className="button small" onClick={()=>setReelCover(undefined)} disabled={busy||uploading}>画像を外す</button></>}<small>画像だけでも保存できます。リールの公開には動画が必要です</small></div>}
         <p className="note">
           {format === "video"
             ? "動画はMP4で保存します。プレビューで確認してから投稿してください。"

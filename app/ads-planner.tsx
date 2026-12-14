@@ -20,7 +20,7 @@ type Draft=Omit<AdsPlan,'id'|'updatedAt'|'cover'> & {id?:string;cover?:Media|nul
 const blankCopy=():AdCopy=>({primaryText:'',headline:'',description:'',cta:'詳しくはこちら',visualBrief:''});
 const fresh=():Draft=>{const now=new Date(),year=now.getFullYear(),month=now.getMonth();return {targeting:{regions:[],ages:[],interests:[]},revision:0,title:'',objective:'link_clicks',budgetType:'daily',budget:0,from:`${year}-${String(month+1).padStart(2,'0')}-01`,to:`${year}-${String(month+1).padStart(2,'0')}-${new Date(year,month+1,0).getDate()}`,cpcLow:100,cpcHigh:200,cvrLow:1,cvrHigh:3,audience:'',destination:'',notes:'',goal:{metric:'link_clicks',target:null,actual:null,actualSpend:null,checkedOn:''}}};
 const yen=(v:number)=>`¥${v.toLocaleString('ja-JP')}`;
-export default function AdsPlanner({accountId,initial,canEdit,onSaved,accountName}:{accountId:string;initial?:AdsPlan;canEdit:boolean;onSaved:(plan:AdsPlan)=>void;accountName:string}){
+export default function AdsPlanner({accountId,initial,canEdit,onSaved,accountName,platform='instagram'}:{accountId:string;platform?:'instagram'|'facebook';initial?:AdsPlan;canEdit:boolean;onSaved:(plan:AdsPlan)=>void;accountName:string}){
  const [draft,setDraft]=useState<Draft>(()=>initial||fresh()),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [aiBusy,setAiBusy]=useState(false),[uploading,setUploading]=useState(false);
  const budgetSummary=adBudget(draft),copy=draft.creative||blankCopy();
@@ -42,7 +42,7 @@ export default function AdsPlanner({accountId,initial,canEdit,onSaved,accountNam
  }
  async function upload(file:File|undefined){
   if(!file)return;setUploading(true);setError('');
-  try{const form=new FormData();form.set('file',await prepareImage(file));form.set('accountId',accountId);const r=await fetch('/api/upload',{method:'POST',body:form});const media=await r.json();if(!r.ok)throw Error(media.error);patch('cover',media)}
+  try{const form=new FormData();form.set('file',await prepareImage(file));form.set('accountId',accountId);const r=await fetch('/api/ads/upload',{method:'POST',body:form});const media=await r.json();if(!r.ok)throw Error(media.error);patch('cover',media)}
   catch(e){setError((e as Error).message)}finally{setUploading(false)}
  }
  return <section className="panel">
@@ -82,7 +82,7 @@ export default function AdsPlanner({accountId,initial,canEdit,onSaved,accountNam
      <label>メインテキスト<textarea rows={4} maxLength={3000} value={copy.primaryText} onChange={e=>copyPatch({primaryText:e.target.value})}/></label>
      <label>CTA<select value={copy.cta} onChange={e=>copyPatch({cta:e.target.value as AdCopy['cta']})}>{adCtas.map(c=><option key={c}>{c}</option>)}</select></label>
     </fieldset></div>
-   </div><div className={styles.adPreview} aria-label="広告プレビュー"><div className={styles.previewIdentity}><Image src="/social/instagram.png" alt="Instagram" width={32} height={32} sizes="32px"/><div><b>{accountName}</b><small>広告</small></div></div><div className={styles.previewMedia} style={{aspectRatio:draft.cover?.width&&draft.cover?.height?`${draft.cover.width} / ${draft.cover.height}`:'4 / 5'}}>{draft.cover?.url?<Image className={styles.previewImage} src={draft.cover.url} alt="広告の画像" width={draft.cover.width||600} height={draft.cover.height||600} sizes="(max-width: 800px) 100vw, 600px" unoptimized/>:<div className={styles.emptyCreative}>{copy.headline||'画像を追加すると、ここに表示されます'}</div>}</div><div className={styles.previewCopy}><strong>{copy.headline||draft.title||'広告の見出し'}</strong><p>{copy.primaryText||'AIで広告案を作るか、原稿を入力してください'}</p>{copy.cta!=='なし'&&<span>{copy.cta}</span>}</div></div></section>
+   </div><div className={styles.adPreview} aria-label="広告プレビュー"><div className={styles.previewIdentity}><Image src={`/social/${platform}.png`} alt={platform} width={32} height={32} sizes="32px"/><div><b>{accountName}</b><small>広告</small></div></div><div className={styles.previewMedia} style={{aspectRatio:draft.cover?.width&&draft.cover?.height?`${draft.cover.width} / ${draft.cover.height}`:'4 / 5'}}>{draft.cover?.url?<Image className={styles.previewImage} src={draft.cover.url} alt="広告の画像" width={draft.cover.width||600} height={draft.cover.height||600} sizes="(max-width: 800px) 100vw, 600px" unoptimized/>:<div className={styles.emptyCreative}>{copy.headline||'画像を追加すると、ここに表示されます'}</div>}</div><div className={styles.previewCopy}><strong>{copy.headline||draft.title||'広告の見出し'}</strong><p>{copy.primaryText||'AIで広告案を作るか、原稿を入力してください'}</p>{copy.cta!=='なし'&&<span>{copy.cta}</span>}</div></div></section>
    {error&&<p role="alert" className="alert error">{error}</p>}
    <div className={styles.save}>{canEdit?<><button className="button primary" disabled={busy||aiBusy||uploading||!valid}>{busy?<SignalLoader size="inline"/>:'計画を保存'}</button><button type="button" className="button primary" disabled={busy||aiBusy||uploading||!valid||!draft.title.trim()} onClick={()=>void createAd()}><AIRobotIcon/>{aiBusy?<><SignalLoader size="inline"/>広告案を作成中</>:'AIで広告案を作る'}</button><AIRemaining/></>:<p className={styles.note}>計画の保存は運営・担当者が行えます</p>}</div>
   </form>

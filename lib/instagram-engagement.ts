@@ -289,7 +289,7 @@ export async function replyComment(
 }
 async function adConnection(actor: Actor, svc: EngagementServices, id: unknown) {
   return svc.store(actor, false, async (s) => {
-    const target=s.accounts.find(a=>a.id===id&&!a.replacedBy&&accountPlatform(a)==="instagram"&&a.status==="connected");
+    const target=s.accounts.find(a=>a.id===id&&!a.replacedBy&&["instagram","facebook"].includes(accountPlatform(a))&&a.status==="connected");
     if(!target)throw new AppError(404,"接続中のInstagramを選択してください");
     const a = target.adsConnection ? {...target,zernio:{accountId:target.adsConnection.accountId,profileId:target.adsConnection.profileId}} : s.accounts.find(
       (a) =>
@@ -350,6 +350,7 @@ export async function adReport(
   input: Record<string, unknown>,
   svc = services,
 ) {
+  const platform=await svc.store(actor,false,s=>accountPlatform(s.accounts.find(x=>x.id===input.accountId)));
   const a = await adConnection(actor, svc, input.accountId);
   const selected = (await ads(actor, a, svc)).find(
     (x) => x.id === input.adAccountId,
@@ -365,7 +366,7 @@ export async function adReport(
     actionBreakdowns: "action_type",
     breakdowns: "publisher_platform",
     filtering: JSON.stringify([
-      { field: "publisher_platform", operator: "IN", value: ["instagram"] },
+      { field: "publisher_platform", operator: "IN", value: [platform] },
     ]),
     fromDate: range.from,
     toDate: range.to,
@@ -382,12 +383,12 @@ export async function adReport(
   if (!Array.isArray(r.data))
     throw new AppError(502, "広告成果を取得できませんでした。");
   const rows = r.data
-    .filter((row) => row.publisher_platform === "instagram")
+    .filter((row) => row.publisher_platform === platform)
     .map((row) => {
       const result: AdRow = {
         campaign_id: String(row.campaign_id),
         campaign_name: String(row.campaign_name || "名称未設定"),
-        publisher_platform: "instagram",
+        publisher_platform: platform,
         website: websiteResults(row),
       };
       for (const key of [
@@ -415,6 +416,6 @@ export async function adReport(
     nextCursor: r.paging?.after || undefined,
     range,
     scope:
-      "この広告アカウントのInstagram配信分（他のInstagramアカウントの広告を含む場合があります）",
+      `この広告アカウントの${platform==="facebook"?"Facebook":"Instagram"}配信分`,
   };
 }
