@@ -161,3 +161,11 @@ test('adding a second Instagram never replaces the first and callbacks cannot ch
 });
 
 test("self-service editor can connect a company SNS",async()=>{const f=fixture();const result=await startSocialConnect({...f.actor,subject:"editor"},"facebook","https://signal-tool.com",f.svc);assert.ok(result.authUrl.startsWith("https://zernio.com/"));});
+
+test('first-time company profile creation is available to editors and approvers but not viewers',async()=>{
+ for(const role of ['editor','approver','viewer'] as const){
+  const actor:Actor={subject:role,role,workspaceId:crypto.randomUUID()};let writes=0;const id='a'.repeat(24),externalId=`signal:${actor.workspaceId}`;
+  const api:ZernioPlatformAPI=(async(_route,body)=>{if(body){writes++;return {profile:{_id:id,externalId}}}return {profiles:[]}}) as ZernioPlatformAPI;
+  if(role==='viewer'){await assert.rejects(profileForWorkspace(actor,true,api),/権限/);assert.equal(writes,0)}else{assert.equal(await profileForWorkspace(actor,true,api),id);assert.equal(writes,1)}
+ }
+});
