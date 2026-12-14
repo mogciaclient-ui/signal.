@@ -233,7 +233,7 @@ function validCarry(state:State,accountId:string|undefined,target:string,value:u
  const source=sourcePlan?.slots.find(s=>s.id===v.slotId);
  if(sourcePlan?.deletedAt){const kept=plansForAccount(state,accountId).find(p=>p.month===target)?.slots.some(s=>s.carryFrom?.month===v.month&&s.carryFrom.slotId===v.slotId);if(kept)return true;throw new AppError(400,"削除した計画の投稿枠は新しく引き継げません");}
  if(!source)throw new AppError(400,"持ち越す投稿枠を確認してください");
- if(relatedPost(state.posts,v.month,source,plansForAccount(state,accountId))?.status?.match(/^(published|scheduled|publishing|pending_approval)$/))throw new AppError(409,"この投稿枠は公開・予約・承認依頼済みです");
+ if(relatedPost(state.posts,v.month,source,plansForAccount(state,accountId))?.status?.match(/^(published|scheduled|publishing|pending_approval)$/))throw new AppError(409,"この投稿枠は公開・予約済みです");
  if(plansForAccount(state,accountId).filter(p=>p.month!==target).some(p=>p.slots.some(s=>s.carryFrom?.month===v.month&&s.carryFrom?.slotId===v.slotId)))throw new AppError(409,"この投稿枠は別の月へ引き継ぎ済みです");
  return true;
 }

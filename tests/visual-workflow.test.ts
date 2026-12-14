@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {brandColors,colorCode,defaultDesign,validateDesign} from "../lib/brand-design";
 import {saveProfile,blankProfile} from "../lib/business-profile";
 import {saveCampaign,expandCampaign} from "../lib/campaigns";
-import {reviewDirection} from "../lib/creative-direction";
 import {saveDraft} from "../lib/workflow";
 import {deleteDraft} from "../lib/delete-draft";
 import {saveStrategy,blankStrategy} from "../lib/strategy";
@@ -22,9 +21,7 @@ test("Named colors and design settings are saved, validated, and inherited into 
  assert.throws(()=>validateDesign({...defaultDesign(),showBody:"false"}),/デザイン/);
  const base={revision:0,month:"2099-03",sourceAccountId:account.id,title:"紹介",objective:"認知",audience:"地域の人",facts:"事実",cta:"HP",tone:"丁寧",outline:"紹介から案内へ",targets:[{accountId:account.id,format:"image"}]};
  const c=saveCampaign(state,owner,base);assert.deepEqual(c.design?.colors,profile.colors);
- assert.throws(()=>reviewDirection(c,owner,c.revision,"submit"),/参考画像/);
  const image=ref(),saved=saveCampaign(state,owner,{...c,referenceImage:image,design:{...defaultDesign(profile.colors),layout:"photo",showHeadline:false,showBody:false}});
- reviewDirection(saved,owner,saved.revision,"submit");reviewDirection(saved,owner,saved.revision,"approve");
  const result=await expandCampaign(owner,{id:saved.id,revision:saved.revision,accountId:account.id},{store:store(state),generate:async()=>({result:{draft:{caption:"原稿",slides:[{headline:"見出し",body:"本文",imagePrompt:"写真"}]}}}) as never});
  assert.equal(result.post.studioDraft?.design?.showHeadline,false);assert.equal(result.post.studioDraft?.design?.showBody,false);assert.equal(result.post.studioDraft?.slides[0].background?.path,image.path);
  const edited=saveDraft(state,owner,result.post,result.post.version);assert.deepEqual(edited.studioDraft?.design,saved.design);

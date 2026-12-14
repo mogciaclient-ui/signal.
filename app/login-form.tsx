@@ -44,7 +44,7 @@ export default function Login({
       <section className="login-intro" aria-label="Signalについて">
         <h1>Today<span>.</span></h1>
         <h2>今日やることから、はじめよう</h2>
-        <p>承認待ち、投稿の予定、伸び始めた投稿<br />ログインすると、まず今日の一手が見えます</p>
+        <p>下書き、投稿の予定、伸び始めた投稿<br />ログインすると、まず今日の一手が見えます</p>
       </section>
       <section className="login-card" aria-label="ログイン">
         <div className="login-panel">

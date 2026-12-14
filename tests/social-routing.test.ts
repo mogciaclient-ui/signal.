@@ -54,3 +54,5 @@ test("ads has its own route and legacy URLs preserve query parameters",()=>{
  assert.equal(socialUrl('instagram','/insight/ads?adsConnection=connected','ig1'),'/instagram/ads?adsConnection=connected&account=ig1');
  assert.equal(socialUrl('tiktok','/instagram/ads'),'/tiktok/dashboard');
 });
+
+test('old approval links resolve to the post list for every SNS',()=>{for(const platform of ['instagram','facebook','tiktok'] as const){assert.deepEqual(socialRoute(`/${platform}/studio/approvals`),{platform,page:'/studio/posts'});assert.equal(socialUrl(platform,'/studio/approvals'),`/${platform}/studio/posts`)}});

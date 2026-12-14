@@ -59,7 +59,7 @@ export function holdPreviousReservations(state:State,contract:Contract|null){
   if(!['scheduled','publishing'].includes(post.status)||post.contractEpoch===contract.publication_epoch)continue;
   const uncertain=Boolean(post.publishRequestedAt||post.zernioPostId||post.externalId);
   post.status=uncertain?'failed':'draft';post.approvedVersion=null;post.leaseUntil=null;post.scheduledAt=null;post.version++;
-  post.lastError=uncertain?'契約の変更前に公開処理が始まっています SNS側の公開結果を照合してください':'契約が停止・変更されたため予約を保留しました 内容を確認して再承認・再予約してください';
+  post.lastError=uncertain?'契約の変更前に公開処理が始まっています SNS側の公開結果を照合してください':'契約が停止・変更されたため予約を保留しました 内容を確認して再予約してください';
  }
 }
 export function stampReservations(before:State,state:State,contract:Contract|null,system=false){

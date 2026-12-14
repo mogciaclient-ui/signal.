@@ -162,7 +162,7 @@ test("Facebook and TikTok use their own publishing path and require valid post c
       format: "image",
     });
     assert.throws(
-      () => transition(s, actor, post.id, "submit", post.version),
+      () => transition(s, actor, post.id, "schedule", post.version),
       account.platform === "tiktok" ? /TikTok/ : /画像/,
     );
     assert.equal(post.status, "draft");

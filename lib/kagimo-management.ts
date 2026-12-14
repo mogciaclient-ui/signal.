@@ -34,7 +34,7 @@ export function managementWorkspaceSummary(
   return {
     id: workspace.id,
     name: workspace.name,
-    approvalRequired: workspace.approvalRequired,
+    approvalRequired: false,
     operators: operators.map((o) => ({
       name: o.name,
       role: "operator" as const,
@@ -178,7 +178,7 @@ export async function readManagementOrganizations(
             {
               id: w.id,
               name: w.name,
-              approvalRequired: w.approval_required,
+              approvalRequired: false,
               strategies: w.strategies,
             },
             accounts,

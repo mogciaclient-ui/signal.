@@ -12,7 +12,6 @@ import {
 import { seed, DEMO_WORKSPACE } from "../lib/seed";
 import { Actor, assertRole } from "../lib/model";
 import { saveDraft, transition } from "../lib/workflow";
-import { runPublish } from "../lib/jobs";
 const owner: Actor = {
   subject: "owner-user-0000000000000001",
   workspaceId: DEMO_WORKSPACE,
@@ -272,65 +271,7 @@ test("Data API roles cannot read or update operators, announcements, or assignme
     await db.close();
   }
 });
-test("Operator-created drafts always require customer approval, including workspaces with optional approvals", async () => {
-  const s = seed();
-  s.workspace.approvalRequired = false;
-  const op: Actor = { ...owner, subject: operatorUid, role: "operator" };
-  let p = saveDraft(s, op, {
-    accountId: s.accounts[0].id,
-    title: "運営作成",
-    caption: "確認用",
-    format: "image",
-    media: [
-      {
-        id: crypto.randomUUID(),
-        path: `workspaces/${owner.workspaceId}/test.jpg`,
-        mime: "image/jpeg",
-        width: 1080,
-        height: 1080,
-      },
-    ],
-    scheduledAt: new Date(Date.now() + 3600000).toISOString(),
-  });
-  assert.equal(p.operatorApprovalRequired, true);
-  for (const action of ["schedule", "approve", "reject", "retry", "cancel"])
-    assert.throws(
-      () => transition(s, op, p.id, action, p.version, "理由"),
-      /お客さん側/,
-    );
-  assert.throws(() => assertRole(op, ["owner"]));
-  transition(s, op, p.id, "submit", p.version);
-  transition(s, owner, p.id, "reject", p.version, "修正してください");
-  p = saveDraft(s, op, { ...p, caption: "修正後" }, p.version);
-  transition(s, op, p.id, "submit", p.version, "依頼された内容を修正しました");
-  transition(s, owner, p.id, "approve", p.version);
-  assert.equal(p.status, "scheduled");
-  assert.throws(() => saveDraft(s, op, { ...p }, p.version));
-  assert.throws(() => transition(s, op, p.id, "cancel", p.version));
-  p.status = "draft";
-  assert.throws(
-    () => transition(s, owner, p.id, "schedule", p.version),
-    /承認が必要/,
-  );
-  p.status = "scheduled";
-  p.approvedVersion = null;
-  p.scheduledAt = new Date(Date.now() - 1000).toISOString();
-  const store = (async (
-    _a: Actor,
-    _w: boolean,
-    fn: (state: import("../lib/model").State) => unknown,
-  ) => fn(s)) as unknown as typeof import("../lib/store").withState;
-  await assert.rejects(
-    runPublish(owner, p.id, {
-      store,
-      adapter: {} as never,
-      checkLimit: async () => {
-        throw new Error("must not publish");
-      },
-    }),
-    /再承認/,
-  );
-});
+test("operators schedule, edit and cancel company posts without customer approval",()=>{const s=seed(),op:Actor={...owner,subject:operatorUid,role:'operator'},base=s.posts.find(p=>p.status==='draft')!;let p=saveDraft(s,op,{accountId:base.accountId,media:base.media,scheduledAt:new Date(Date.now()+3600000).toISOString()});transition(s,op,p.id,'schedule',p.version);assert.equal(p.status,'scheduled');p=saveDraft(s,op,{...p,caption:'編集'},p.version);assert.equal(p.status,'draft');transition(s,op,p.id,'schedule',p.version);transition(s,op,p.id,'cancel',p.version);assert.equal(p.status,'draft');assert.throws(()=>assertRole(op,['owner']))});
 
 test("Demo access and notice reads do not initialize a production database connection", async () => {
   const previous = process.env.SIGNAL_DEMO;

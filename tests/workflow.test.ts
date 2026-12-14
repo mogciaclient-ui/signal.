@@ -10,59 +10,12 @@ const actor = (role: Actor["role"]): Actor => ({
   workspaceId: DEMO_WORKSPACE,
   role,
 });
-test("approval -> scheduling -> editing invalidates approval and cancels old schedule", () => {
-  const s = seed();
-  const p = s.posts.find((p) => p.status === "pending_approval")!;
-  transition(s, actor("approver"), p.id, "approve", 1);
-  assert.equal(p.status, "scheduled");
-  assert.equal(p.approvedVersion, 1);
-  const edited = saveDraft(
-    s,
-    actor("editor"),
-    { ...p, caption: "変更した内容" },
-    1,
-  );
-  assert.equal(edited.status, "draft");
-  assert.equal(edited.approvedVersion, null);
-  assert.equal(edited.version, 2);
-  assert.equal(s.events.at(-1)?.kind, "approval_invalidated");
-  assert.throws(
-    () => transition(s, actor("approver"), p.id, "approve", 1),
-    /更新/,
-  );
-});
-test("viewer and editor cannot bypass server approval checks", () => {
-  const s = seed();
-  const p = s.posts.find((p) => p.status === "draft")!;
-  assert.throws(
-    () => saveDraft(s, actor("viewer"), p, p.version),
-    (e: unknown) => e instanceof AppError && e.status === 403,
-  );
-  assert.throws(
-    () => transition(s, actor("editor"), p.id, "schedule", p.version),
-    /承認/,
-  );
-  assert.throws(
-    () => transition(s, actor("editor"), s.posts[1].id, "approve", 1),
-    /権限/,
-  );
-});
-test("rejection requires a reason; past schedules cannot be approved", () => {
-  const s = seed();
-  const p = s.posts[1];
-  assert.throws(
-    () => transition(s, actor("approver"), p.id, "reject", 1, ""),
-    /理由/,
-  );
-  transition(s, actor("approver"), p.id, "reject", 1, "画像を変更してください");
-  assert.equal(p.status, "rejected");
-  p.status = "pending_approval";
-  p.scheduledAt = "2020-01-01T00:00:00Z";
-  assert.throws(
-    () => transition(s, actor("approver"), p.id, "approve", 1),
-    /未来/,
-  );
-});
+test("scheduling requires no approval and editing cancels the old reservation",()=>{const s=seed(),p=s.posts.find(p=>p.status==='draft')!;p.scheduledAt='2099-01-01T12:00:00Z';transition(s,actor('editor'),p.id,'schedule',p.version);assert.equal(p.status,'scheduled');const updated=saveDraft(s,actor('editor'),{...p,caption:'変更'},p.version);assert.equal(updated.status,'draft');assert.equal(updated.approvedVersion,null);assert.equal(s.events.at(-1)?.kind,'saved');assert.throws(()=>transition(s,actor('editor'),updated.id,'schedule',updated.version-1),/更新/)});
+
+test("viewers cannot save or schedule and removed approval actions never publish",()=>{const s=seed(),p=s.posts.find(p=>p.status==='draft')!;assert.throws(()=>saveDraft(s,actor('viewer'),p,p.version),AppError);assert.throws(()=>transition(s,actor('viewer'),p.id,'schedule',p.version),/権限/);for(const action of ['submit','approve','reject'])assert.throws(()=>transition(s,actor('admin'),p.id,action,p.version),e=>e instanceof AppError&&e.status===410);assert.equal(p.status,'draft')});
+
+test("past schedules cannot be published without approval either",()=>{const s=seed(),p=s.posts.find(p=>p.status==='draft')!;p.scheduledAt='2020-01-01T00:00:00Z';assert.throws(()=>transition(s,actor('editor'),p.id,'schedule',p.version),/未来/)});
+
 test("ambiguous publishing result cannot be edited or retried", () => {
   const s = seed();
   const p = s.posts.find((p) => p.status === "failed")!;
@@ -96,7 +49,7 @@ test("cross-workspace media and invalid carousel are rejected", () => {
     format: "carousel",
     media: [],
   });
-  assert.throws(() => transition(s, actor("owner"), p.id, "submit", 1), /2枚/);
+  assert.throws(() => transition(s, actor("owner"), p.id, "schedule", 1), /2枚/);
 });
 test("daily metric retries overwrite rather than double count; unavailable remains null", () => {
   const s = seed();
@@ -127,19 +80,8 @@ test('draft theme is saved with a server-owned classification revision and prese
  assert.throws(()=>saveDraft(s,a,{...changed,topic:'あ'.repeat(81)},changed.version));
 });
 
-test('only management can waive required approval per post; optional posts schedule directly',()=>{
- const s=seed(),base=s.posts.find(p=>p.status==='draft')!;
- const input={...base,scheduledAt:'2099-01-01T12:00:00Z',approvalRequired:false};
- assert.throws(()=>saveDraft(s,actor('editor'),input,base.version),/承認設定/);
- const direct=saveDraft(s,actor('operator'),input,base.version);
- assert.equal(direct.approvalRequired,false);
- transition(s,actor('operator'),direct.id,'schedule',direct.version);
- assert.equal(direct.status,'scheduled');
- const revised=saveDraft(s,actor('admin'),{...direct,approvalRequired:true},direct.version);
- assert.equal(revised.approvalRequired,true);
- assert.throws(()=>transition(s,actor('operator'),revised.id,'schedule',revised.version),/承認/);
- assert.throws(()=>saveDraft(s,actor('editor'),{...revised,approvalRequired:false},revised.version),/承認設定/);
-});
+test('legacy approval flags cannot force a review gate',()=>{const s=seed(),base=s.posts.find(p=>p.status==='draft')!;for(const role of ['editor','operator','approver'] as const){const p=saveDraft(s,actor(role),{accountId:base.accountId,media:base.media,scheduledAt:'2099-01-01T12:00:00Z',approvalRequired:true,operatorApprovalRequired:true});assert.equal(p.approvalRequired,undefined);assert.equal(p.operatorApprovalRequired,undefined);transition(s,actor(role),p.id,'schedule',p.version);assert.equal(p.status,'scheduled')}});
+
 test('caption accepts five hashtags and rejects six on save',()=>{
  const s=seed(),base=s.posts.find(p=>p.status==='draft')!;
  const post=saveDraft(s,actor('editor'),{...base,caption:'#a #b #c #d #e'},base.version);
@@ -153,8 +95,8 @@ test("company approvers can create and edit content without changing approval po
  assert.equal(created.status,'draft');
  const edited=saveDraft(s,a,{...created,title:'自社で編集'},created.version);
  assert.equal(edited.title,'自社で編集');
- assert.throws(()=>setApprovalPolicy(s,a,false),/権限/);
- assert.throws(()=>saveDraft(s,a,{...edited,approvalRequired:false},edited.version),/承認設定/);
+ assert.throws(()=>setApprovalPolicy(s,a,false),/終了/);
+
  assert.throws(()=>saveDraft(s,actor('viewer'),{...edited,title:'閲覧者から変更'},edited.version),/権限/);
 });
 
@@ -165,4 +107,10 @@ test('reel cover saves independently of video and rejects foreign media',()=>{
  assert.equal(p.reelCover?.path,cover.path);assert.equal(p.media.length,0);
  assert.throws(()=>saveDraft(s,a,{accountId:account.id,format:'video',media:[],reelCover:{...cover,path:`workspaces/${crypto.randomUUID()}/${cover.id}.jpg`}}),/サムネイル/);
  const updated=saveDraft(s,a,{...p,reelCover:undefined},p.version);assert.equal(updated.reelCover,undefined);
+});
+
+test('legacy pending and rejected posts become drafts without enqueuing publication',async()=>{
+ const {retirePostApprovals}=await import('../lib/post-approval');const s=seed();const pending=s.posts.find(p=>p.status==='pending_approval')!;pending.approvalRequired=true;pending.operatorApprovalRequired=true;const scheduled=s.posts.find(p=>p.status==='scheduled')!;const at=scheduled.scheduledAt;
+ retirePostApprovals(s);assert.equal(pending.status,'draft');assert.equal(pending.scheduledAt,null);assert.equal(pending.approvalRequired,undefined);assert.equal(pending.operatorApprovalRequired,undefined);assert.equal(s.workspace.approvalRequired,false);assert.equal(scheduled.status,'scheduled');assert.equal(scheduled.scheduledAt,at);
+ const snapshot=JSON.stringify(s);retirePostApprovals(s);assert.equal(JSON.stringify(s),snapshot);
 });

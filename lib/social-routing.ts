@@ -5,9 +5,9 @@ export function socialRoute(path: string): { platform?: SocialPlatform; page: st
   const [first, ...rest] = path.replace(/^\//, "").split("/");
   if (platforms.includes(first as SocialPlatform)) {
     const page = rest.join("/");
-    return { platform: first as SocialPlatform, page: page === "insight/ads" ? "/ads" : page === "strategy/profile" ? "/settings/profile" : page === "studio/campaigns" ? "/strategy/briefs" : page === "studio/comments" ? "/inbox" : page ? `/${page}` : "/dashboard" };
+    return { platform: first as SocialPlatform, page: page === "studio/approvals" ? "/studio/posts" : page === "insight/ads" ? "/ads" : page === "strategy/profile" ? "/settings/profile" : page === "studio/campaigns" ? "/strategy/briefs" : page === "studio/comments" ? "/inbox" : page ? `/${page}` : "/dashboard" };
   }
-  return { page: path === "/insight/ads" ? "/ads" : path === "/strategy/profile" ? "/settings/profile" : path === "/studio/campaigns" ? "/strategy/briefs" : path === "/studio/comments" ? "/inbox" : path };
+  return { page: path === "/studio/approvals" ? "/studio/posts" : path === "/insight/ads" ? "/ads" : path === "/strategy/profile" ? "/settings/profile" : path === "/studio/campaigns" ? "/strategy/briefs" : path === "/studio/comments" ? "/inbox" : path };
 }
 export function socialUrl(platform: SocialPlatform, href: string, accountId?: string): string {
   if (!href.startsWith("/") || href.startsWith("//")) return href;

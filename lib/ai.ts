@@ -3,7 +3,6 @@ import {assertWorkspaceContract} from './kagimo-contract';
 import { classificationEvidence } from "./post-classification";
 import { editorialSlots, relatedPost } from "./editorial-plan";
 import { profileContext } from "./business-profile";
-import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
 import { reviewActions } from "./review-handoff";
 import { selectionReady } from "./strategy-selections";
@@ -291,7 +290,6 @@ export async function generateAI(
         },
       ];
     }
-    if (campaign) assertDirectionApproved(campaign);
     const editorial=input.operation === "strategy" ? editorialSlots({...p,slots:p.slots.filter(slot=>slot.eventId||slot.carryFrom||slot.sourcePostId||slot.basis==="manual")},undefined,platform,plansForAccount(s,input.accountId),s.posts.filter(post=>post.accountId===input.accountId)) : [];
     const openCount=editorial.filter(slot=>!slot.eventId&&!slot.carryFrom&&!slot.sourcePostId&&slot.basis!=="manual").length;
     const ideaCount=Math.min(12,input.operation === "strategy" ? openCount : p.monthlyPosts);
@@ -500,8 +498,7 @@ export async function generateAI(
       if (input.campaignId) {
         const current = (s.workspace.strategies || []).flatMap(p=>p.campaigns || []).find(c=>c.id===input.campaignId);
         if (!current || current.revision !== claim.campaignRevision) throw new AppError(409,"生成中に制作ラフが更新されました。方向性を確認して、もう一度生成してください。");
-        assertDirectionApproved(current);
-      }
+          }
       Object.assign(request, {
         status: "success",
         actualUsd: actual,

@@ -1,7 +1,6 @@
 import {defaultDesign,validateDesign} from "./brand-design";
 import {assertMediaAvailable} from "./media-policy";
 import { profileSnapshot } from "./business-profile";
-import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
 import { Actor, AppError, Campaign, State } from "./model";
 import { accountPlatform, findAccountPlan } from "./accounts";
@@ -139,7 +138,6 @@ export async function expandCampaign(
     const existing = s.posts.find(
       (p) => !p.deletedAt && p.campaignId === c.id && p.accountId === target.accountId,
     );
-    if (!existing) assertDirectionApproved(c);
     return { c: structuredClone(c), target, existing };
   });
   // A retry never overwrites an edited, approved, or published child.
@@ -178,7 +176,6 @@ export async function expandCampaign(
       )
     )
       throw new AppError(409, "展開先が切断されました。");
-    assertDirectionApproved(current);
     const existing = s.posts.find(
       (p) => !p.deletedAt && p.campaignId === c.id && p.accountId === target.accountId,
     );

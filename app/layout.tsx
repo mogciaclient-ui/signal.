@@ -4,7 +4,7 @@ import WorkspaceHost from "./workspace-host";
 import ToastCenter from "./toast";
 export const metadata: Metadata = {
   title: "Signal. — Instagram運用ワークスペース",
-  description: "投稿・承認・予約・分析を、ひとつの流れに。",
+  description: "投稿・予約・分析を、ひとつの流れに。",
   icons: { icon: "/signal-mark.svg" },
 };
 export default function Layout({ children }: { children: React.ReactNode }) {

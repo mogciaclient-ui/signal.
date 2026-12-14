@@ -1,9 +1,6 @@
-import {requiresPostApproval} from "./post-approval";
 import {plannedPublishAt} from "./planned-publishing";
 import {validateDesign} from "./brand-design";
 import {assertMediaAvailable} from "./media-policy";
-import {postNeedsRevision} from "./review-flow";
-import { assertDirectionApproved } from "./creative-direction";
 import { assertContentEditor } from "./model";
 import { validateTikTok } from "./zernio-publish";
 import {
@@ -16,7 +13,6 @@ import {
   AppError,
   State,
   Post,
-  assertRole,
   event,
   getPost,
 } from "./model";
@@ -29,15 +25,6 @@ export function saveDraft(
 ) {
   assertContentEditor(actor);
   const old = input.id ? getPost(state, input.id) : null;
-  if (
-    actor.role === "operator" &&
-    old &&
-    !["draft", "rejected", "pending_approval"].includes(old.status)
-  )
-    throw new AppError(
-      403,
-      "運営担当は下書き・承認待ち・修正依頼の投稿だけ編集できます。",
-    );
   if (
     old &&
     !["draft", "rejected", "pending_approval", "scheduled", "failed"].includes(
@@ -175,25 +162,18 @@ export function saveDraft(
     const topic=input.topic.trim();
     if(topic!==(classification?.topic||""))classification={topic,purpose:classification?.purpose||"",source:"manual",revision:(classification?.revision||0)+1,at:new Date().toISOString()};
   }
-  if(input.approvalRequired!==undefined&&typeof input.approvalRequired!=="boolean")throw new AppError(400,"承認設定を確認してください");
-  const mayManageApproval=["admin","operator"].includes(actor.role);
-  const approvalRequired=input.approvalRequired??old?.approvalRequired;
-  if(!mayManageApproval&&input.approvalRequired===false&&requiresPostApproval(state,old||{}))throw new AppError(403,"承認設定の変更は運営・担当者が行えます");
   const post: Post = {
     ...(old?.calendarRequestId?{calendarRequestId:old.calendarRequestId}:{}),
     calendarOnly:false,
     ...(planRef ? {planRef} : {}),
     ...(classification ? {classification} : {}),
-    ...(approvalRequired!==undefined?{approvalRequired}:{}),
+
     id: old?.id || crypto.randomUUID(),
     accountId: accountId!,
     title: String(input.title || "").slice(0, 100),
     caption,
     ...(videoScript !== undefined ? { videoScript } : {}),
     ...(studioDraft ? { studioDraft } : {}),
-    ...(actor.role === "operator" || old?.operatorApprovalRequired
-      ? { operatorApprovalRequired: true }
-      : {}),
     ...(old?.campaignId ? { campaignId: old.campaignId } : {}),
     format,
     ...(placement ? { placement } : {}),
@@ -225,10 +205,8 @@ export function saveDraft(
     state,
     post,
     actor,
-    old?.approvedVersion ? "approval_invalidated" : "saved",
-    old?.approvedVersion
-      ? "承認後に内容が変更されたため、再承認が必要です。"
-      : "下書きを保存しました。",
+    "saved",
+    "下書きを保存しました。",
   );
   return post;
 }
@@ -242,64 +220,22 @@ export function transition(
 ) {
   if(typeof message!=="string"||message.length>1000)throw new AppError(400,"確認メモは1000文字以内で入力してください");
   const post = getPost(state, id);
-  if (actor.role === "operator" && action !== "submit" && !(action === "schedule" && post.approvalRequired === false))
-    throw new AppError(
-      403,
-      "運営担当は承認依頼まで行えます。承認・予約・公開はお客さん側で操作してください。",
-    );
+  if(['submit','approve','reject'].includes(action))throw new AppError(410,'承認機能は終了しました。下書きを保存して予約・公開してください。');
   if (post.version !== version)
     throw new AppError(
       409,
       "投稿内容が更新されています。再読み込みしてください。",
     );
   if (
-    ["submit", "approve", "schedule", "retry"].includes(action) &&
+    ["schedule", "retry"].includes(action) &&
     !publishingAvailable(state.accounts.find((a) => a.id === post.accountId))
   )
     throw new AppError(
       409,
       "このSNSの投稿連携は準備中です。下書き保存をご利用ください。",
     );
-  if (post.campaignId && ["submit","approve","schedule"].includes(action)) {
-    const campaign = (state.workspace.strategies || []).flatMap(p=>p.campaigns || []).find(c=>c.id===post.campaignId);
-    if (!campaign) throw new AppError(409,"制作ラフを確認してください。");
-    assertDirectionApproved(campaign);
-  }
-  if (action === "submit") {
+  if (action === "schedule") {
     assertContentEditor(actor);
-    if (!["draft", "rejected"].includes(post.status))
-      throw new AppError(409, "この投稿は承認依頼できません。");
-    validatePublish(
-      post,
-      state.accounts.find((a) => a.id === post.accountId),
-    );
-    if(postNeedsRevision(state,post.id)&&!message.trim())throw new AppError(400,"修正した内容を入力してから再提出してください");
-    post.status = "pending_approval";
-  } else if (action === "reject") {
-    assertRole(actor, ["owner", "approver"]);
-    if (post.status !== "pending_approval" || !message.trim())
-      throw new AppError(
-        400,
-        "承認待ちの投稿に差し戻し理由を入力してください。",
-      );
-    post.status = "rejected";
-    post.approvedVersion = null;
-  } else if (action === "approve") {
-    assertRole(actor, ["owner", "approver"]);
-    if (post.status !== "pending_approval")
-      throw new AppError(409, "承認待ちの投稿を選択してください。");
-    validatePublish(
-      post,
-      state.accounts.find((a) => a.id === post.accountId),
-    );
-    if(!post.scheduledAt)post.scheduledAt=plannedPublishAt(state,post);
-    future(post);
-    post.approvedVersion = post.version;
-    post.status = "scheduled";
-  } else if (action === "schedule") {
-    assertContentEditor(actor);
-    if (requiresPostApproval(state,post))
-      throw new AppError(403, "このワークスペースは承認が必要です。");
     if (!["draft", "rejected"].includes(post.status))
       throw new AppError(409, "下書きの投稿を選択してください。");
     validatePublish(
@@ -320,7 +256,7 @@ export function transition(
     if (post.zernioPostId)
       throw new AppError(
         409,
-        "公開に失敗した内容を編集して、再承認・再予約してください。",
+        "公開に失敗した内容を編集して、再予約してください。",
       );
     if (
       post.status !== "failed" ||
@@ -331,11 +267,6 @@ export function transition(
         409,
         "再試行できません。公開結果の確認または投稿の修正が必要です。",
       );
-    if (
-      (requiresPostApproval(state,post)) &&
-      post.approvedVersion !== post.version
-    )
-      throw new AppError(403, "再承認が必要です。");
     post.status = "scheduled";
     post.scheduledAt = new Date(Date.now() + 30_000).toISOString();
     post.lastError = null;
@@ -383,7 +314,7 @@ export function validatePublish(
 }
 function future(post: Post) {
   if (!post.scheduledAt || Date.parse(post.scheduledAt) <= Date.now())
-    throw new AppError(400, "承認・予約には未来の公開日時を指定してください。");
+    throw new AppError(400, "予約には未来の公開日時を指定してください。");
 }
 
 function parseTikTokOptions(

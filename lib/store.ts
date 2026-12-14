@@ -1,3 +1,4 @@
+import {retirePostApprovals} from "./post-approval";
 import {workspaceAccountLimits} from "./account-limit-service";
 import {workspaceContract,requireContract,holdPreviousReservations,stampReservations,requireAccountLimit} from './kagimo-contract';
 import {intersectRole} from "./kagimo-policy";
@@ -51,6 +52,7 @@ export async function withState<T>(
         await mkdir(path.dirname(file), { recursive: true });
         await writeFile(file, JSON.stringify(state));
       }
+      retirePostApprovals(state);
       const result = await operation(state);
       if (mutate) {
         await mkdir(path.dirname(file), { recursive: true });
@@ -121,6 +123,7 @@ export async function withState<T>(
       (state[key] as unknown[]).push(...rows.rows.map((r) => r.payload));
     }
     const before = JSON.stringify(state);
+    retirePostApprovals(state);
     holdPreviousReservations(state,contract);
     const reservationBefore=structuredClone(state);
     const result = await operation(state);

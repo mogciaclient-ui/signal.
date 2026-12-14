@@ -1,4 +1,3 @@
-import {requiresPostApproval} from "./post-approval";
 import {
   AppError,
   event,
@@ -179,11 +178,7 @@ export async function runZernioPublish(
       throw new AppError(503, "投稿処理中です。");
     if (p.zernioNextCheckAt && Date.parse(p.zernioNextCheckAt) > Date.now())
       return null;
-    if (
-      (requiresPostApproval(s,p)) &&
-      p.approvedVersion !== p.version
-    )
-      throw new AppError(409, "再承認が必要です。");
+
     if (!p.zernioKey) p.zernioKey = crypto.randomUUID();
     p.status = "publishing";
     p.leaseUntil = new Date(Date.now() + 120000).toISOString();

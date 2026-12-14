@@ -1,4 +1,3 @@
-import { reviewDirection } from "../lib/creative-direction";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { campaigns, saveCampaign, expandCampaign } from "../lib/campaigns";
@@ -65,8 +64,6 @@ test("Campaign validation, optimistic updates, and server-owned strategy preserv
     }),
   );
   const c = saveCampaign(s, actor, input);
-  reviewDirection(c, actor, c.revision, "submit");
-  reviewDirection(c, actor, c.revision, "approve");
   assert.equal(campaigns(s).length, 1);
   assert.throws(() => saveCampaign(s, actor, { ...c, revision: 0 }));
   const plan = s.workspace.strategies!.find(
@@ -82,8 +79,6 @@ test("Campaign validation, optimistic updates, and server-owned strategy preserv
 test("Each platform gets its own draft context; retry and edits preserve child identity and approval", async () => {
   const { s, input } = fixture();
   const c = saveCampaign(s, actor, input);
-  reviewDirection(c, actor, c.revision, "submit");
-  reviewDirection(c, actor, c.revision, "approve");
   let calls = 0;
   const generate: typeof generateAI = async (_a, request) => {
     calls++;
@@ -180,8 +175,6 @@ test("Each platform gets its own draft context; retry and edits preserve child i
 test("Failed, stale, and concurrent generation never duplicate or overwrite children", async () => {
   const { s, input } = fixture();
   const c = saveCampaign(s, actor, input);
-  reviewDirection(c, actor, c.revision, "submit");
-  reviewDirection(c, actor, c.revision, "approve");
   const request = {
     id: c.id,
     revision: c.revision,
@@ -212,8 +205,6 @@ test("Failed, stale, and concurrent generation never duplicate or overwrite chil
   );
   assert.equal(s.posts.filter((p) => p.campaignId === c.id).length, 0);
   const current = campaigns(s)[0];
-  reviewDirection(current,actor,current.revision,"submit");
-  reviewDirection(current,actor,current.revision,"approve");
   const generate = (async () => ({
     result: {
       draft: {
@@ -237,8 +228,6 @@ test("Failed, stale, and concurrent generation never duplicate or overwrite chil
 test("Campaign expansion uses real AI orchestration with platform guidance, cache and shared usage accounting", async () => {
   const { s, input } = fixture();
   const c = saveCampaign(s, actor, input);
-  reviewDirection(c, actor, c.revision, "submit");
-  reviewDirection(c, actor, c.revision, "approve");
   const prompts: string[] = [];
   const generate: typeof generateAI = (a, request) =>
     generateAI(a, request, {
@@ -295,8 +284,6 @@ test("Campaign expansion uses real AI orchestration with platform guidance, cach
 test("Shared campaign is the authoritative server-owned brief even when monthly strategy conflicts", async () => {
   const { s, input } = fixture();
   const c = saveCampaign(s, actor, input);
-  reviewDirection(c, actor, c.revision, "submit");
-  reviewDirection(c, actor, c.revision, "approve");
   const plan = s.workspace.strategies!.find(
     (p) => p.accountId === c.sourceAccountId,
   )!;
@@ -359,40 +346,11 @@ test("Shared campaign is the authoritative server-owned brief even when monthly 
   );
 });
 
-test("creative direction requires client approval, rejects forged/stale approval and resets on editing", async()=>{
- const {s,input}=fixture();
- const operator={...actor,role:"operator" as const,subject:"agency"};
- const c=saveCampaign(s,operator,{...input,direction:{status:"approved",approvedRevision:1}});
- assert.equal(c.direction?.status,"draft");
- let calls=0;
- const generate=(async()=>{calls++;return {}}) as unknown as typeof generateAI;
- await assert.rejects(expandCampaign(operator,{id:c.id,revision:c.revision,accountId:c.targets[0].accountId},{store:store(s),generate}),/方向性/);
- assert.equal(calls,0);
- reviewDirection(c,operator,c.revision,"submit");
- assert.throws(()=>reviewDirection(c,operator,c.revision,"approve"),/権限/);
- assert.throws(()=>reviewDirection(c,actor,c.revision-1,"approve"),/更新/);
- assert.throws(()=>reviewDirection(c,actor,c.revision,"request_changes",""),/修正内容/);
- reviewDirection(c,actor,c.revision,"request_changes","写真の色合いを落ち着かせる");
- assert.equal(c.direction?.status,"changes_requested");
- const updated=saveCampaign(s,operator,{...c,tone:"落ち着いた雰囲気"});
- assert.throws(()=>reviewDirection(updated,operator,updated.revision,"submit"),/修正した内容/);
- reviewDirection(updated,operator,updated.revision,"submit","写真の色合いを落ち着かせました");
- reviewDirection(updated,actor,updated.revision,"approve","この方向でお願いします");
- assert.equal(updated.direction?.approvedRevision,updated.revision);
- const changed=saveCampaign(s,operator,{...updated,facts:"変更した確定情報"});
- assert.equal(changed.direction?.status,"draft");
- assert.ok(changed.directionHistory?.some(h=>h.status==="approved"));
- await assert.rejects(expandCampaign(operator,{id:changed.id,revision:changed.revision,accountId:changed.targets[0].accountId},{store:store(s),generate}),/方向性/);
- assert.equal(calls,0);
- await assert.rejects(generateAI(operator,{operation:"draft",month:changed.month,accountId:changed.sourceAccountId,campaignId:changed.id,format:"image",text:"偽の承認"},{store:store(s),ready:()=>true,complete:async()=>{calls++;throw Error("must not call");}}),/方向性/);
- assert.equal(calls,0);
-});
+test("saved roughs generate drafts without a client review", async()=>{const {s,input}=fixture(),c=saveCampaign(s,actor,input);const generated={result:{draft:{caption:'原稿',slides:[{headline:'見出し',body:'本文',imagePrompt:'写真'}]}}} as unknown as Awaited<ReturnType<typeof generateAI>>;const result=await expandCampaign(actor,{id:c.id,revision:c.revision,accountId:c.targets[0].accountId},{store:store(s),generate:async()=>generated});assert.equal(result.post.status,'draft');});
 
 test("rewriting retains approved tone, facts and original text and refuses a changed direction during generation", async()=>{
  const {s,input}=fixture();
  const c=saveCampaign(s,actor,input);
- reviewDirection(c,actor,c.revision,"submit");
- reviewDirection(c,actor,c.revision,"approve");
  const request={operation:"rewrite" as const,campaignId:c.id,month:c.month,accountId:c.sourceAccountId,text:"元の文章です",instruction:"短く整える"};
  const result=await generateAI(actor,request,{store:store(s),ready:()=>true,complete:async(_o,_d,prompt)=>{
    const context=JSON.parse(prompt);
@@ -424,7 +382,6 @@ test("A saved planning slot flows through rough approval into its source account
  const c=saveCampaign(s,actor,complete);
  assert.throws(()=>saveCampaign(s,actor,complete),/作成済み/);
  assert.throws(()=>saveCampaign(s,actor,{...input,planRef:{month:input.month,slotId:crypto.randomUUID()}}),/引き継ぎ元/);
- reviewDirection(c,actor,c.revision,"submit");reviewDirection(c,actor,c.revision,"approve");
  const generated={result:{draft:{caption:"確認済みの原稿",slides:[{headline:"社員紹介",body:"仕事内容",imagePrompt:"人物紹介"}]}}} as unknown as Awaited<ReturnType<typeof generateAI>>;
  const result=await expandCampaign(actor,{id:c.id,revision:c.revision,accountId:input.sourceAccountId},{store:store(s),generate:async()=>generated});
  assert.deepEqual(result.post.planRef,c.planRef);assert.equal(result.post.campaignId,c.id);

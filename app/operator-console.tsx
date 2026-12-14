@@ -168,7 +168,7 @@ export default function OperatorConsole({
       <h3>担当会社</h3>
       {access.workspaces.length ? (
         <p>
-          左上の会社切り替えから担当先を選び、Studioで投稿を作成して承認依頼を送れます。
+          左上の会社切り替えから担当先を選び、Studioで投稿を作成し、予約・公開できます。
         </p>
       ) : (
         <p>

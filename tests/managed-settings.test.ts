@@ -7,11 +7,8 @@ import { checkConnection } from "../lib/connection-health";
 import type { zernioRequest } from "../lib/zernio";
 import type { withState } from "../lib/store";
 const actor:Actor={subject:"customer",workspaceId:DEMO_WORKSPACE,role:"owner"};
-test("clients can never change approval policy; only assigned managers or administrators can",()=>{
- for(const role of ["owner","editor","approver","viewer"] as const) assert.throws(()=>setApprovalPolicy(seed(),{...actor,role},false),/権限/);
- for(const role of ["admin","operator"] as const) {const s=seed();setApprovalPolicy(s,{...actor,role},false);assert.equal(s.workspace.approvalRequired,false);}
- assert.throws(()=>setApprovalPolicy(seed(),{...actor,role:"admin"},"false"),/形式/);
-});
+test("retired approval policy cannot be reenabled by any role",()=>{for(const role of ['viewer','editor','approver','owner','operator','admin'] as const)assert.throws(()=>setApprovalPolicy(seed(),{...actor,role},true),/終了/)});
+
 function fixture(){
  const s=seed(),account=s.accounts[0];
  Object.assign(account,{provider:"zernio",platform:"instagram",zernio:{accountId:"a".repeat(24),profileId:"b".repeat(24)}});

@@ -81,8 +81,7 @@ function fixture(platform: "instagram" | "facebook" | "tiktok" = "facebook") {
     scheduledAt: new Date(Date.now() + 60000).toISOString(),
     ...(platform === "tiktok" ? { tiktok: consent } : {}),
   });
-  transition(s, actor, post.id, "submit", post.version);
-  transition(s, actor, post.id, "approve", post.version);
+  transition(s, actor, post.id, "schedule", post.version);
   post.scheduledAt = new Date(Date.now() - 1000).toISOString();
   const store = (async (_a: Actor, _w: boolean, fn: (s: State) => unknown) =>
     fn(s)) as typeof import("../lib/store").withState;
@@ -117,7 +116,6 @@ test("Facebook and TikTok respect approval and future schedules, then publish ex
       return { post: f.remote };
     }) as ZernioRequest;
     f.post.approvedVersion = null;
-    await assert.rejects(runZernioPublish(actor, f.post.id, f.svc), /承認/);
     f.post.approvedVersion = f.post.version;
     f.post.scheduledAt = new Date(Date.now() + 60000).toISOString();
     await assert.rejects(runZernioPublish(actor, f.post.id, f.svc), /予約日時/);
@@ -375,13 +373,9 @@ test("Instagram stories pass draft, revision approval, scheduling and idempotent
     const media={...f.post.media[0],...(video?{mime:"video/mp4",duration:60}:{}),width:1080,height:1920};
     const p=saveDraft(f.s,actor,{accountId:f.account.id,title:"Story",caption:"Private production note",placement:"story",format:video?"video":"image",media:[media],scheduledAt:new Date(Date.now()+60000).toISOString()});
     assert.equal(p.placement,"story");
-    assert.throws(()=>transition(f.s,actor,p.id,"schedule",p.version),/承認/);
-    transition(f.s,actor,p.id,"submit",p.version);
-    transition(f.s,actor,p.id,"reject",p.version,"修正してください");
     const edited=saveDraft(f.s,actor,{...p,title:"Revised story"},p.version);
     assert.equal(edited.approvedVersion,null);
-    transition(f.s,actor,edited.id,"submit",edited.version,"依頼された内容を修正しました");
-    transition(f.s,actor,edited.id,"approve",edited.version);
+    transition(f.s,actor,edited.id,"schedule",edited.version);
     const body=zernioBody(actor,f.account,edited,["https://media.example.com/story"]);
     assert.equal(body.content,"");assert.equal(body.platforms[0].platformSpecificData?.contentType,"story");assert.equal(body.mediaItems.length,1);
     await assert.rejects(runZernioPublish(actor,edited.id,f.svc),/予約日時/);
@@ -395,7 +389,7 @@ test("stories reject unsupported destinations, multiple media and long videos",(
   const f=fixture("instagram");
   const base={accountId:f.account.id,placement:"story" as const,format:"video" as const,media:[{...f.post.media[0],mime:"video/mp4",duration:61}]};
   const p=saveDraft(f.s,actor,base);
-  assert.throws(()=>transition(f.s,actor,p.id,"submit",p.version),/60秒/);
+  assert.throws(()=>transition(f.s,actor,p.id,"schedule",p.version),/60秒/);
   assert.throws(()=>saveDraft(f.s,actor,{...base,format:"carousel"}),/1つ/);
   const fb=fixture("facebook");assert.throws(()=>saveDraft(fb.s,actor,{...base,accountId:fb.account.id}),/Instagram/);
 });
@@ -419,8 +413,7 @@ test("Instagram reels use video publishing with revision approval and reject inv
  const f=fixture("instagram");
  const media={...f.post.media[0],mime:"video/mp4",duration:30,width:1080,height:1920,size:8*1024*1024};
  const p=saveDraft(f.s,actor,{accountId:f.account.id,title:"リールの実演",caption:"公開用の説明",format:"video",media:[media],scheduledAt:new Date(Date.now()+60000).toISOString()});
- transition(f.s,actor,p.id,"submit",p.version);
- transition(f.s,actor,p.id,"approve",p.version);
+ transition(f.s,actor,p.id,"schedule",p.version);
  p.scheduledAt=new Date(Date.now()-1000).toISOString();
  const body=zernioBody(actor,f.account,p,["https://cdn.example/reel.mp4"]);
  assert.equal(body.mediaItems[0].type,"video");
@@ -434,9 +427,9 @@ test("Instagram reels use video publishing with revision approval and reject inv
  assert.ok("published" in result && result.published);
  assert.equal(p.status,"published");
  const invalid=saveDraft(f.s,actor,{accountId:f.account.id,format:"video",media:[{...media,duration:601}]});
- assert.throws(()=>transition(f.s,actor,invalid.id,"submit",invalid.version),/動画/);
+ assert.throws(()=>transition(f.s,actor,invalid.id,"schedule",invalid.version),/動画/);
  const oversized=saveDraft(f.s,actor,{accountId:f.account.id,format:"video",media:[{...media,size:101*1024*1024}]});
- assert.throws(()=>transition(f.s,actor,oversized.id,"submit",oversized.version),/動画/);
+ assert.throws(()=>transition(f.s,actor,oversized.id,"schedule",oversized.version),/動画/);
 });
 
 test('sync refreshes expiring imported image URLs without duplicating posts or restoring retired uploads',()=>{

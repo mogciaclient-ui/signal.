@@ -1,12 +1,11 @@
 "use client";
+import {retirePostApprovals} from "../lib/post-approval";
 import Image from "next/image";
 
-import {requiresPostApproval} from "../lib/post-approval";
 import PostMetricsDialog from "./post-metrics-dialog";
 import {readWorkspaceResponse} from "../lib/workspace-read";
 import {MediaFiles,MediaThumbnail} from "./media-files";
 import {prepareImage} from "./image-upload";
-import {postNeedsRevision} from "../lib/review-flow";
 import {classificationEvidence} from "../lib/post-classification-view";
 import SiteTrackingSettings from "./site-tracking-settings";
 import BusinessProfileForm from "./business-profile";
@@ -37,8 +36,6 @@ import OperatorConsole, { OperatorAssignments } from "./operator-console";
 import type { Access, Notice } from "../lib/operators";
 import TikTokSettings, {
   blankTikTok,
-  tiktokPrivacyLabels,
-  tiktokCommercialLabels,
 } from "./tiktok-settings";
 import { uploadVideo } from "./video-upload";
 import AccountSettings from "./account-settings";
@@ -71,8 +68,8 @@ type View = State & {
 };
 const labels: Record<string, string> = {
   draft: "下書き",
-  pending_approval: "承認待ち",
-  rejected: "差し戻し",
+  pending_approval: "下書き",
+  rejected: "下書き",
   scheduled: "予約済み",
   publishing: "投稿処理中",
   published: "公開済み",
@@ -81,7 +78,7 @@ const labels: Record<string, string> = {
 const nav = [
   ["/dashboard", "⌂", "Today", "今日やること"],
   ["/strategy", "◎", "Strategy", "方針と投稿予定"],
-  ["/studio/posts", "▤", "Studio", "制作・予約・承認"],
+  ["/studio/posts", "▤", "Studio", "制作・予約・公開"],
   ["/inbox", "✉", "Inbox", "確認・返信"],
   ["/insight", "⌁", "Insight", "数字と月次レポート"],
   ["/ads", "◇", "Ads", "計画・成果レポート"],
@@ -145,10 +142,10 @@ export default function Workspace() {
   const [calendar, setCalendar] = useState(false);
   const [postKind, setPostKind] = useState("all");
   const [postSort, setPostSort] = useState("published-desc");
-  const [selected, setSelected] = useState("");
+  const [, setSelected] = useState("");
   const [analysisPostId,setAnalysisPostId]=useState<string|null>(null);
 
-  const [message, setMessage] = useState("");
+  const [, setMessage] = useState("");
   const [pages, setPages] = useState<
     Array<{ id: string; name: string; hasInstagram: boolean }>
   >([]);
@@ -170,7 +167,7 @@ export default function Workspace() {
             workspace: {
               id: "",
               name: "運営コンソール",
-              approvalRequired: true,
+              approvalRequired: false,
             },
             accounts: [],
             posts: [],
@@ -183,6 +180,7 @@ export default function Workspace() {
           };
       if (request !== loadRequest.current) return;
       setError("");
+      retirePostApprovals(result);
       setData(result);
       setLogin(false);
       setAccountId((old) => {
@@ -387,9 +385,6 @@ export default function Workspace() {
         result.warning ||
           (
             {
-              approve: "承認して予約しました。",
-              submit: "承認を依頼しました。",
-              reject: "差し戻しました。",
               cancel: "予約を取り消しました。",
               retry: "再試行を予約しました。",
             } as Record<string, string>
@@ -430,9 +425,7 @@ export default function Workspace() {
   const currentTab =
     pathname === "/strategy/briefs"
       ? "campaigns"
-      : pathname.includes("approvals")
-        ? "approvals"
-        : pathname === "/studio/new"
+      : pathname === "/studio/new"
           ? "new"
           : "posts";
   async function removeDraft(post:Post){if(!window.confirm("この下書きを削除しますか？"))return;setBusy(true);setError("");try{await api(`posts/${post.id}/delete-draft`,{version:post.version});await load();router.push(pageUrl("/studio/posts"));setNotice("下書きを削除しました")}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
@@ -440,24 +433,12 @@ export default function Workspace() {
   const plannedSlot = accountPlans
     .find((p) => p.month === query.get("planMonth"))
     ?.slots.find((s) => s.id === query.get("planSlot"));
-  const chosen =
-    posts.find((p) => p.id === (query.get("post") || selected)&&["pending_approval","rejected"].includes(p.status)) ||
-    posts.find((p) => ["pending_approval", "rejected"].includes(p.status));
   const tabs = (
     <div className="tabs">
       <Link className={currentTab === "new" ? "on" : ""} href="/studio/new">
         新規作成
       </Link>
 
-      <Link
-        className={currentTab === "approvals" ? "on" : ""}
-        href="/studio/approvals"
-      >
-        承認待ち{" "}
-        <span className="tab-count">
-          {posts.filter((p) => p.status === "pending_approval").length}
-        </span>
-      </Link>
       <Link className={currentTab === "posts" ? "on" : ""} href="/studio/posts">
         投稿一覧
       </Link>
@@ -622,9 +603,7 @@ export default function Workspace() {
                   {pathname === "/operator"
                     ? "お知らせ・担当先"
                     : pathname.startsWith("/studio")
-                      ? currentTab === "approvals"
-                        ? "承認待ち"
-                        : currentTab === "posts"
+                      ? currentTab === "posts"
                           ? "投稿一覧"
                           : query.get("edit") ? "投稿を編集" : "投稿をつくる"
                       : pathname === "/inbox"
@@ -688,7 +667,7 @@ export default function Workspace() {
               </button>
             </div>
           )}
-          {!data && error.startsWith("Signalの契約は停止中") ? <section className="empty-state" role="alert"><h2>Signalの利用を停止しています</h2><p>{error}</p><p>契約の再開後も、停止前の予約は内容を確認して再承認・再予約してください</p><button onClick={()=>void load()}>契約の状態を再確認</button></section> : !data ? (
+          {!data && error.startsWith("Signalの契約は停止中") ? <section className="empty-state" role="alert"><h2>Signalの利用を停止しています</h2><p>{error}</p><p>契約の再開後も、停止前の予約は内容を確認して再予約してください</p><button onClick={()=>void load()}>契約の状態を再確認</button></section> : !data ? (
             <SignalLoader key={error ? "error" : "loading"} size="page" error={error ? {code:"WORKSPACE_LOAD_FAILED"} : null} onRetry={() => void load()} />
           ) : (
             <>
@@ -768,8 +747,6 @@ export default function Workspace() {
                     storyEnabled={account?.provider === "zernio"}
                     platform={platform}
                     onDirtyChange={setDirty}
-                    revisionRequested={!!currentEdit&&postNeedsRevision(data,currentEdit.id)}
-                    reviewEvents={data.events.filter(e=>e.postId===currentEdit?.id)}
                     initial={currentEdit}
                     ideaTitle={query.get("ideaTitle")?.slice(0,200)}
                     creativeBrief={data.workspace.strategies?.flatMap(p=>p.campaigns || []).find(c=>c.id===currentEdit?.campaignId)}
@@ -777,8 +754,6 @@ export default function Workspace() {
                     planMonth={query.get("planMonth") || undefined}
                     planOptions={accountPlans.flatMap(plan=>plan.slots.filter(slot=>!slot.sourcePostId&&slot.basis!=="published"&&!relatedPost(posts,plan.month,slot,accountPlans)).map(slot=>({value:`planMonth=${plan.month}&planSlot=${slot.id}`,label:`${slot.date} · ${slot.title}`})))}
                     onPlanChange={value=>router.push(pageUrl(`/studio/new${value?'?'+value:''}`))}
-                    canManageApproval={managePolicy}
-                    approvalRequired={currentEdit?requiresPostApproval(data,currentEdit):data.workspace.approvalRequired||data.role==="operator"}
                     busy={busy}
                     onSave={async (input, action) => {
                       setBusy(true);
@@ -787,9 +762,7 @@ export default function Workspace() {
                         const r = await api("posts", { ...input, action });
                         setNotice(
                           r.warning ||
-                            (action === "submit"
-                              ? "承認を依頼しました。"
-                              : action === "schedule"
+                            (action === "schedule"
                                 ? "予約を保存しました。"
                                 : "下書きを保存しました。"),
                         );
@@ -831,8 +804,7 @@ export default function Workspace() {
                       {[
                         "all",
                         "scheduled",
-                        "pending_approval",
-                        "draft",
+                                                "draft",
                         "published",
                         "failed",
                       ].map((s) => (
@@ -969,22 +941,7 @@ export default function Workspace() {
                                   <div className="row-actions">
                                     {p.status === "published" ? (
                                       <button type="button" className="button small primary" onClick={()=>setAnalysisPostId(p.id)}>分析を見る</button>
-                                    ) : p.status === "pending_approval" ? (
-                                      <Link
-                                        className="button small primary"
-                                        href={`/studio/approvals?post=${p.id}`}
-                                        onClick={() => setSelected(p.id)}
-                                      >
-                                        確認
-                                      </Link>
-                                    ) : edit &&
-                                      p.status !== "publishing" &&
-                                      (data.role !== "operator" ||
-                                        [
-                                          "draft",
-                                          "rejected",
-                                          "pending_approval",
-                                        ].includes(p.status)) ? (
+                                    ) : edit && p.status !== "publishing" ? (
                                       <Link
                                         className="button small primary"
                                         href={`/studio/new?edit=${p.id}`}
@@ -998,7 +955,7 @@ export default function Workspace() {
                                     )}
                                     {p.status === "scheduled" &&
                                       edit &&
-                                      data.role !== "operator" && (
+                                      (
                                         <button
                                           className="text-link"
                                           disabled={busy}
@@ -1011,7 +968,7 @@ export default function Workspace() {
                                       )}
                                     {p.status === "failed" &&
                                       edit &&
-                                      data.role !== "operator" && (
+                                      (
                                         <button
                                           className="button small"
                                           disabled={
@@ -1043,173 +1000,11 @@ export default function Workspace() {
                   </footer>
                 </section>
               )}
-              {pathname.startsWith("/studio") && currentTab === "approvals" && (
-                <div className={`approval-layout ${!posts.some(p=>["pending_approval","rejected"].includes(p.status))?"approval-layout-empty":""}`}>
-                  <section className="panel approval-list">
-                    <h2>承認待ち・差し戻し</h2>
-                    {posts
-                      .filter((p) =>
-                        ["pending_approval", "rejected"].includes(p.status),
-                      )
-                      .map((p) => (
-                        <button
-                          key={p.id}
-                          className={
-                            chosen?.id === p.id
-                              ? "approval-item chosen"
-                              : "approval-item"
-                          }
-                          onClick={() => {
-                            setSelected(p.id);
-                            router.replace(pageUrl(`/studio/approvals?post=${p.id}`));
-                            setMessage("");
-                          }}
-                        >
-                          <b>{p.title || "タイトル未設定"}</b>
-                          <Badge status={p.status} />
-                          <small>
-                            {date(p.scheduledAt)} ·{" "}
-                            {p.placement === "story" ? "ストーリーズ" : formatLabel(platform, p.format)}
-                          </small>
-                        </button>
-                      ))}
-                    {!chosen && <Empty text="承認待ちの投稿はありません。" />}
-                  </section>
-                  {chosen && (
-                    <section className="panel approval-detail">
-                      <div className="section-title">
-                        <div>
-                          <h2>{chosen.title || "タイトル未設定"}</h2>
-                          <p className="muted">
-                            公開予定 {date(chosen.scheduledAt)} · バージョン{" "}
-                            {chosen.version}
-                          </p>
-                        </div>
-                        <Badge status={chosen.status} />
-                      </div>
-                      <div className="approval-preview">
-                        {chosen.format === "video" ? (
-                          <video
-                            src={chosen.media[0]?.url}
-                            controls muted
-                            preload="metadata"
-                            aria-label="動画プレビュー"
-                          />
-                        ) : (
-                          chosen.media[0]?.url ? <Image
-                            src={chosen.media[0]?.url||""}
-                            alt="投稿プレビュー"
-                           width={chosen.media[0]?.width||600} height={chosen.media[0]?.height||600} sizes="(max-width: 800px) 100vw, 560px" unoptimized/> : null
-                        )}
-                        <p className="caption-text">{chosen.caption}</p>
-                        {chosen.tiktok && (
-                          <p className="note">
-                            TikTok公開範囲：
-                            {tiktokPrivacyLabels[chosen.tiktok.privacy] ||
-                              chosen.tiktok.privacy}{" "}
-                            · 商用区分：
-                            {tiktokCommercialLabels[chosen.tiktok.commercial] ||
-                              chosen.tiktok.commercial}{" "}
-                            · AI生成：
-                            {chosen.tiktok.aiGenerated ? "あり" : "なし"}
-                          </p>
-                        )}
-                      </div>
-                      <h3 className="divider-heading">やりとり</h3>
-                      <div className="event-list">
-                        {data.events
-                          .filter((e) => e.postId === chosen.id)
-                          .map((e) => (
-                            <div key={e.id}>
-                              <b>
-                                {e.actor === "demo-owner"
-                                  ? "店舗オーナー"
-                                  : e.actor === "scheduler"
-                                    ? "自動投稿"
-                                    : e.actor}
-                              </b>
-                              <time>{date(e.at)}</time>
-                              <p>
-                                {e.message ||
-                                  (
-                                    {
-                                      submit: "承認を依頼しました。",
-                                      approve: "承認して予約しました。",
-                                      reject: "差し戻しました。",
-                                      saved: "下書きを保存しました。",
-                                    } as Record<string, string>
-                                  )[e.kind] ||
-                                  e.kind}
-                              </p>
-                            </div>
-                          ))}
-                      </div>
-                      <label className="field-label" htmlFor="approval-message">
-                        修正内容・確認メモ{" "}
-                        <span>差し戻すときは理由を入力してください</span>
-                      </label>
-                      <textarea
-                        id="approval-message"
-                        maxLength={1000}
-                        rows={3}
-                        value={message}
-                        onChange={(e) => setMessage(e.target.value)}
-                        placeholder="確認した内容や修正してほしい点を記入"
-                      />
-                      {(data.role === "operator" || chosen.status === "rejected") &&
-                        edit &&
-                        ["pending_approval", "rejected"].includes(
-                          chosen.status,
-                        ) && (
-                          <Link
-                            className="button primary"
-                            href={`/studio/new?edit=${chosen.id}`}
-                          >
-                            修正して承認依頼する
-                          </Link>
-                        )}
-                      {approve && chosen.status === "pending_approval" && (
-                        <div className="approval-actions">
-                          <button
-                            className="button"
-                            disabled={busy || !message.trim()}
-                            onClick={() =>
-                              act(chosen.id, "reject", chosen.version, message)
-                            }
-                          >
-                            差し戻す
-                          </button>
-                          {edit && (
-                            <Link
-                              className="button primary"
-                              href={`/studio/new?edit=${chosen.id}`}
-                            >
-                              編集する（再承認が必要）
-                            </Link>
-                          )}
-                          <button
-                            className="button primary"
-                            disabled={busy}
-                            onClick={() =>
-                              act(chosen.id, "approve", chosen.version, message)
-                            }
-                          >
-                            承認して予約する
-                          </button>
-                        </div>
-                      )}
-                      <p className="note">
-                        承認後に内容を編集すると、再承認が必要になります。予定日時を過ぎた投稿は日時を修正してください。
-                      </p>
-                    </section>
-                  )}
-                </div>
-              )}
               {pathname === "/insight" && <InsightReport key={`${data.workspace.id}-${accountId}`} state={data} accountId={accountId} canEdit={edit} onRefresh={load}/>}
 
               {pathname === "/settings" && !!data.workspace.id && (
                 <>
-                  <section className="panel"><h2>素材の保存</h2><p>投稿用の画像・動画は、公開成功から7日後以降に自動削除します</p><p className="note">下書き・確認待ち・予約済み・失敗した投稿の素材は保持します。必要な素材は投稿一覧の「素材を保存」からダウンロードしてください。同じ素材を複数の投稿で使っている場合は、すべての公開完了後まで保持します。SNS上の投稿・文章・分析データは削除しません</p></section>
+                  <section className="panel"><h2>素材の保存</h2><p>投稿用の画像・動画は、公開成功から7日後以降に自動削除します</p><p className="note">下書き・予約済み・失敗した投稿の素材は保持します。必要な素材は投稿一覧の「素材を保存」からダウンロードしてください。同じ素材を複数の投稿で使っている場合は、すべての公開完了後まで保持します。SNS上の投稿・文章・分析データは削除しません</p></section>
                   <details className="panel sync-history"><summary>同期履歴</summary>
                     <div className="section-title">
                       <h2>直近の同期</h2>
@@ -1298,40 +1093,7 @@ export default function Workspace() {
                       ))}
                     </section>
                   )}
-                  <section className="panel">
-                    <div className="section-title">
-                      <h2>投稿の承認ルール</h2>
-                      <span className="badge draft">{data.role === "admin" ? "運営管理者" : data.role === "operator" ? "運用代行" : "クライアント"}</span>
-                    </div>
-                    {managePolicy ? (
-                    <label className="toggle-row" aria-label="公開前の承認を必須にする">
-                      <input
-                        type="checkbox"
-                        checked={data.workspace.approvalRequired}
-                        disabled={!managePolicy || busy}
-                        onChange={async (e) => {
-                          try {
-                            await api("workspace", {
-                              approvalRequired: e.target.checked,
-                            });
-                            await load();
-                          } catch (e) {
-                            setError((e as Error).message);
-                          }
-                        }}
-                      />
-                      <span>
-                        <b>公開前に承認を必須にする</b>
-                        <small>
-                          編集者が依頼し、オーナーまたは承認者が承認すると予約されます。
-                        </small>
-                      </span>
-                    </label>
-                    ) : <div className="approval-rule-readonly"><b>公開前の承認</b><span className="badge draft">{data.workspace.approvalRequired ? "必須" : "任意"}</span></div>}
-                    <p className="note">
-                      承認ルールは運営管理者または担当する運用代行が設定します。クライアントは閲覧のみです。
-                    </p>
-                  </section>
+
                 </>
               )}
               {pathname.startsWith("/settings") && !data.workspace.id && <Empty text="担当する会社がまだありません。運営管理者による割り当てをお待ちください。" />}
@@ -1394,8 +1156,6 @@ function Empty({ text }: { text: string }) {
 }
 function Composer({
   profileColors,
-  revisionRequested,
-  reviewEvents,
   creativeBrief,
   storyEnabled,
   accountId,
@@ -1409,8 +1169,6 @@ function Composer({
   ideaTitle,
   plannedSlot,
   planMonth,
-  approvalRequired: defaultApprovalRequired,
-  canManageApproval,
   planOptions,
   onPlanChange,
   busy,
@@ -1418,8 +1176,6 @@ function Composer({
 }: {
   profileColors?:string[];
   frequentTags:string[];
-  revisionRequested: boolean;
-  reviewEvents: State["events"];
   storyEnabled: boolean;
   accountId: string;
   accountName: string;
@@ -1432,21 +1188,18 @@ function Composer({
   creativeBrief?: Campaign;
   plannedSlot?: StrategySlot;
   planMonth?: string;
-  approvalRequired: boolean;
-  canManageApproval:boolean;
   planOptions:{value:string;label:string}[];
   onPlanChange:(value:string)=>void;
   busy: boolean;
   onSave: (p: Partial<Post>&{message?:string;topic?:string}, action?: string) => Promise<void>;
 }) {
   const content = contentFor(platform);
-  const [revisionMessage,setRevisionMessage]=useState("");
+  const [revisionMessage]=useState("");
   const [videoScript] = useState(initial?.videoScript || "");
   const [title, setTitle] = useState(
     initial?.title || plannedSlot?.title || ideaTitle || "",
   );
   const topic=initial?.classification?.topic||"";
-  const [approvalRequired,setApprovalRequired]=useState(defaultApprovalRequired);
   const [caption, setCaption] = useState(initial?.caption || "");
   const [studioDraft, setStudioDraft] = useState<StudioDraft | undefined>(
     initial?.studioDraft,
@@ -1471,7 +1224,6 @@ function Composer({
   const [when, setWhen] = useState<"now" | "later">("later");
   const designSnapshot = JSON.stringify({
     videoScript,
-    approvalRequired,
     topic,
     title,
     caption,
@@ -1504,8 +1256,7 @@ function Composer({
   function payload(): Partial<Post>&{message?:string;topic?:string} {
     return {
       message:revisionMessage,
-      approvalRequired,
-      topic,
+        topic,
       id: initial?.id,
       accountId,
       title,
@@ -1576,7 +1327,6 @@ function Composer({
     }
   }
   async function save(action?: string) {
-    if(action==="submit"&&revisionRequested&&!revisionMessage.trim()){setError("修正した内容を入力してください");return}
     setError("");
     if (action && !valid) {
       setError("画像とキャプションの入力内容を確認してください。");
@@ -1823,12 +1573,9 @@ function Composer({
             aiGenerated={!!studioDraft?.slides.some((s) => s.background)}
           />
         )}
-        {!!reviewEvents.length && <details className="review-history"><summary>確認・修正の履歴</summary>{reviewEvents.filter(e=>["submit","reject","approve"].includes(e.kind)).map(e=><div className="review-history-item" key={e.id}><b>{e.kind==="submit"?"公開承認を依頼":e.kind==="reject"?"修正依頼":"公開承認OK"}</b>{e.message&&<p className="caption-text">{e.message}</p>}</div>)}</details>}
-        {revisionRequested&&<label>修正した内容<textarea maxLength={1000} value={revisionMessage} onChange={e=>setRevisionMessage(e.target.value)} placeholder="依頼された点にどう対応したかを記入"/></label>}
-        {canManageApproval&&<label className="post-approval-toggle"><input type="checkbox" checked={approvalRequired} disabled={busy||(!canManageApproval&&defaultApprovalRequired)} onChange={e=>setApprovalRequired(e.target.checked)}/>この投稿を承認依頼しますか？</label>}
         <div className="field-label">公開日時（未定でも下書き保存できます）</div>
         <div className="schedule-row">
-          {!approvalRequired && (
+          {(
             <label>
               <input
                 type="radio"
@@ -1838,7 +1585,7 @@ function Composer({
               今すぐ公開
             </label>
           )}
-          {!approvalRequired&&<label>
+          {<label>
             <input
               type="radio"
               checked={when === "later"}
@@ -1859,15 +1606,8 @@ function Composer({
         <div className="inline-info">
           {!readyToFinalize
             ? "未入力の項目がある場合は、下書きとして保存します。"
-            : approvalRequired
-            ? "保存すると承認依頼を送信します。承認後、指定日時で公開します。"
             : "予約した日時になると自動で公開します。「今すぐ」は約1分後の公開処理になります。"}
         </div>
-        {initial?.approvedVersion && (
-          <div className="inline-info">
-            内容を保存すると現在の承認・予約が解除され、下書きに戻ります。
-          </div>
-        )}
         {error && (
           <div className="alert error" role="alert">
             {error}
@@ -1882,7 +1622,7 @@ function Composer({
               aiBusy ||
               !accountId
             }
-            onClick={() => save(readyToFinalize ? approvalRequired ? "submit" : "schedule" : undefined)}
+            onClick={() => save(readyToFinalize ? "schedule" : undefined)}
           >
             {busy ? <SignalLoader size="inline" /> : "保存する"}
           </button>

@@ -1,4 +1,3 @@
-import {requiresPostApproval} from "./post-approval";
 import { runZernioPublish } from "./zernio-publish";
 import { runZernioSync } from "./zernio-sync";
 import { zernioAccount, directInstagram } from "./accounts";
@@ -98,11 +97,7 @@ export async function runPublish(
       throw new AppError(503, "予約日時まで待機します。");
     if (p.leaseUntil && Date.parse(p.leaseUntil) > Date.now())
       throw new AppError(503, "投稿処理中です。");
-    if (
-      (requiresPostApproval(state,p)) &&
-      p.approvedVersion !== p.version
-    )
-      throw new AppError(409, "再承認が必要です。");
+
     if (p.attempts >= 3 && !p.publishRequestedAt) return null;
     p.status = "publishing";
     p.leaseUntil = new Date(Date.now() + 120_000).toISOString();

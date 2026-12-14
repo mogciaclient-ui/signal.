@@ -5,7 +5,6 @@ import RoughVisual from "./rough-visual";
 import {defaultDesign} from "../lib/brand-design";
 import {prepareImage} from "./image-upload";
 import {relatedPost} from "../lib/editorial-plan";
-import {roughNeedsRevision} from "../lib/review-flow";
 import { plannedBrief } from "../lib/planned-brief";
 import { SignalLoader } from "../components/SignalLoader";
 import {useRouter} from "next/navigation";
@@ -108,22 +107,11 @@ export default function CampaignPlanner({
   const [dirty, setDirty] = useState(false);
   useEffect(()=>{onDirtyChange?.(dirty||busy)},[dirty,busy,onDirtyChange]);
   useEffect(()=>()=>onDirtyChange?.(false),[onDirtyChange]);
-  const [reviewMessage, setReviewMessage] = useState("");
   const [createdPost,setCreatedPost]=useState<Post>();
   const sourcePlan=findAccountPlan(state,draft.month,accountId);
   const availableSlots=(sourcePlan?.slots||[]).filter(slot=>!slot.sourcePostId&&slot.basis!=="published"&&relatedPost(state.posts,draft.month,slot,state.workspace.strategies||[])?.status!=="published");
   const [outlineCandidate, setOutlineCandidate] = useState<{text:string;source:string}>();
   const roughSource = JSON.stringify({title:draft.title,objective:draft.objective,audience:draft.audience,facts:draft.facts,cta:draft.cta,tone:draft.tone,avoid:draft.profileSnapshot?.avoid});
-  const canReview = ["owner","approver","admin"].includes((state as State & {role?:string}).role || "");
-  const directionLabels = {draft:"作成中",pending:"お客さんの確認待ち",approved:"方向性OK",changes_requested:"修正依頼あり"};
-  async function direction(action:string) {
-    await run(async()=>{
-      const result=await request("/direction",{id:draft.id,revision:draft.revision,action,message:reviewMessage});
-      setDraft(result.campaign);setReviewMessage("");await onSaved();
-      setNotice(action==="submit"?"ラフの確認を依頼しました":action==="approve"?"方向性を確認しました。制作に進めます":"修正を依頼しました");
-    });
-  }
-  const resubmitting=roughNeedsRevision(draft);
   const locked = busy || !canEdit;
   function update(patch: Partial<Campaign>) {
     setDraft((d) => ({ ...d, ...patch }));
@@ -167,7 +155,7 @@ export default function CampaignPlanner({
             if (dirty && !window.confirm("保存していない変更を破棄しますか？"))
               return;
             setOutlineCandidate(undefined);
-            setReviewMessage("");
+
             setDraft(empty());
             setCreatedPost(undefined);
             setDirty(false);
@@ -190,7 +178,7 @@ export default function CampaignPlanner({
         </p>
       )}
       {createdPost&&createdPost.campaignId===draft.id&&<div className="created-draft-notice" role="status"><b>下書きを作成しました</b><NextLink className="button primary" href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===createdPost.accountId)),`/studio/new?edit=${createdPost.id}`,createdPost.accountId)}>作成した下書きを開く →</NextLink></div>}
-      {all.length>0&&<label className="saved-rough-select">保存したラフを選ぶ<select value={draft.id||""} onChange={e=>{if(dirty&&!window.confirm("未保存の変更を破棄して切り替えますか？"))return;const c=all.find(c=>c.id===e.target.value);{setDraft(c||empty());setDirty(false);setNotice("");setCreatedPost(undefined);setOutlineCandidate(undefined);setReviewMessage("")}}}><option value="">新しいラフ</option>{all.slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(c=><option key={c.id} value={c.id}>{c.month} · {c.title}</option>)}</select></label>}
+      {all.length>0&&<label className="saved-rough-select">保存したラフを選ぶ<select value={draft.id||""} onChange={e=>{if(dirty&&!window.confirm("未保存の変更を破棄して切り替えますか？"))return;const c=all.find(c=>c.id===e.target.value);{setDraft(c||empty());setDirty(false);setNotice("");setCreatedPost(undefined);setOutlineCandidate(undefined)}}}><option value="">新しいラフ</option>{all.slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(c=><option key={c.id} value={c.id}>{c.month} · {c.title}</option>)}</select></label>}
       <div className="campaign-layout campaign-layout-empty">
 
         <div>
@@ -367,23 +355,7 @@ export default function CampaignPlanner({
               </button>
             </fieldset>
           </form>
-          {draft.id && <section className="direction-review"><RoughVisual draft={draft}/>
-            <h3>{directionLabels[draft.direction?.status || "draft"]}</h3>
-            {draft.direction?.message && <p className="caption-text">{draft.direction.message}</p>}
-            {dirty && <p className="note">変更を保存すると「方向性OK」は解除され、再確認が必要になります</p>}
-            {canEdit && !["pending","approved"].includes(draft.direction?.status || "") && <>
-              {resubmitting && <label>修正した内容<textarea maxLength={1000} value={reviewMessage} onChange={e=>setReviewMessage(e.target.value)} placeholder="依頼された点にどう対応したかを記入"/></label>}
-              <button type="button" className="button" disabled={busy || dirty || !draft.referenceImage || (resubmitting&&!reviewMessage.trim())} onClick={()=>void direction("submit")}>{resubmitting?"修正内容を添えて再提出":"お客さんに方向性を確認"}</button>
-            </>}
-
-            {canReview && draft.direction?.status === "pending" && <>
-              <label>修正内容・確認メモ<textarea maxLength={1000} value={reviewMessage} onChange={e=>setReviewMessage(e.target.value)}/></label>
-              <div className="direction-actions"><button type="button" className="button" disabled={busy || !reviewMessage.trim() || dirty} onClick={()=>void direction("request_changes")}>修正を依頼</button><button type="button" className="button primary" disabled={busy || dirty || !draft.referenceImage} onClick={()=>void direction("approve")}>方向性OK・制作へ</button></div>
-            </>}
-            {!!draft.directionHistory?.length && <details className="review-history"><summary>確認・修正の履歴</summary>{draft.directionHistory.map((entry,i)=><div className="review-history-item" key={`${entry.revision}-${i}`}><b>{entry.status==="pending"?"確認を依頼":entry.status==="approved"?"方向性OK":"修正依頼"}</b><small>第{entry.revision}版 · {new Date(entry.at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})}</small>{entry.message&&<p className="caption-text">{entry.message}</p>}</div>)}</details>}
-            {!draft.referenceImage&&<p className="note">確認依頼の前に、参考画像を追加してください</p>}
-            <p className="note">方向性の確認は、投稿公開の承認とは別です</p>
-          </section>}
+          {draft.id && <RoughVisual draft={draft}/>}
           {draft.id && (
             <div className="campaign-children">
               <h3>SNS別の下書き</h3>
@@ -431,7 +403,7 @@ export default function CampaignPlanner({
                     ) : (
                       <button
                         className="button primary"
-                        disabled={locked || dirty || !config?.ready || draft.direction?.status !== "approved" || draft.direction.approvedRevision !== draft.revision}
+                        disabled={locked || dirty || !config?.ready}
                         onClick={() =>
                           void run(async () => {
                             const result=await request("/expand", {
