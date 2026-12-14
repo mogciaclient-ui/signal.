@@ -85,6 +85,7 @@ export function zernioBody(
   account: Account,
   post: Post,
   urls: string[],
+  coverUrl?: string,
 ) {
   if (!zernioAccount(account) || !account.zernio)
     throw new AppError(400, "投稿先の接続を確認してください。");
@@ -113,6 +114,7 @@ export function zernioBody(
     ],
     mediaItems: urls.map((url, i) => ({
       url,
+      ...(coverUrl?{instagramThumbnail:coverUrl}:{}),
       type: post.media[i].mime.startsWith("video/") ? "video" : "image",
     })),
     ...(tiktok
@@ -239,7 +241,7 @@ export async function runZernioPublish(
             await svc.creator(actor, account, post.format === "video"),
           );
         const urls = await Promise.all(post.media.map((m) => svc.url(m.path)));
-        const body = zernioBody(actor, account, post, urls);
+        const body = zernioBody(actor, account, post, urls, post.reelCover?await svc.url(post.reelCover.path):undefined);
         await svc.store(actor, true, (s) => {
           const p = getPost(s, id);
           if(p.status!=="publishing"||p.version!==post.version||p.contractEpoch!==post.contractEpoch)throw new AppError(409,"契約または予約が変更されています 再確認してください");

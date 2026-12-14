@@ -15,7 +15,7 @@ function fixture() {
   let callback = "";
   const svc: ConnectServices = {
     sample: () => false,
-    store: (async (a,_m,fn) => { a.role = a.subject === "owner" ? "owner" : "editor"; return fn(state); }) as ConnectServices["store"],
+    store: (async (a,_m,fn) => { a.role = a.subject === "owner" ? "owner" : a.subject === "editor" ? "editor" : "viewer"; return fn(state); }) as ConnectServices["store"],
     profile: async () => profileId,
     request: (async (route) => { paths.push(route); callback = new URLSearchParams(route.split("?")[1]).get("redirect_url")!; return { authUrl: "https://zernio.com/connect/welcome?ticket=test" }; }) as ConnectServices["request"],
     accounts: async () => [{ _id: accountId, platform: "facebook", username: "Customer page", profileId, isActive:true }],
@@ -61,9 +61,9 @@ test("cancellation and expired sessions do not import accounts",async()=>{
   assert.equal(f.state.accounts.length,count);
   await assert.rejects(finishSocialConnect("owner",url,start.nonce,f.svc),/有効期限/);
 });
-test("only customers with owner access or assigned managers can start or complete connect, demo and invalid redirects are blocked",async()=>{
+test("content editors can connect while viewers cannot start or complete connect, demo and invalid redirects are blocked",async()=>{
   const f=fixture();
-  await assert.rejects(startSocialConnect({...f.actor,subject:"editor"},"facebook","https://signal-tool.com",f.svc),/権限/);
+  await assert.rejects(startSocialConnect({...f.actor,subject:"viewer"},"facebook","https://signal-tool.com",f.svc),/権限/);
   await assert.rejects(startSocialConnect(f.actor,"unknown","https://signal-tool.com",f.svc),/SNS/);
   f.svc.sample=()=>true;
   await assert.rejects(startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc),/サンプル/);
@@ -72,7 +72,7 @@ test("only customers with owner access or assigned managers can start or complet
   await assert.rejects(startSocialConnect(f.actor,"facebook","https://signal-tool.com",f.svc),/認証URL/);
   assert.equal(f.saved.size,0);
   const g=fixture();const start=await startSocialConnect(g.actor,"facebook","https://signal-tool.com",g.svc);
-  const original=g.svc.store;g.svc.store=(async(a,m,fn)=>original(a,m,s=>{a.role="editor";return fn(s);})) as ConnectServices["store"];
+  const original=g.svc.store;g.svc.store=(async(a,m,fn)=>original(a,m,s=>{a.role="viewer";return fn(s);})) as ConnectServices["store"];
   await assert.rejects(finishSocialConnect("owner",g.url(),start.nonce,g.svc),/権限/);
 });
 test("Instagram extra connection requires direct Instagram and never changes its publishing provider",async()=>{
@@ -159,3 +159,5 @@ test('adding a second Instagram never replaces the first and callbacks cannot ch
  const replacement=await startSocialConnect(g.actor,'instagram','https://signal-tool.com',g.svc,target,'instagram_login',true);const altered=g.url();altered.searchParams.set('connected','instagram');altered.searchParams.set('signal_target',crypto.randomUUID());await assert.rejects(()=>finishSocialConnect('owner',altered,replacement.nonce,g.svc),/有効期限/);
  altered.searchParams.delete('signal_target');await assert.rejects(()=>finishSocialConnect('owner',altered,replacement.nonce,g.svc),/有効期限/);
 });
+
+test("self-service editor can connect a company SNS",async()=>{const f=fixture();const result=await startSocialConnect({...f.actor,subject:"editor"},"facebook","https://signal-tool.com",f.svc);assert.ok(result.authUrl.startsWith("https://zernio.com/"));});

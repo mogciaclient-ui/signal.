@@ -6,7 +6,7 @@ import { database, withState } from "./store";
 import { env, graph, protect, requiredScopes, reveal } from "./platform";
 export async function startOAuth(a: Actor, accountId?: string, replaceId?:string) {
   const expectedId=await withState(a, false, s => {
-    assertRole(a, ["owner", "operator"]);
+    assertRole(a, ["owner", "operator", "editor", "approver"]);
     if(replaceId){if(!s.accounts.some(x=>x.id===replaceId&&!x.replacedBy&&(!x.platform||x.platform==="instagram")))throw new AppError(404,"変更前の接続を確認してください");return undefined;}
     if(!accountId){assertAccountCapacity(s,"instagram");return undefined;}
     const account=s.accounts.find(account=>account.id===accountId && account.provider!=="zernio" && (!account.platform || account.platform==="instagram") && !account.replacedBy);
@@ -99,7 +99,7 @@ export async function finishOAuth(a: Actor, url: URL) {
   );
 }
 async function pendingConnection(a: Actor): Promise<{token:string;expectedInstagramId?:string;replaceAccountId?:string}> {
-  await withState(a, false, () => assertRole(a, ["owner", "operator"]));
+  await withState(a, false, () => assertRole(a, ["owner", "operator", "editor", "approver"]));
   const r = await database().query("SELECT token_encrypted FROM oauth_pending WHERE workspace_id=$1 AND auth_subject=$2 AND expires_at>now()",[a.workspaceId,a.subject]);
   if(!r.rows[0])throw new AppError(400,"Facebookに接続し直してください。");
   const plain=await reveal(r.rows[0].token_encrypted);
@@ -142,7 +142,7 @@ export async function connectPage(a: Actor, pageId: string) {
   );
   const tokenEncrypted = await protect(page.access_token);
   await withState(a, true, (s) => {
-    assertRole(a, ["owner", "operator"]);
+    assertRole(a, ["owner", "operator", "editor", "approver"]);
     const old = s.accounts.find((x) => x.externalId === profile.id);
     const account = {
       id: old?.id || crypto.randomUUID(),

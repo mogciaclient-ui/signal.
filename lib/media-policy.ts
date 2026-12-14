@@ -7,7 +7,7 @@ export function mediaExpiresAt(publishedAt:string|null){const time=Date.parse(pu
 /** Every reference must be a successfully published post whose retention has elapsed. */
 export function retentionCandidates(state:State,now=Date.now()){
  const refs=new Map<string,{media:Media;eligible:boolean}[]>();
- for(const post of state.posts)for(const media of post.media){
+ for(const post of state.posts)for(const media of [...post.media,...(post.reelCover?[post.reelCover]:[])]){
   if(!ownedMediaPath(state.workspace.id,media.path))continue;
   const expiry=mediaExpiresAt(post.publishedAt);
   const eligible=post.status==="published"&&!!post.externalId&&!!expiry&&Date.parse(expiry)<=now;
@@ -18,4 +18,4 @@ export function retentionCandidates(state:State,now=Date.now()){
  for(const account of state.accounts)for(const plan of account.adsPlans||[])if(plan.cover){const m=plan.cover,list=refs.get(m.path)||[];list.push({media:m,eligible:false});refs.set(m.path,list)}
  return [...refs].filter(([,list])=>list.every(x=>x.eligible)&&list.some(x=>!x.media.removedAt)).map(([path])=>path);
 }
-export function assertMediaAvailable(state:State,path:string){return !state.posts.some(p=>p.media.some(m=>m.path===path&&!!m.removedAt))}
+export function assertMediaAvailable(state:State,path:string){return !state.posts.some(p=>[...p.media,...(p.reelCover?[p.reelCover]:[])].some(m=>m.path===path&&!!m.removedAt))}

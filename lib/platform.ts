@@ -92,7 +92,7 @@ export const instagram: PlatformAdapter = {
     validatePublish(p,a);
     const token = await reveal(a.tokenEncrypted!);
     if (p.format === "video") return (await graph<{id:string}>(`${a.externalId}/media`, token, {
-      media_type: "REELS", video_url: await signedMedia(p.media[0].path), caption: p.caption, share_to_feed: "true",
+      media_type: "REELS", video_url: await signedMedia(p.media[0].path), caption: p.caption, share_to_feed: "true", ...(p.reelCover?{cover_url:await signedMedia(p.reelCover.path)}:{}),
     })).id;
     const ids: string[] = [];
     for (const m of p.media) {

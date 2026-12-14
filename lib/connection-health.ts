@@ -14,7 +14,7 @@ const services = { store: withState, request: zernioRequest, sample: demo,
 };
 export async function checkConnection(actor: Actor, id: unknown, svc=services): Promise<ConnectionCheck> {
   const account=await svc.store(actor,false,s=>{
-    assertRole(actor,["owner","operator"]);
+    assertRole(actor,["owner","operator","editor","approver"]);
     const a=s.accounts.find(a=>a.id===id);
     if(!a) throw new AppError(404,"このワークスペースの接続を選択してください。");
     return structuredClone(a);
@@ -40,7 +40,7 @@ export async function checkConnection(actor: Actor, id: unknown, svc=services): 
     check={checkedAt,status:denied?"attention":"unavailable",message:denied?"接続先の認証を確認できません。再接続してください":"今は接続先の応答を確認できません。時間を置いて再確認してください"};
   }
   await svc.store(actor,true,s=>{
-    assertRole(actor,["owner","operator"]);
+    assertRole(actor,["owner","operator","editor","approver"]);
     const current=s.accounts.find(a=>a.id===account.id);
     if(!current || current.externalId!==account.externalId || current.zernio?.accountId!==account.zernio?.accountId || current.status!==account.status) throw new AppError(409,"接続が変更されました。再読み込みしてください。");
     current.connectionCheck=check;

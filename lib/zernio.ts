@@ -53,7 +53,7 @@ export function importZernioAccounts(
   accounts: ZernioAccount[],
   options: { instagramLogin?: boolean } = {},
 ) {
-  assertRole(actor, ["owner", "operator"]);
+  assertRole(actor, ["owner", "operator", "editor", "approver"]);
   for (const remote of accounts) {
     if (
       !/^[a-f\d]{24}$/i.test(remote._id) ||

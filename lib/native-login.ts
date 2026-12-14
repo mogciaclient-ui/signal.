@@ -61,9 +61,9 @@ export async function pollNativeLogin(flow:NativeFlow,settings:NativeSettings,id
   const response=await remote(flow,next,undefined,fetcher);
   if(response.status===200){
    const selection=await boundedJSON(response);
-   if(selection.status!=='selection_required'||!Array.isArray(selection.organizations)||selection.organizations.length<2||selection.organizations.length>100||selection.organizations.some((o:any)=>typeof o.id!=='string'||typeof o.name!=='string'))throw fail();
+   if(selection.status!=='selection_required'||!Array.isArray(selection.organizations)||selection.organizations.length<2||selection.organizations.length>100||selection.organizations.some((o:unknown)=>!o||typeof o!=='object'||typeof (o as Record<string,unknown>).id!=='string'||typeof (o as Record<string,unknown>).name!=='string'))throw fail();
    flow.resume=next.href;
-   return {status:'selection_required',organizations:selection.organizations.map((o:any)=>({id:o.id,name:o.name}))};
+   return {status:'selection_required',organizations:selection.organizations.map((o:{id:string;name:string})=>({id:o.id,name:o.name}))};
   }
   const location=response.headers.get('location');if(![302,303].includes(response.status)||!location)throw fail();
   const target=new URL(location,settings.issuer),callback=new URL(settings.callback);

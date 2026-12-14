@@ -157,3 +157,12 @@ test("company approvers can create and edit content without changing approval po
  assert.throws(()=>saveDraft(s,a,{...edited,approvalRequired:false},edited.version),/承認設定/);
  assert.throws(()=>saveDraft(s,actor('viewer'),{...edited,title:'閲覧者から変更'},edited.version),/権限/);
 });
+
+test('reel cover saves independently of video and rejects foreign media',()=>{
+ const s=seed();const a=actor('editor');const account=s.accounts[0];
+ const cover={id:crypto.randomUUID(),path:`workspaces/${a.workspaceId}/${crypto.randomUUID()}.jpg`,mime:'image/jpeg',width:1080,height:1920};
+ const p=saveDraft(s,a,{accountId:account.id,title:'リールの下書き',format:'video',media:[],reelCover:cover});
+ assert.equal(p.reelCover?.path,cover.path);assert.equal(p.media.length,0);
+ assert.throws(()=>saveDraft(s,a,{accountId:account.id,format:'video',media:[],reelCover:{...cover,path:`workspaces/${crypto.randomUUID()}/${cover.id}.jpg`}}),/サムネイル/);
+ const updated=saveDraft(s,a,{...p,reelCover:undefined},p.version);assert.equal(updated.reelCover,undefined);
+});

@@ -49,6 +49,7 @@ export type Media = {
   size?: number;
 };
 export type Post = {
+  reelCover?: Media;
   calendarOnly?:boolean;
   calendarRequestId?:string;
   contractEpoch?:string;

@@ -70,7 +70,7 @@ test("Zernio imports merge Instagram without losing existing posting credentials
     ["instagram", "facebook", "tiktok"],
   );
   assert.throws(
-    () => importZernioAccounts(s, { ...actor, role: "editor" }, remote),
+    () => importZernioAccounts(s, { ...actor, role: "viewer" }, remote),
     /権限/,
   );
 });

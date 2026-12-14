@@ -1,7 +1,7 @@
 import { accountPlatform } from "./accounts";
 import { AppError,assertRole,event,type Actor,type State } from "./model";
 export function replaceConnection(state:State, actor:Actor, nextId:string, previousId?:string) {
-  assertRole(actor,["owner","operator"]);
+  assertRole(actor,["owner","operator","editor","approver"]);
   if(state.workspace.id!==actor.workspaceId) throw new AppError(403,"ワークスペースが一致しません。");
   const next=state.accounts.find(a=>a.id===nextId);
   if(!next) throw new AppError(404,"新しい接続先を確認できません。");

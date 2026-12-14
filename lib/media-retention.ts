@@ -18,7 +18,7 @@ export async function cleanupMedia(actor:Actor,options:{dryRun?:boolean;now?:num
   if(!options.dryRun)for(const path of batch){try{
    await services.remove(path);
    const removedAt=new Date(options.now??Date.now()).toISOString();
-   for(const p of state.posts)for(const m of p.media)if(m.path===path){m.removedAt=removedAt;delete m.url;}
+   for(const p of state.posts)for(const m of [...p.media,...(p.reelCover?[p.reelCover]:[])])if(m.path===path){m.removedAt=removedAt;delete m.url;}
    removed++;
   }catch{failed++}}
   return {eligible:candidates.length,removed,failed,remaining:Math.max(0,candidates.length-removed),dryRun:!!options.dryRun};

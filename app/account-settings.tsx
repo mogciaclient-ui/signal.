@@ -59,6 +59,6 @@ export default function AccountSettings({ accounts, workspaceName, selectedPlatf
         {platform==="instagram"&&<p className="note">広告レポートには、広告を閲覧できるFacebookアカウントの接続が必要です</p>}
       </section>;
     })}
-    {!canConnect&&<p className="note">接続の変更はワークスペースのオーナーまたは運用代行が操作できます</p>}
+    {!canConnect&&<p className="note">閲覧専用のアカウントでは接続を変更できません</p>}
   </section>;
 }

@@ -346,7 +346,7 @@ export default function Workspace() {
     data?.role === "operator";
   const approve = data?.role === "admin" || data?.role === "owner" || data?.role === "approver";
   const managePolicy = data?.role === "admin" || data?.role === "operator";
-  const canConnect = managePolicy || data?.role === "owner";
+  const canConnect = edit;
   async function connectSocial(platform: "instagram" | "facebook" | "tiktok", instagramMethod: "instagram_login" | "facebook_login" = "instagram_login", targetAccountId?: string,replace=false) {
     if (dirty && !window.confirm("保存していない変更があります。SNSの接続画面へ移動しますか？")) return;
     setBusy(true); setError("");
@@ -1451,6 +1451,7 @@ function Composer({
   );
   const [placement, setPlacement] = useState<"feed"|"story">(initial?.placement || "feed");
   const [media, setMedia] = useState<Media[]>(initial?.media || []);
+  const [reelCover,setReelCover]=useState<Media|undefined>(initial?.reelCover);
   const [tiktok, setTikTok] = useState<TikTokOptions>(() => ({
     ...blankTikTok,
     ...initial?.tiktok,
@@ -1471,6 +1472,7 @@ function Composer({
     format,
     placement,
     media,
+    reelCover,
     at,
     when,
     studioDraft,
@@ -1509,6 +1511,7 @@ function Composer({
       format,
       placement: placement === "story" ? "story" : undefined,
       media,
+      reelCover: platform === "instagram" && placement !== "story" && format === "video" ? reelCover : undefined,
       scheduledAt:
         when === "now"
           ? new Date(Date.now() + 60000).toISOString()
@@ -1612,7 +1615,7 @@ function Composer({
             const targetFormat = next === "reel" || next === "video" || next === "story-video" ? "video" : "image";
             if (media.length && (targetPlacement !== placement || (targetFormat === "video") !== (format === "video"))) {
               if (!confirm("投稿タイプを変更すると選択したメディアを外します。変更しますか？")) return;
-              setMedia([]); setSlide(0);
+              setMedia([]); setReelCover(undefined); setSlide(0);
             }
             setPlacement(targetPlacement);
             setFormat(targetFormat === "video" ? "video" : targetPlacement !== "story" && media.length > 1 && format !== "video" ? "carousel" : "image");
@@ -1776,6 +1779,7 @@ function Composer({
             onChange={(e) => void upload(e.target.files)}
           />
         </div>
+        {platform === "instagram" && format === "video" && placement !== "story" && <div className="reel-cover-picker"><label className="button primary small">{reelCover?'サムネイル画像を変更':'サムネイル画像を追加'}<input hidden type="file" accept="image/jpeg,image/png" disabled={uploading||busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setUploading(true);setError('');try{const form=new FormData();form.set('file',await prepareImage(file,true));form.set('accountId',accountId);const response=await fetch('/api/upload',{method:'POST',body:form});const value=await response.json();if(!response.ok)throw Error(value.error);setReelCover(value)}catch(error){setError((error as Error).message)}finally{setUploading(false)}}}/></label>{reelCover&&<><Image src={reelCover.url||`/api/media/${reelCover.id}`} alt="リールのサムネイル" width={90} height={120} unoptimized/><button type="button" className="button small" onClick={()=>setReelCover(undefined)} disabled={busy||uploading}>画像を外す</button></>}<small>画像だけでも保存できます。リールの公開には動画が必要です</small></div>}
         <p className="note">
           {format === "video"
             ? "動画はMP4で保存します。プレビューで確認してから投稿してください。"
@@ -1897,6 +1901,7 @@ function Composer({
                 {media[0]?.mime.startsWith("video/") ? (
                   <video
                     src={media[0].url}
+                    poster={platform === "instagram" ? reelCover?.url : undefined}
                     controls muted
                     preload="metadata"
                     aria-label={`${socialName}動画プレビュー`}

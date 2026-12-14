@@ -72,6 +72,8 @@ export function saveDraft(
       : input.format === "carousel"
         ? "carousel"
         : "image";
+  const reelCover=input.reelCover;
+  if(reelCover && (accountPlatform(account)!=='instagram'||format!=='video'||placement==='story'||!['image/jpeg','image/png'].includes(reelCover.mime)||!reelCover.path.startsWith(`workspaces/${actor.workspaceId}/`)||!assertMediaAvailable(state,reelCover.path)||reelCover.removedAt))throw new AppError(400,'このアカウントにアップロードしたリールのサムネイル画像を選択してください');
   if (placement === "story" && format === "carousel") throw new AppError(400,"ストーリーズは画像または動画を1つ選択してください。");
   if (media.length > (format === "carousel" ? 10 : 1))
     throw new AppError(400, "選択した投稿タイプの画像枚数を超えています。");
@@ -196,6 +198,7 @@ export function saveDraft(
     format,
     ...(placement ? { placement } : {}),
     media,
+    ...(reelCover?{reelCover}:{}),
     ...(accountPlatform(account) === "tiktok" && input.tiktok
       ? { tiktok: parseTikTokOptions(input.tiktok) }
       : {}),
@@ -345,6 +348,7 @@ export function validatePublish(
   post: Post,
   account?: import("./model").Account,
 ) {
+  if(post.reelCover?.removedAt)throw new AppError(410,"サムネイルの保存期限が終了しています");
   if(post.media.some(m=>m.removedAt))throw new AppError(410,"保存期限が終了した素材は投稿できません");
   if (post.placement === "story") {
     if (!account || accountPlatform(account) !== "instagram" || !zernioAccount(account)) throw new AppError(400,"ストーリーズの接続先を確認してください。");

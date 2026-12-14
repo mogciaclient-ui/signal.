@@ -33,7 +33,7 @@ export async function startSocialConnect(actor: Actor, input: unknown, origin: s
   const platform = connectPlatform(input);
   const method = platform === "instagram" ? loginMethod(methodInput) : undefined;
   const selected = await svc.store(actor, false, (s) => {
-    assertRole(actor, ["owner", "operator"]);
+    assertRole(actor, ["owner", "operator", "editor", "approver"]);
     const account = s.accounts.find(a => (a.platform || "instagram") === "instagram" && a.provider !== "zernio" && a.status === "connected" && (!accountId || a.id === accountId));
     if (method === "facebook_login" && !account)
       throw new AppError(400, "先にInstagramの投稿・分析用アカウントを接続してください。");
@@ -82,7 +82,7 @@ export async function finishSocialConnect(subject: string, url: URL, cookieNonce
   const workspaceId = await svc.take(digest(platform,nonce, methodParam ? method : undefined,target,replacing), subject);
   if (!workspaceId) throw new AppError(400, "接続の有効期限が切れました。Settingsから接続し直してください。");
   const actor: Actor = { subject, workspaceId, role: "viewer" };
-  await svc.store(actor, false, () => assertRole(actor, ["owner", "operator"]));
+  await svc.store(actor, false, () => assertRole(actor, ["owner", "operator", "editor", "approver"]));
   if (url.searchParams.has("error")) return { workspaceId, platform, status: "cancelled" as const };
   if (url.searchParams.get("connected") !== platform)
     throw new AppError(400, "SNSの接続が完了していません。接続をやり直してください。");

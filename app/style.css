@@ -2546,3 +2546,6 @@ td:first-child {
 @media(max-height:720px) and (min-width:801px){.native-qr-mark{width:108px;height:108px;margin-bottom:16px}.native-login-designed h2{font-size:22px}.login-qr-pending .native-login-description{margin-bottom:16px}}
 
 .sidebar-logout{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px}
+
+.composer-type select { width:50%; min-width:140px; }
+.reel-cover-picker{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:16px 0}.reel-cover-picker img{object-fit:contain}.reel-cover-picker small{width:100%;color:#666}

@@ -425,6 +425,10 @@ test("Instagram reels use video publishing with revision approval and reject inv
  const body=zernioBody(actor,f.account,p,["https://cdn.example/reel.mp4"]);
  assert.equal(body.mediaItems[0].type,"video");
  assert.equal(body.content,p.caption);
+ const withCover=zernioBody(actor,f.account,{...p,reelCover:{...media,mime:'image/jpeg'}},["https://cdn.example/reel.mp4"],"https://cdn.example/cover.jpg");
+ assert.equal(withCover.mediaItems.length,1);
+ assert.equal(withCover.mediaItems[0].instagramThumbnail,"https://cdn.example/cover.jpg");
+ assert.equal(withCover.mediaItems[0].type,"video");
  assert.ok(!("platformSpecificData" in body.platforms[0]));
  const result=await runZernioPublish(actor,p.id,f.svc);
  assert.ok("published" in result && result.published);

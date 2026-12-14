@@ -348,7 +348,7 @@ async function handler(req: Request, context: Context) {
       return NextResponse.json({ authUrl: result.authUrl });
     }
     if (route === "integrations/zernio" && req.method === "POST") {
-      await withState(a, false, () => assertRole(a, ["owner","operator"]));
+      await withState(a, false, () => assertRole(a, ["owner","operator","editor","approver"]));
       const input = await req.json();
       const platform = input.platform === undefined ? undefined : connectPlatform(input.platform);
       const accounts = (await listZernioAccounts(a)).filter(account => !platform || account.platform === platform);
@@ -461,7 +461,7 @@ async function handler(req: Request, context: Context) {
       const state = await withState(a, false, (s) => structuredClone(s));
       // Report drafts, recipients and forecast visibility are server-owned.
       state.workspace.strategies=(state.workspace.strategies||[]).filter(p=>!p.reportLedger).map(publicStrategy);
-      const media = [...state.accounts.flatMap(a=>(a.adsPlans||[]).flatMap(p=>p.cover?[p.cover]:[])),...state.posts.flatMap(p=>[...p.media,...(p.studioDraft?.logo?[p.studioDraft.logo]:[]),...(p.studioDraft?.slides.flatMap(s=>s.background?[s.background]:[])||[])]),...(state.workspace.strategies||[]).flatMap(p=>(p.campaigns||[]).flatMap(c=>c.referenceImage?[c.referenceImage]:[]))];
+      const media = [...state.accounts.flatMap(a=>(a.adsPlans||[]).flatMap(p=>p.cover?[p.cover]:[])),...state.posts.flatMap(p=>[...p.media,...(p.reelCover?[p.reelCover]:[]),...(p.studioDraft?.logo?[p.studioDraft.logo]:[]),...(p.studioDraft?.slides.flatMap(s=>s.background?[s.background]:[])||[])]),...(state.workspace.strategies||[]).flatMap(p=>(p.campaigns||[]).flatMap(c=>c.referenceImage?[c.referenceImage]:[]))];
       const paths=[...new Set(media.filter(m=>!m.removedAt&&m.path.startsWith(`workspaces/${a.workspaceId}/`)).map(m=>m.path))];
       const urls=new Map(await Promise.all(paths.map(async path=>[path,demo()?`/api/media/${path.split("/").at(-1)?.replace(/\.(jpg|mp4)$/i,"")}${path.endsWith(".mp4")?"?type=video":""}`:await mediaUrl(path)] as const)));
       for(const m of media)if(urls.has(m.path))m.url=urls.get(m.path);
@@ -473,7 +473,7 @@ async function handler(req: Request, context: Context) {
           delete safe.siteTracking;
           return safe;
         }),
-        zernioReady: ["admin","owner","operator"].includes(a.role) && zernioConfigured(a),
+        zernioReady: ["admin","owner","operator","editor","approver"].includes(a.role) && zernioConfigured(a),
         role: a.role,
         demo: demo(),
       });
