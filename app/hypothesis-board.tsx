@@ -1,4 +1,5 @@
 "use client";
+import {confirmAction} from "./confirm-action";
 import type { Post, StrategyHypothesis } from "../lib/model";
 import type { SocialPlatform } from "../lib/accounts";
 import {
@@ -241,11 +242,10 @@ export default function HypothesisBoard({
               type="button"
               className="button small"
               disabled={disabled}
-              onClick={() => {
+              onClick={async () => {
                 if (
-                  window.confirm(
-                    "この仮説を計画から外しますか？保存するまで変更は確定しません。",
-                  )
+                  (await confirmAction(
+                    "この仮説を計画から外しますか？保存するまで変更は確定しません。",))
                 )
                   onChange(value.filter((x) => x.id !== h.id));
               }}

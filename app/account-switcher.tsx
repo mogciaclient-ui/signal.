@@ -8,7 +8,7 @@ import { accountPlatform, platformNames, type SocialPlatform } from "../lib/acco
 function AccountLabel({ account, fallback }: { account?: Account; fallback?: SocialPlatform }) {
   const platform = account ? accountPlatform(account) : fallback || "instagram";
   return <>
-    <span className={`avatar social-logo social-logo-${platform}`} aria-hidden="true"><Image src={`/social/${platform}.png`} alt="" width={32} height={32}  sizes="32px"/></span>
+    <span className={`avatar social-logo social-logo-${platform}`} aria-hidden="true"><Image src={`/social/${platform}.png`} alt="" width={32} height={32} priority sizes="32px"/></span>
     <span className="account-switch-copy">
       <small>{platformNames[platform]}{platform === "instagram" && account ? account.provider === "zernio" ? " · IG" : " · FB" : ""}</small>
       <b title={account?.username}>{account ? `${platform === "facebook" ? "" : "@"}${account.username}` : "未接続"}</b>
@@ -47,7 +47,7 @@ export default function AccountSwitcher({ accounts, value, busy, onChange, platf
       <svg className="account-switch-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="m7 10 5 5 5-5" stroke="currentColor" strokeWidth="1.5" /></svg>
     </summary>
     <div className="account-switch-menu" id={id} aria-label="接続したSNS">
-      {accounts.length ? accounts.map(account => <button type="button" key={account.id} disabled={busy} aria-pressed={account.id === value} onClick={() => {
+      {accounts.length ? accounts.map(account => <button type="button" aria-label={`${platformNames[accountPlatform(account)]} ${account.username} に切り替え`} key={account.id} disabled={busy} aria-pressed={account.id === value} onClick={() => {
         onChange(account.id);
         if (root.current) { root.current.open = false; root.current.querySelector("summary")?.focus(); }
       }}>

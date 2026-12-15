@@ -3,10 +3,9 @@ import {AIRobotIcon} from "../components/AIRobotIcon";
 import PostThumbnail from "./post-thumbnail";
 import SchedulePostDialog from "./schedule-post-dialog";
 
-import {useEffect,useState,useRef} from 'react';
+import {useEffect,useState,useRef,useMemo} from 'react';
 import Link from './social-link';
-import {SignalLoader} from '../components/SignalLoader';
-import type {dashboardData} from '../lib/dashboard';
+import {dashboardData} from '../lib/dashboard';
 import styles from './dashboard-overview.module.css';
 type Dashboard=ReturnType<typeof dashboardData>;
 type Entry=Dashboard['calendar'][number];
@@ -14,25 +13,13 @@ const statusName=(s:string)=>s==='uncreated'?'未作成':s==='published'?'公開
 const destination=(s:Pick<Entry,'status'|'postId'|'month'|'id'>)=>s.status==='published'?`/insight?post=${s.postId}`:s.postId?`/studio/new?edit=${s.postId}`:`/studio/new?planMonth=${s.month}&planSlot=${s.id}`;
 const shift=(date:string,days:number)=>{const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)};
 const short=(date:string)=>date.slice(5).replace('-','/');
-export default function DashboardOverview({accountId,stateVersion,canEdit,onRefresh}:{accountId:string;stateVersion?:object;canEdit:boolean;onRefresh:()=>Promise<void>}){
+export default function DashboardOverview({accountId,stateVersion,canEdit,onRefresh}:{accountId:string;stateVersion:import("../lib/model").State & {role:import("../lib/model").Role};canEdit:boolean;onRefresh:()=>Promise<void>}){
  const [newDate,setNewDate]=useState<string|null>(null);
  const modalRef=useRef<HTMLDivElement>(null);
- const [data,setData]=useState<Dashboard|null>(null),[error,setError]=useState(''),[selected,setSelected]=useState<string|null>(null),[activePoint,setActivePoint]=useState<string|null>(null);
- useEffect(()=>{
-  let active=true,request=0;
-  const refresh=()=>{
-   if(document.visibilityState==='hidden')return;
-   const current=++request;
-   fetch(`/api/dashboard?accountId=${encodeURIComponent(accountId)}`,{cache:'no-store'})
-    .then(async r=>{const value=await r.json();if(!r.ok)throw Error(value.error);if(active&&current===request){setData(value);setError('')}})
-    .catch(e=>{if(active&&current===request)setError(e.message)});
-  };
-  refresh();
-  window.addEventListener('focus',refresh);window.addEventListener('pageshow',refresh);document.addEventListener('visibilitychange',refresh);
-  return()=>{active=false;window.removeEventListener('focus',refresh);window.removeEventListener('pageshow',refresh);document.removeEventListener('visibilitychange',refresh)};
- },[accountId,stateVersion]);
+ const data=useMemo(()=>dashboardData(stateVersion,{subject:'view',workspaceId:stateVersion.workspace.id,role:stateVersion.role},accountId),[stateVersion,accountId]);
+ const [selected,setSelected]=useState<string|null>(null),[activePoint,setActivePoint]=useState<string|null>(null);
  useEffect(()=>{if(!selected)return;const previous=document.activeElement as HTMLElement|null;modalRef.current?.querySelector<HTMLElement>('button')?.focus();const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setSelected(null);if(e.key==='Tab'){const els=modalRef.current?.querySelectorAll<HTMLElement>('button,a[href]');if(!els?.length)return;const first=els[0],last=els[els.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}};window.addEventListener('keydown',close);return()=>{window.removeEventListener('keydown',close);previous?.focus()}},[selected]);
- if(error)return <p role="alert" className="alert error">{error}</p>;if(!data)return <SignalLoader size="section"/>;
+
  const first=new Date(data.month+'-01T00:00:00Z'),offset=(first.getUTCDay()+6)%7,cells=Math.ceil((offset+data.days)/7)*7,monthNumber=Number(data.month.slice(5));
  const next=data.next,daysUntil=next?.date?Math.round((Date.parse(next.date+'T00:00:00+09:00')-Date.parse(data.today+'T00:00:00+09:00'))/86400000):null;
  const uncreated=data.stages.find(s=>s.key==='uncreated')?.count||0;

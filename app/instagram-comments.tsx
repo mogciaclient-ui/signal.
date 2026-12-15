@@ -1,7 +1,10 @@
 "use client";
+import {confirmAction} from "./confirm-action";
+import PostThumbnail from "./post-thumbnail";
+import type {Post} from "../lib/model";
 import {SidebarIcon} from "../components/SidebarIcon";
 import { SignalLoader } from "../components/SignalLoader";
-import { useState } from "react";
+import { useState,useEffect } from "react";
 import type { CommentPost, Comment } from "../lib/instagram-engagement";
 async function request(path: string, body: unknown) {
   const r = await fetch(`/api/instagram/${path}`, {
@@ -15,12 +18,14 @@ async function request(path: string, body: unknown) {
 }
 function Reply({
   comment,
+  onSent,
   post,
   accountId,
   canReply,
   demo,
 }: {
   comment: Comment;
+  onSent:()=>void;
   post: CommentPost;
   accountId: string;
   canReply: boolean;
@@ -64,9 +69,8 @@ function Reply({
   async function send() {
     if (
       !message.trim() ||
-      !window.confirm(
-        `@${comment.from?.username || comment.from?.name || "コメント投稿者"}に次の内容で公開返信します。\n\n${message.trim()}`,
-      )
+      !(await confirmAction(
+        `@${comment.from?.username || comment.from?.name || "コメント投稿者"}に次の内容で公開返信します。\n\n${message.trim()}`,))
     )
       return;
     setBusy(true);
@@ -80,7 +84,7 @@ function Reply({
         message,
         requestId: crypto.randomUUID(),
       });
-      setSent(true);
+      setSent(true);onSent();
       setResult("返信を送信しました。");
     } catch (e) {
       setUncertain(true);
@@ -147,10 +151,12 @@ function Reply({
 }
 export default function InstagramComments({
   accountId,
+  localPosts=[],
   canReply,
   demo,
 }: {
   accountId: string;
+  localPosts?:Post[];
   canReply: boolean;
   demo: boolean;
 }) {
@@ -165,6 +171,8 @@ export default function InstagramComments({
     [loaded, setLoaded] = useState(false),
     [onlyComments, setOnlyComments] = useState(true),
     [search, setSearch] = useState("");
+  const [capturedAt,setCapturedAt]=useState("");
+  useEffect(()=>{let active=true;request("comments",{accountId,cached:true}).then(r=>{if(active){setPosts(r.posts||[]);setCursor(r.nextCursor);setLoaded(true);setCapturedAt(r.capturedAt||"")}if(r.cached&&Date.now()-Date.parse(r.capturedAt)>300000)request("comments",{accountId}).then(fresh=>{if(active){setPosts(fresh.posts||[]);setCursor(fresh.nextCursor);setCapturedAt(fresh.capturedAt||"")}}).catch(()=>{});}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[accountId]);
   const visiblePosts = posts.filter(post => (!onlyComments || post.commentCount > 0) && post.content.toLowerCase().includes(search.toLowerCase()));
   async function load(more = false) {
     setBusy(true);
@@ -181,7 +189,7 @@ export default function InstagramComments({
             ] as CommentPost[])
           : r.posts,
       );
-      setCursor(r.nextCursor);
+      setCursor(r.nextCursor);setCapturedAt(r.capturedAt||new Date().toISOString());
       if (!more) { setSelected(undefined); setComments([]); setThreadCursor(undefined); setHasMore(false); }
       setLoaded(true);
       if (r.partial)
@@ -208,6 +216,7 @@ export default function InstagramComments({
         proof: post.proof,
         cursor: more ? threadCursor : undefined,
       });
+      if(r.unreplied)setPosts(old=>old.map(p=>p.id===post.id?{...p,unreplied:r.unreplied}:p));
       setSelected(post);
       setComments((old) =>
         more
@@ -235,7 +244,7 @@ export default function InstagramComments({
         </button>
       </div>
       <p className="note">
-        新しいコメントの反映には最大10分かかる場合があります。
+        {capturedAt?`最終取得：${new Date(capturedAt).toLocaleString("ja-JP")} · `:""}未返信数は投稿を開いて返信状況を取得すると表示します。取得範囲が不足する場合は未確認と表示します。SNSから取得できる直近の投稿を表示します。Studioの取得範囲とは異なる場合があります。新しいコメントの反映には最大10分かかる場合があります。
       </p>
       {error && (
         <p className="alert error" role="alert">
@@ -260,8 +269,9 @@ export default function InstagramComments({
               aria-pressed={selected?.id === post.id}
               onClick={() => void thread(post)}
             >
+              <span className="comment-post-thumbnail"><PostThumbnail src={localPosts.find(p=>p.externalId===post.id||p.zernioPostId===post.id)?.media.find(m=>m.mime.startsWith("image/")&&!m.removedAt)?.url} label="投稿"/></span>
               <span className="comment-post-title">{post.content.trim().split(/\r?\n/).find(Boolean)?.slice(0,90) || "投稿"}</span>
-              <span className="comment-post-meta"><span className={post.commentCount > 0 ? "comment-count has-comments" : "comment-count"}>{post.commentCount}件</span></span>
+              <span className="comment-post-meta">{(()=>{const at=localPosts.find(p=>p.externalId===post.id||p.zernioPostId===post.id)?.publishedAt;return at?<time dateTime={at}>{new Date(at).toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo"})}</time>:null})()}<span className={post.commentCount > 0 ? "comment-count has-comments" : "comment-count"}>{post.commentCount}件</span><small className="comment-unreplied">未返信 {post.unreplied?.count==null?"未確認":`${post.unreplied.count}件${post.unreplied.partial?"以上":""}`}</small></span>
             </button>
           ))}
           {!visiblePosts.length && <div className="inbox-list-empty">{!loaded ? "取得すると投稿がここに表示されます。" : search ? "一致する投稿はありません。" : onlyComments ? "取得した投稿にコメントはありません。「すべて」で投稿を確認できます。" : "取得できる投稿はありません。"}</div>}
@@ -287,6 +297,7 @@ export default function InstagramComments({
                 <Reply
                   key={`${selected.id}:${comment.id}`}
                   comment={comment}
+                  onSent={()=>setPosts(old=>old.map(p=>p.id===selected.id?{...p,unreplied:undefined}:p))}
                   post={selected}
                   accountId={accountId}
                   canReply={canReply}

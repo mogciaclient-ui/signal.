@@ -7,6 +7,7 @@ import {
   commentThread,
   replyComment,
   adAccounts,
+  adCampaigns,
   adReport,
   type EngagementServices,
 } from "../lib/instagram-engagement";
@@ -208,4 +209,27 @@ test("dedicated ads connections work without a posting Facebook account and reje
   await assert.rejects(adAccounts(actor,{accountId:target.id},f.svc));
   assert.equal(used.length,count);
   assert.equal(f.writes,0);
+});
+
+test('combined ad reports retain Instagram and Facebook rows and exclude other placements',async()=>{
+ const f=fixture();const report=await adReport(actor,{accountId:f.s.accounts[0].id,adAccountId:'act_1',fromDate:'2026-11-01',toDate:'2026-11-30',placements:'all'},f.svc);
+ assert.deepEqual(report.rows.map(r=>r.publisher_platform),['instagram','facebook']);assert.deepEqual(report.rows.map(r=>r.spend),['20','99']);assert.match(report.scope,/Instagram・Facebook/);const q=new URLSearchParams(f.paths.at(-1)!.split('?')[1]);assert.deepEqual(JSON.parse(q.get('filtering')!)[0].value,['instagram','facebook']);assert.equal(f.writes,0);
+});
+test('campaign states include ads without impressions, validate scope and paginate independently',async()=>{
+ const f=fixture(),base=f.svc.request;f.svc.request=(async(a,c,path)=>{if(!path.startsWith('ads/campaigns?'))return base(a,c,path);f.paths.push(path);return {campaigns:[{platformCampaignId:'11',campaignName:'稼働中',platformAdAccountId:'act_1',status:'active',platformCampaignStatus:'ACTIVE',reviewStatus:'approved',adCount:1},{platformCampaignId:'12',campaignName:'実績なし',platformAdAccountId:'act_1',status:'paused',platformCampaignStatus:'ACTIVE',adCount:0},{platformCampaignId:'99',campaignName:'別会社',platformAdAccountId:'act_foreign',status:'active',adCount:1}],pagination:{page:1,pages:2}}}) as EngagementServices['request'];
+ const input={accountId:f.s.accounts[0].id,adAccountId:'act_1'};const result=await adCampaigns(actor,input,f.svc);assert.deepEqual(result.campaigns.map(c=>c.id),['11','12']);assert.equal(result.campaigns[0].status,'active');assert.equal(result.campaigns[0].campaignStatus,'ACTIVE');assert.equal(result.campaigns[1].adCount,0);assert.equal(result.campaigns[1].status,'paused');assert.equal(result.campaigns[1].campaignStatus,'ACTIVE');assert.equal(result.nextPage,2);
+ const count=f.paths.filter(p=>p.startsWith('ads/campaigns?')).length;await assert.rejects(adCampaigns(actor,{...input,adAccountId:'foreign'},f.svc),/広告アカウント/);await assert.rejects(adCampaigns(actor,{...input,page:0},f.svc),/ページ/);assert.equal(f.paths.filter(p=>p.startsWith('ads/campaigns?')).length,count);assert.equal(f.writes,0);
+});
+
+test('cached Inbox results survive reopening and store no reusable thread proofs',async()=>{
+ const f=fixture(),accountId=f.s.accounts[0].id;
+ const first=await commentPosts(actor,{accountId},f.svc),calls=f.paths.length;
+ const reopened=await commentPosts(actor,{accountId,cached:true},f.svc);
+ assert.equal(f.paths.length,calls);
+ assert.deepEqual(reopened.posts,first.posts);
+ const other={...actor,subject:'other-viewer',role:'viewer' as const};
+ const view=await commentPosts(other,{accountId,cached:true},f.svc);
+ assert.equal(view.posts[0].proof,first.posts[0].proof);
+ assert.ok(!('proof' in f.s.accounts.find(a=>a.id===accountId)!.commentCache!.posts[0]));
+ assert.ok(f.s.accounts.find(a=>a.id===accountId)?.commentCache?.capturedAt);
 });

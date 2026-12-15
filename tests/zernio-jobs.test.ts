@@ -453,3 +453,17 @@ test('sync refreshes expiring imported image URLs without duplicating posts or r
  assert.equal(importedPostStart(f.s,f.account.id,'2026-09-12'),'2026-09-11');
  f.post.deletedAt='2026-12-01T00:00:00Z';assert.equal(importedPostStart(f.s,f.account.id,'2026-09-12'),'2026-09-12');
  });
+
+test('remote deletion is scoped to the exact SNS account and never inferred from missing analytics', () => {
+  const f=fixture('tiktok');
+  f.post.status='published';f.post.externalId='native-deleted';
+  const row={postId:'native-deleted',status:'deleted',accountId:f.account.zernio!.accountId,platform:'tiktok'};
+  mergeZernioAnalytics(f.s,f.account,[{...row,accountId:'foreign'}],undefined);
+  assert.equal(f.post.deletedAt,undefined);
+  mergeZernioAnalytics(f.s,f.account,[],undefined);
+  assert.equal(f.post.deletedAt,undefined);
+  mergeZernioAnalytics(f.s,f.account,[row],undefined,'2026-12-14T00:00:00Z');
+  assert.equal(f.post.deletedAt,'2026-12-14T00:00:00Z');
+  mergeZernioAnalytics(f.s,f.account,[{...row,status:'published',publishedAt:'2026-12-01T00:00:00Z'}],undefined);
+  assert.equal(f.post.deletedAt,'2026-12-14T00:00:00Z');
+});

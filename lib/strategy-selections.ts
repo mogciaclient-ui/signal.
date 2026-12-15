@@ -168,6 +168,7 @@ function many(v: unknown, options: readonly string[], limit: number) {
 export function validateSelections(
   value: unknown,
   platform: SocialPlatform,
+  previous?:StrategySelections,
 ): StrategySelections {
   const v = {...object(value)};
   if (v.industry === "士業・サービス") v.industry = "サービス";
@@ -197,8 +198,8 @@ export function validateSelections(
   s.ages = many(v.ages, selectionOptions.ages, 7);
   s.genders = many(v.genders, selectionOptions.genders, 3);
   const candidates = strategyCandidates(s.industry, s.goal);
-  s.strengths = many(v.strengths, [...new Set([...candidates.strengths,...selectionOptions.strengths])], 3);
-  s.themes = many(v.themes, [...new Set([...candidates.themes,...selectionOptions.themes])], 6);
+  s.strengths = normalizeStrengths(many(v.strengths, [...new Set([...candidates.strengths,...selectionOptions.strengths,...companyStrengthCandidates(s.industry),...Object.keys(strengthAliases),...(previous?.strengths||[])])], 3));
+  s.themes = normalizeThemes(many(v.themes, [...new Set([...candidates.themes,...selectionOptions.themes,...Object.keys(themeAliases),...(previous?.themes||[])])], 6));
   const other = v.industryOther ?? "";
   if (typeof other !== "string" || other.length > 100 || /[\r\n]/.test(other)) throw new AppError(400,"業種の補足は100文字以内の1行で入力してください。");
   if (s.industry === "その他") s.industryOther = other.trim();
@@ -329,7 +330,7 @@ const goalCandidates: Record<string,{strengths:string[];themes:string[]}> = {
  "採用につなげる":{strengths:["働く環境","成長の機会","チームの雰囲気"],themes:["社員の一日","社員インタビュー","研修・成長の機会","募集職種・応募方法"]},
  "イベントに集める":{strengths:["体験できること","参加しやすさ"],themes:["イベントの見どころ","参加方法・当日の流れ"]},
 };
-export function strategyCandidates(industry:string,goal:string){
+function rawStrategyCandidates(industry:string,goal:string){
  if(goal==="採用につなげる")return {strengths:["働く環境","成長の機会","チームの雰囲気","福利厚生・休暇制度","給与・評価の透明性","柔軟な働き方","教育・資格取得支援","社員同士の支え合い","地域で働ける安心感"],themes:["社員の一日","社員インタビュー","研修・成長の機会","募集職種・応募方法","福利厚生・休暇の使い方","入社前後のギャップ","職種別の仕事内容","社員のキャリア事例","チームの雰囲気","応募前の疑問","入社後のサポート"]};
  const base=industryCandidates[industry === "士業・サービス" ? "サービス" : industry] || {strengths:[...selectionOptions.strengths],themes:[...selectionOptions.themes]};
  const purpose=goalCandidates[goal]||{strengths:[],themes:[]};
@@ -337,3 +338,17 @@ export function strategyCandidates(industry:string,goal:string){
  const extraThemes=goal==="採用につなげる"?["福利厚生・休暇の使い方","入社前後のギャップ","職種別の仕事内容","社員のキャリア事例","チームの雰囲気","応募前の疑問","入社後のサポート"]:["利用前と利用後の変化","お客さまが選んだ理由","価格・プランの違い","実際の相談と対応","よくある失敗と対策","担当者・作り手の紹介","はじめての方向け案内","比較・検討のポイント"];
  return {strengths:[...new Set([...purpose.strengths,...base.strengths,...extraStrengths])],themes:[...new Set([...purpose.themes,...base.themes,...extraThemes])]};
 }
+
+export const strengthAliases:Record<string,string>={
+ '地域に根ざした対応':'地域とのつながり','要望に合わせた提案':'提案力',
+ '実際の成果・改善事例':'実績・口コミ','作り手の想い':'独自のこだわり',
+};
+export const normalizeStrengths=(values:string[])=>[...new Set(values.map(v=>strengthAliases[v]||v))];
+export function companyStrengthCandidates(industry:string){
+ const base=industryCandidates[industry === '士業・サービス'?'サービス':industry]?.strengths||[...selectionOptions.strengths];
+ return normalizeStrengths([...base,'提案力','対応の早さ','料金・条件のわかりやすさ','利用前の不安への対応','継続利用のしやすさ','実績・口コミ','独自のこだわり','地域とのつながり']);
+}
+
+export const themeAliases:Record<string,string>={'初めての利用ガイド':'はじめての方向け案内','職場の雰囲気':'チームの雰囲気','研修・成長':'研修・成長の機会'};
+export const normalizeThemes=(values:string[])=>[...new Set(values.map(v=>themeAliases[v]||v))];
+export function strategyCandidates(industry:string,goal:string){const c=rawStrategyCandidates(industry,goal);return {strengths:normalizeStrengths(c.strengths),themes:normalizeThemes(c.themes)}}

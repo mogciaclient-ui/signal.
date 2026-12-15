@@ -49,9 +49,9 @@ test('dashboard uses production state and current local layout instead of older 
  assert.equal(data.recentCount,state.posts.filter(p=>p.status==='published').length);
 });
 
-test('ad reads forward only approved fields and never allow connect or publish writes',async()=>{
- const req=new Request('http://127.0.0.1:3100/api/instagram/ad-report',{method:'POST',headers:{origin:'http://127.0.0.1:3100'},body:JSON.stringify({accountId:'own-account',adAccountId:'ad-account',fromDate:'2026-12-01',toDate:'2026-12-10',danger:'discard'})});
- const result=await localPreview(req,(async(url,init)=>{assert.equal(url,'https://signal-tool.com/api/instagram/ad-report');assert.equal(JSON.parse(String(init?.body)).danger,undefined);assert.equal(JSON.parse(String(init?.body)).accountId,'own-account');return Response.json({rows:[]})}) as typeof fetch);assert.equal(result.status,200);
+test('creator reads forward only approved fields and never allow connect or publish writes',async()=>{
+ const req=new Request('http://127.0.0.1:3100/api/tiktok/creator',{method:'POST',headers:{origin:'http://127.0.0.1:3100'},body:JSON.stringify({accountId:'own-account',adAccountId:'ad-account',fromDate:'2026-12-01',toDate:'2026-12-10',danger:'discard'})});
+ const result=await localPreview(req,(async(url,init)=>{assert.equal(url,'https://signal-tool.com/api/tiktok/creator');assert.equal(JSON.parse(String(init?.body)).danger,undefined);assert.equal(JSON.parse(String(init?.body)).accountId,'own-account');return Response.json({rows:[]})}) as typeof fetch);assert.equal(result.status,200);
  const denied=await localPreview(new Request('http://127.0.0.1:3100/api/instagram/ads-connect',{method:'POST',headers:{origin:'http://127.0.0.1:3100'},body:'{}'}),(async()=>{throw Error('Do not forward writes')}) as typeof fetch);assert.equal(denied.status,403);
 });
 

@@ -16,7 +16,7 @@ import {AppError,type Actor,type StrategyPlan,type State,type Post} from "./mode
 /** Development-only bridge. Never forwards arbitrary URLs or write operations. */
 const origin = 'https://signal-tool.com';
 const reads = new Set(['public-config', 'access', 'state', 'dashboard', 'notifications', 'reports', 'reports/settings', 'ai/strategy-job', 'ai/config', 'instagram/account-insights', 'tiktok/account-insights','ai/combined-review-config']);
-const readPosts = new Set(['instagram/ad-accounts','instagram/ad-report','tiktok/creator']);
+const readPosts = new Set(['instagram/ad-accounts','instagram/ad-campaigns','instagram/ad-report','tiktok/creator']);
 const sessionCookies = new Map([['signal-session', 'signal-preview-session'], ['signal-workspace', 'signal-preview-workspace']]);
 // Local-only plan edits expire with the development process/session. No upstream writes.
 const strategyOverlays=new Map<string,{at:number;plans:Map<string,{accountId:string;plan:StrategyPlan}>;posts?:Map<string,Post>}>();
@@ -72,7 +72,7 @@ export async function localPreview(req: Request, fetcher: typeof fetch = fetch):
       if (login && typeof input.idToken === 'string' && input.idToken.length <= 12000) body = JSON.stringify({idToken: input.idToken});
       if (select && typeof input.workspaceId === 'string' && /^[a-f0-9-]{36}$/i.test(input.workspaceId)) body = JSON.stringify({workspaceId: input.workspaceId});
       if (readPost && input && typeof input === 'object' && typeof input.accountId === 'string') {
-        const keys=['instagram/ad-accounts','tiktok/creator'].includes(path)?['accountId']:['accountId','adAccountId','fromDate','toDate','cursor'];
+        const keys=['instagram/ad-accounts','tiktok/creator'].includes(path)?['accountId']:['accountId','adAccountId','fromDate','toDate','cursor','placements','page'];
         const safe=Object.fromEntries(keys.filter(key=>typeof input[key]==='string'&&input[key].length<=2000).map(key=>[key,input[key]]));
         if(safe.accountId)body=JSON.stringify(path==='tiktok/creator'?{...safe,video:input.video===true}:safe);
       }

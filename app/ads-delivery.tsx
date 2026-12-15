@@ -27,6 +27,7 @@ export default function AdsDelivery({accountId,accountName,plans,canEdit,onSaved
  const locked=!!delivery&&['creating','activating','pausing'].includes(delivery.status);
  return <section className={`panel ${styles.root}`}>
   <div className="section-title"><h2>広告を配信する</h2>{delivery&&<span className={styles.status}>{delivery.remoteStatus==='pending_review'?'Metaの審査中':labels[delivery.status]}</span>}</div>
+  <ol className="delivery-progress" aria-label="配信までの手順">{["広告を選ぶ","相手と予算","内容確認","配信開始"].map((label,index)=>{const current=!plan?0:!delivery?1:delivery.status==="prepared"?2:3;return <li key={label} data-state={index<current?"done":index===current?"current":"pending"} aria-current={index===current?"step":undefined}><span>{index+1}</span>{label}</li>})}</ol>
   <p className={styles.intro}>画像と原稿を選んで、届ける相手・予算を確認して配信</p>
   {loading?<SignalLoader size="section"/>:<>
    <section className={styles.step}><h3><span>1</span>配信する広告</h3><div className={styles.row}><label>保存した広告<select aria-label="配信する広告" value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setConsent(false);setError('')}}><option value="">選択してください</option>{plans.map(p=><option key={p.id} value={p.id}>{p.title}{p.delivery?' · '+labels[p.delivery.status]:''}</option>)}</select></label>{canEdit&&<button className="button primary" type="button" onClick={()=>onEdit()}>画像・原稿を作る</button>}</div>
@@ -45,7 +46,7 @@ export default function AdsDelivery({accountId,accountName,plans,canEdit,onSaved
     {plan.budgetType==='daily'&&<p className={styles.note}>日予算はMetaが日ごとに調整します。期間合計は目安です</p>}
     {error&&<p role="alert" className="invalid">{error}</p>}
     {context?.local&&<p className={styles.local}>ローカルでの確認中です。Metaへの作成・配信は行いません</p>}
-    <div className={styles.actions}>
+    {!canEdit&&<p className={styles.note}>閲覧権限のため、配信の変更は担当者に依頼してください</p>}{!delivery&&(!adAccount||!category)&&<p className={styles.note}>広告アカウントと広告の内容を選択すると、配信内容を確認できます</p>}<div className={styles.actions}>
      {!delivery&&<button type="button" className="button primary" disabled={busy||!canEdit||!adAccount||!category} onClick={()=>void action('prepare')}>配信内容を確認</button>}
      {delivery?.status==='prepared'&&<button className="button primary" type="button" disabled={busy||!canEdit||context?.local} onClick={()=>void action('create')}>停止状態で広告を作成</button>}
      {delivery&&['paused','active','unknown','creating','activating','pausing'].includes(delivery.status)&&<button type="button" className="button primary" disabled={busy} onClick={()=>void action('refresh')}>状態・成果を更新</button>}
@@ -53,7 +54,7 @@ export default function AdsDelivery({accountId,accountName,plans,canEdit,onSaved
      <button type="button" className="button primary" onClick={onReport}>成果レポート</button>
      {(busy||locked)&&<SignalLoader size="inline"/>}
     </div>
-    {delivery?.status==='paused'&&context?.canLaunch&&<div className={styles.launch}><label><input type="checkbox" checked={consent} disabled={busy} onChange={e=>setConsent(e.target.checked)}/>この画像・原稿・案内先・期間・予算で配信することを確認しました</label><button type="button" className="button primary" disabled={busy||!consent||context.local} onClick={()=>void action('activate')}>この内容で配信を開始</button></div>}
+    {delivery?.status==='paused'&&context?.canLaunch&&<div className={styles.launch}><label><input type="checkbox" checked={consent} disabled={busy} onChange={e=>setConsent(e.target.checked)}/>この画像・原稿・案内先・期間・予算で配信することを確認しました</label><button type="button" className="button primary" disabled={busy||!consent||context.local} onClick={()=>void action('activate')}>この内容で配信を開始</button>{!consent&&<p className={styles.note}>内容の確認にチェックすると、配信を開始できます</p>}</div>}
     {delivery?.lastError&&<p role="status" className={styles.note}>{delivery.lastError}</p>}
     {!!delivery?.metrics&&<dl className={styles.summary}>{Object.entries({spend:'消化金額',impressions:'表示回数',reach:'リーチ',clicks:'クリック',ctr:'CTR',cpc:'CPC'}).map(([key,label])=>delivery.metrics?.[key]!==undefined&&<div key={key}><dt>{label}</dt><dd>{key==='spend'||key==='cpc'?yen(delivery.metrics![key]):delivery.metrics![key].toLocaleString('ja-JP')}{key==='ctr'?'%':''}</dd></div>)}</dl>}
     </section>

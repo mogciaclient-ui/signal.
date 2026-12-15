@@ -1,3 +1,4 @@
+import {unrepliedComments} from "./comment-status";
 import {websiteResults,type WebsiteResults} from "./ads-website-results";
 import { createHmac, timingSafeEqual, createHash } from "node:crypto";
 import { accountPlatform } from "./accounts";
@@ -12,6 +13,7 @@ export type CommentPost = {
   id: string;
   content: string;
   commentCount: number;
+  unreplied?:{count:number|null;partial:boolean};
   proof: string;
 };
 export type Comment = {
@@ -47,6 +49,7 @@ export type AdAccount = {
   currency: string;
   timezoneName?: string;
 };
+export type AdCampaign={id:string;name:string;status:string;campaignStatus:string;reviewStatus:string;adCount:number|null};
 export type AdRow = {
   website?: WebsiteResults;
   campaign_id: string;
@@ -126,6 +129,7 @@ export async function commentPosts(
   svc = services,
 ) {
   const a = await instagram(actor, input.accountId, svc);
+  if(input.cached===true && a.commentCache){const cached=a.commentCache;return {...cached,posts:cached.posts.map(p=>({...p,proof:sign(actor,a,p.id)})),cached:true};}
   const q = new URLSearchParams({
     profileId: a.zernio!.profileId,
     accountId: a.zernio!.accountId,
@@ -139,7 +143,7 @@ export async function commentPosts(
   const r = await svc.request<Inbox>(actor, a, `inbox/comments?${q}`);
   if (!Array.isArray(r.data))
     throw new AppError(502, "コメント一覧を読み取れませんでした。");
-  return {
+  const result = {
     posts: r.data
       .filter(
         (p) =>
@@ -156,6 +160,9 @@ export async function commentPosts(
     nextCursor: r.pagination?.hasMore ? r.pagination.nextCursor : undefined,
     partial: !!r.meta?.accountsFailed,
   };
+  const capturedAt=new Date().toISOString();
+  if(!input.cursor&&!result.partial)await svc.store(actor,true,s=>{const target=s.accounts.find(x=>x.id===a.id);if(target)target.commentCache={posts:result.posts.map(({proof,...p})=>{void proof;return p}),nextCursor:result.nextCursor,capturedAt}});
+  return {...result,capturedAt};
 }
 async function threadRequest(
   actor: Actor,
@@ -195,7 +202,10 @@ export async function commentThread(
   svc = services,
 ) {
   const a = await instagram(actor, input.accountId, svc);
-  return threadRequest(actor, a, input, svc);
+  const result=await threadRequest(actor,a,input,svc);
+  const unreplied=unrepliedComments(result.comments,a.username,!!result.pagination?.hasMore||!!input.cursor);
+  if(!input.cursor)await svc.store(actor,true,s=>{const cached=s.accounts.find(x=>x.id===a.id)?.commentCache?.posts.find(p=>p.id===input.postId);if(cached)cached.unreplied=unreplied});
+  return {...result,unreplied};
 }
 export async function replyComment(
   actor: Actor,
@@ -270,6 +280,7 @@ export async function replyComment(
       throw new AppError(502, "返信の送信結果を確認できませんでした。");
     await svc.store(actor, true, (s) => {
       const run = s.runs.find((r) => r.id === requestId)!;
+      const cached=s.accounts.find(x=>x.id===a.id)?.commentCache?.posts.find(p=>p.id===input.postId);if(cached)delete cached.unreplied;
       run.status = "success";
       run.finishedAt = new Date().toISOString();
     });
@@ -291,7 +302,9 @@ async function adConnection(actor: Actor, svc: EngagementServices, id: unknown) 
   return svc.store(actor, false, async (s) => {
     const target=s.accounts.find(a=>a.id===id&&!a.replacedBy&&["instagram","facebook"].includes(accountPlatform(a))&&a.status==="connected");
     if(!target)throw new AppError(404,"接続中のInstagramを選択してください");
-    const a = target.adsConnection ? {...target,zernio:{accountId:target.adsConnection.accountId,profileId:target.adsConnection.profileId}} : s.accounts.find(
+    const connections=[...new Map(s.accounts.filter(a=>!a.replacedBy&&a.status==='connected'&&a.adsConnection).map(a=>[a.adsConnection!.accountId,a.adsConnection!])).values()];
+    const shared=target.adsConnection||(connections.length===1?connections[0]:undefined);
+    const a = shared ? {...target,zernio:{accountId:shared.accountId,profileId:shared.profileId}} : s.accounts.find(
       (a) =>
         !a.replacedBy && accountPlatform(a) === "facebook" &&
         a.status === "connected" &&
@@ -329,6 +342,17 @@ export async function adAccounts(
   const a = await adConnection(actor, svc, input.accountId);
   return { accounts: await ads(actor, a, svc) };
 }
+export async function adCampaigns(actor:Actor,input:Record<string,unknown>,svc=services){
+ const a=await adConnection(actor,svc,input.accountId);
+ const selected=(await ads(actor,a,svc)).find(x=>x.id===input.adAccountId);
+ if(!selected)throw new AppError(403,'接続済みの広告アカウントを選択してください。');
+ const page=Number(input.page??1);if(!Number.isInteger(page)||page<1||page>100)throw new AppError(400,'広告一覧のページを確認してください');
+ const q=new URLSearchParams({accountId:a.zernio!.accountId,adAccountId:selected.id,includeEmpty:'true',limit:'20',page:String(page)});
+ const result=await svc.request<{campaigns:Record<string,unknown>[];pagination?:{page:number;pages:number}}>(actor,a,`ads/campaigns?${q}`);
+ if(!Array.isArray(result.campaigns))throw new AppError(502,'広告の配信状況を取得できませんでした');
+ const campaigns:AdCampaign[]=result.campaigns.filter(c=>c.platformAdAccountId===selected.id&&typeof c.platformCampaignId==='string'&&/^\d{1,32}$/.test(c.platformCampaignId)).map(c=>({id:String(c.platformCampaignId),name:String(c.campaignName||c.name||'名称未設定').slice(0,300),status:typeof c.platformCampaignStatus==='string'&&['PAUSED','DELETED','ARCHIVED'].includes(c.platformCampaignStatus.toUpperCase())?c.platformCampaignStatus.slice(0,60):typeof c.status==='string'?c.status.slice(0,60):'unknown',campaignStatus:typeof c.platformCampaignStatus==='string'?c.platformCampaignStatus.slice(0,60):'unknown',reviewStatus:typeof c.reviewStatus==='string'?c.reviewStatus.slice(0,60):'unknown',adCount:Number.isSafeInteger(c.adCount)&&Number(c.adCount)>=0?Number(c.adCount):null}));
+ return {campaigns,nextPage:result.pagination&&Number.isInteger(result.pagination.pages)&&result.pagination.pages>page&&page<100?page+1:null,capturedAt:new Date().toISOString()};
+}
 function dateRange(from: unknown, to: unknown) {
   const f = text(from),
     t = text(to);
@@ -351,6 +375,7 @@ export async function adReport(
   svc = services,
 ) {
   const platform=await svc.store(actor,false,s=>accountPlatform(s.accounts.find(x=>x.id===input.accountId)));
+  const placements=input.placements==="all"?["instagram","facebook"]:[platform];
   const a = await adConnection(actor, svc, input.accountId);
   const selected = (await ads(actor, a, svc)).find(
     (x) => x.id === input.adAccountId,
@@ -366,7 +391,7 @@ export async function adReport(
     actionBreakdowns: "action_type",
     breakdowns: "publisher_platform",
     filtering: JSON.stringify([
-      { field: "publisher_platform", operator: "IN", value: [platform] },
+      { field: "publisher_platform", operator: "IN", value: placements },
     ]),
     fromDate: range.from,
     toDate: range.to,
@@ -383,12 +408,12 @@ export async function adReport(
   if (!Array.isArray(r.data))
     throw new AppError(502, "広告成果を取得できませんでした。");
   const rows = r.data
-    .filter((row) => row.publisher_platform === platform)
+    .filter((row) => placements.includes(row.publisher_platform))
     .map((row) => {
       const result: AdRow = {
         campaign_id: String(row.campaign_id),
         campaign_name: String(row.campaign_name || "名称未設定"),
-        publisher_platform: platform,
+        publisher_platform: row.publisher_platform,
         website: websiteResults(row),
       };
       for (const key of [
@@ -416,6 +441,6 @@ export async function adReport(
     nextCursor: r.paging?.after || undefined,
     range,
     scope:
-      `この広告アカウントの${platform==="facebook"?"Facebook":"Instagram"}配信分`,
+      placements.length===2?"Instagram・Facebookの配信成果":`この広告アカウントの${platform==="facebook"?"Facebook":"Instagram"}配信分`,
   };
 }

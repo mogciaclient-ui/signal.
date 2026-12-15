@@ -1,4 +1,5 @@
 "use client";
+import {confirmAction} from "./confirm-action";
 import {useToastMessage} from "./toast";
 import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useState } from "react";
@@ -139,12 +140,11 @@ export default function ReviewHandoff({
           <button
             className="button"
             disabled={locked}
-            onClick={() => {
+            onClick={async () => {
               if (
                 (dirty || review.revision) &&
-                !window.confirm(
-                  "編集中の振り返りをAI提案で置き換えますか？保存済みの内容は保存ボタンを押すまで変わりません。",
-                )
+                !(await confirmAction(
+                  "編集中の振り返りをAI提案で置き換えますか？保存済みの内容は保存ボタンを押すまで変わりません。",))
               )
                 return;
               const actions = (savedAI.reviewActions || []).map((a) => ({

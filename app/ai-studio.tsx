@@ -120,6 +120,8 @@ export default function AIStudio(p: Props) {
           {busy ? <SignalLoader size="inline" /> : "AIで原稿・構成を提案"}
         </button>
       </div>
+      {!p.title.trim()&&<p className="note">管理用タイトルを入力するとAIで原稿・構成を提案できます</p>}
+      {!config?.ready&&<p className="note">AIを利用できません。<a href="mailto:mogcia.client@gmail.com">運営に問い合わせる</a></p>}
       {error && (
         <p role="alert" className="alert error">
           {error}

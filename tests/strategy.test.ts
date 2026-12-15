@@ -101,3 +101,22 @@ test("self-operating company approvers can save their content plan",()=>{
  const {actor,state}=empty();
  assert.equal(saveStrategy(state,{...actor,role:'approver'},blankStrategy('2026-12')).month,'2026-12');
 });
+
+test('saving a legacy two-post plan preserves count and arbitrary weekdays and quarter-hour times',()=>{
+ const {actor,state}=empty();
+ const input={...blankStrategy('2099-09'),monthlyPosts:2,purposes:['プロフィールを見る','フォローする'],cadence:{frequency:4,weekdays:[5,2],time:'20:30'}};
+ const saved=saveStrategy(state,actor,input);
+ assert.equal(saved.monthlyPosts,2);
+ assert.equal(saved.cadence?.frequency,2);
+ assert.deepEqual(saved.cadence?.weekdays,[2,5]);
+ const next=saveStrategy(state,actor,{...saved,cadence:{...saved.cadence!,time:'20:15'}});
+ assert.equal(next.cadence?.time,'20:15');
+ assert.deepEqual(next.purposes,input.purposes);
+ assert.equal(next.monthlyPosts,2);
+});
+
+test('legacy joined purposes become distinct choices without discarding existing selections',async()=>{
+ const {strategyPurposes}=await import('../lib/strategy-purpose');
+ assert.deepEqual(strategyPurposes({cta:'プロフィールを見る / 投稿を保存する / フォローする'}),['プロフィールを見る','投稿を保存する','フォローする']);
+ assert.deepEqual(strategyPurposes({objective:'知ってもらう'}),['プロフィールを見る','フォローする']);
+});

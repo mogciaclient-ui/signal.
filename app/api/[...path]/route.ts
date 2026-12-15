@@ -1,3 +1,4 @@
+import {displayError} from "../../../lib/display-error";
 import {deliveryContext,searchAdGeo,prepareAdDelivery,changeAdDelivery,inspectAdDelivery} from '../../../lib/ads-delivery';
 import {startAdsManageConnect} from '../../../lib/ads-connect';
 import {tiktokAccountInsights} from "../../../lib/tiktok-account-insights";
@@ -53,6 +54,7 @@ import {
   commentThread,
   replyComment,
   adAccounts,
+  adCampaigns,
   adReport,
 } from "../../../lib/instagram-engagement";
 import { tiktokCreator } from "../../../lib/zernio";
@@ -271,7 +273,7 @@ async function handler(req: Request, context: Context) {
       });
       return NextResponse.json({ ok: true });
     }
-    if(route.startsWith('operator/')&&await hasKagimoSession()){
+    if(route.startsWith('operator/')&&await hasKagimoSession()&&!(await pilotAccess(await sessionSubject())).admin){
       throw new AppError(403,'このログインは選択した会社専用です。全社管理には別途ログインしてください');
     }
     if (route === "operator/notice" && req.method === "POST") {
@@ -337,6 +339,7 @@ async function handler(req: Request, context: Context) {
         "instagram/thread": commentThread,
         "instagram/reply": replyComment,
         "instagram/ad-accounts": adAccounts,
+        "instagram/ad-campaigns": adCampaigns,
         "instagram/ad-report": adReport,
       };
       const operation = operations[route as keyof typeof operations];
@@ -744,7 +747,7 @@ async function handler(req: Request, context: Context) {
         ...(error instanceof RecentAuthenticationRequired?{code:error.code}:{}),
         error:
           error instanceof AppError
-            ? error.message
+            ? displayError(error.message)
             : "処理を完了できませんでした。設定と接続をご確認ください。",
       },
       { status },

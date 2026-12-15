@@ -73,7 +73,7 @@ export function editorialSlots(plan:StrategyPlan,today=jstDay(),platform:SocialP
 export function validateCadence(value:unknown):StrategyPlan["cadence"]{
  if(value===undefined)return undefined;
  const v=value as NonNullable<StrategyPlan["cadence"]>;
- if(!v||![4,8,12,"daily"].includes(v.frequency)||!Array.isArray(v.weekdays)||v.weekdays.length>7||new Set(v.weekdays).size!==v.weekdays.length||v.weekdays.some(n=>!Number.isInteger(n)||n<0||n>6)||typeof v.time!=="string"||!(v.time===""||/^([01]\d|2[0-3]):(00|30)$/.test(v.time)))throw new AppError(400,"投稿頻度・曜日・時間を確認してください");
+ if(!v||!(v.frequency==="daily"||Number.isInteger(v.frequency)&&Number(v.frequency)>=1&&Number(v.frequency)<=31)||!Array.isArray(v.weekdays)||v.weekdays.length>7||new Set(v.weekdays).size!==v.weekdays.length||v.weekdays.some(n=>!Number.isInteger(n)||n<0||n>6)||typeof v.time!=="string"||!(v.time===""||/^([01]\d|2[0-3]):(00|15|30|45)$/.test(v.time)))throw new AppError(400,"投稿頻度・曜日・時間を確認してください");
  if(v.autoSchedule!==undefined&&typeof v.autoSchedule!=='boolean'||v.reminderHours!==undefined&&(!Array.isArray(v.reminderHours)||v.reminderHours.length>4||v.reminderHours.some(h=>![1,6,24,48,72].includes(h))))throw new AppError(400,'予約・通知の設定を確認してください');
  return {frequency:v.frequency,weekdays:v.weekdays.slice().sort(),time:v.time,...(v.autoSchedule!==undefined?{autoSchedule:v.autoSchedule}:{}),...(v.reminderHours?{reminderHours:[...new Set(v.reminderHours)]}:{})};
 }

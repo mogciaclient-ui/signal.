@@ -22,6 +22,8 @@ type AnalyticsRow = {
   platform?: string;
   accountId?: string;
   syncStatus?: string;
+  errorCode?: string;
+  isDeleted?: boolean;
   platformPostUrl?: string;
   mediaType?: string;
   mediaProductType?: string;
@@ -36,6 +38,8 @@ type AnalyticsRow = {
     platformPostId?: string;
     platformPostUrl?: string;
     syncStatus?: string;
+    errorCode?: string;
+    isDeleted?: boolean;
     analytics?: Metrics;
   }[];
 };
@@ -101,6 +105,17 @@ export function mergeZernioAnalytics(
       )
     )
       continue;
+    const remoteId = target?.platformPostId || row.postId;
+    if ((target?.status || row.status) === "deleted" || (target ? target.isDeleted : row.isDeleted) === true || (target?.errorCode || row.errorCode) === "post_not_found") {
+      const existing = s.posts.find(p => p.accountId === account.id &&
+        ((!!remoteId && p.externalId === remoteId) || (!!row.latePostId && p.zernioPostId === row.latePostId)));
+      if (existing?.status === "published" && !existing.deletedAt && existing.placement !== "story") {
+        existing.deletedAt = capturedAt;
+        existing.updatedAt = capturedAt;
+        existing.version++;
+      }
+      continue;
+    }
     if (
       (target?.status || row.status) !== "published" ||
       !row.publishedAt ||
@@ -286,6 +301,22 @@ export async function runZernioSync(
         failures.push(
           "最新250件まで保存しました。取得期間を絞って過去分を確認してください。",
         );
+    }
+    // Analytics lists can omit deleted entries. Probe missing known posts explicitly;
+    // absence, generic 404s, permissions and transport errors are never deletion proof.
+    const missing = await svc.store(actor, false, s => s.posts.filter(p =>
+      p.accountId === account.id && p.status === "published" && !p.deletedAt && p.externalId &&
+      p.placement !== "story" && !rows.some(r => r.postId === p.externalId ||
+        r.latePostId === p.zernioPostId && !!p.zernioPostId ||
+        [...(r.platforms || []), ...(r.platformAnalytics || [])].some(t =>
+          t.accountId === account.zernio!.accountId && t.platformPostId === p.externalId))));
+    for (const post of missing) {
+      try {
+        const detail = await svc.request<AnalyticsRow>(actor, account,
+          `analytics?${new URLSearchParams({postId: post.zernioPostId || post.externalId!, accountId: account.zernio!.accountId, profileId: account.zernio!.profileId, platform: accountPlatform(account)})}`);
+        // merge validates exact account and platform before consuming any status.
+        if (detail && typeof detail === "object") rows.push(detail);
+      } catch { /* Preserve the post when remote availability cannot be confirmed. */ }
     }
     try {
       daily = await svc.request<Daily>(

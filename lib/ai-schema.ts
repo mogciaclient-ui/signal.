@@ -23,6 +23,7 @@ export const strategySchema = object({
   variants: list(
     object({
       kind: { type: "string", enum: ["awareness", "trust", "inquiry"] },
+      recommended: {type:"boolean",description:"目的と取得済みの根拠から最も適する1案だけtrue。成果の保証ではない"},
       title: str(100),
       thesis: str(600),
       audienceProblem: str(400),
@@ -112,6 +113,7 @@ export function parseVariants(
       throw new AppError(502, "投稿計画の件数を確認できませんでした。");
     return {
       kind: v.kind,
+      ...(typeof v.recommended==="boolean"?{recommended:v.recommended}:{}),
       title: text(v.title, 100),
       thesis: text(v.thesis, 600),
       audienceProblem: text(v.audienceProblem, 400),

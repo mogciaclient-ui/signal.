@@ -5,15 +5,15 @@ import {notify} from "./toast";
 import { useEffect, useState } from "react";
 import { SignalLoader } from "../components/SignalLoader";
 import { blankProfile, type BusinessProfile, type ProfileData } from "../lib/business-profile";
-import { selectionOptions, strategyCandidates } from "../lib/strategy-selections";
+import { selectionOptions, strategyCandidates,companyStrengthCandidates,normalizeStrengths } from "../lib/strategy-selections";
 
 export default function BusinessProfileForm({profile,canEdit,onSaved,onDirtyChange}:{profile?:BusinessProfile;canEdit:boolean;onSaved:()=>Promise<void>;onDirtyChange:(value:boolean)=>void}) {
- const [draft,setDraft]=useState<ProfileData>(()=>profile||blankProfile());
+ const [draft,setDraft]=useState<ProfileData>(()=>profile?{...profile,strengths:normalizeStrengths(profile.strengths)}:blankProfile());
  const [revision,setRevision]=useState(profile?.revision||0);
  const [dirty,setDirty]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const [candidate,setCandidate]=useState<{draft:Partial<ProfileData>;source:string}>();
- const options=strategyCandidates(draft.industry,""),locked=!canEdit||busy;
+ const options={...strategyCandidates(draft.industry,""),strengths:companyStrengthCandidates(draft.industry)},locked=!canEdit||busy;
  useEffect(()=>{onDirtyChange(dirty)},[dirty,onDirtyChange]);
  useEffect(()=>()=>onDirtyChange(false),[onDirtyChange]);
  function change(patch:Partial<ProfileData>) {
@@ -21,7 +21,7 @@ export default function BusinessProfileForm({profile,canEdit,onSaved,onDirtyChan
      const next={...old,...patch};
      if(patch.industry!==undefined || patch.goal!==undefined) {
        const choices=strategyCandidates(next.industry,next.goal);
-       next.strengths=next.strengths.filter(v=>choices.strengths.includes(v));
+       next.strengths=normalizeStrengths(next.strengths);
        next.themes=next.themes.filter(v=>choices.themes.includes(v));
      }
      return next;
@@ -34,7 +34,7 @@ export default function BusinessProfileForm({profile,canEdit,onSaved,onDirtyChan
  }
  async function run(action:()=>Promise<void>) {setBusy(true);setError("");setMessage("");try{await action()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
  function multi(key:"strengths"|"themes",label:string,limit:number) {
-   return <fieldset disabled={locked} className="profile-choices"><legend>{label} <small>{draft[key].length}/{limit}</small></legend><div className="strategy-choice-chips">{[...new Set([...options[key],...draft[key]])].map(value=><label key={value} className={draft[key].includes(value)?"selected":""}><input type="checkbox" checked={draft[key].includes(value)} disabled={locked||(!draft[key].includes(value)&&draft[key].length>=limit)} onChange={e=>change({[key]:e.target.checked?[...draft[key],value]:draft[key].filter(v=>v!==value)})}/><span>{value}</span></label>)}</div></fieldset>;
+   return <fieldset disabled={locked} className="profile-choices"><legend>{label} <small>{draft[key].length}/{limit}</small></legend><div className="strategy-choice-chips">{[...new Set([...options[key],...draft[key]])].map(value=><label key={value} className={draft[key].includes(value)?"selected":""}><input type="checkbox" checked={draft[key].includes(value)} disabled={locked} onChange={e=>{if(e.target.checked&&draft[key].length>=limit){setError(`${limit}つまでです。どれかを外してから選んでください`);return}change({[key]:e.target.checked?[...draft[key],value]:draft[key].filter(v=>v!==value)})}}/><span>{value}</span></label>)}</div></fieldset>;
  }
  return <section className="panel common-profile">
    <div className="section-title"><h2>会社・サービスの共通プロフィール</h2></div>
@@ -43,6 +43,7 @@ export default function BusinessProfileForm({profile,canEdit,onSaved,onDirtyChan
    {error&&<p className="alert error" role="alert">{error}</p>}
    <div className="profile-website"><label>HPのURL（任意）<input type="url" placeholder="https://example.com" value={draft.website} maxLength={2000} disabled={locked} onChange={e=>{change({website:e.target.value});setCandidate(undefined)}}/></label><button type="button" className="button" disabled={locked||!draft.website.trim()} onClick={()=>void run(async()=>{const result=await request("/website",{url:draft.website});setCandidate({draft:result.draft,source:draft.website})})}>{busy?<SignalLoader size="inline"/>:"HPから情報を整理"}</button><AIRemaining/></div>
 
+   {!draft.website.trim()&&<p className="note">HPのURLを入力すると情報を整理できます</p>}
    {candidate&&<div className="profile-candidate"><h3>HPから整理した候補</h3><dl>{([ ["name","会社・ブランド名"],["industry","業種"],["services","サービス内容"],["strengthsDetail","強み"] ] as const).map(([key,label])=>candidate.draft[key]&&<div key={key}><dt>{label}</dt><dd>{candidate.draft[key]}</dd></div>)}</dl><p className="note">不足や誤りを修正してから保存してください。目的やトーンはヒアリングで決めます</p><button type="button" className="button" disabled={locked||candidate.source!==draft.website} onClick={()=>{const values=Object.fromEntries(Object.entries(candidate.draft).filter(([,v])=>typeof v==="string"&&v.trim()));change(values);setCandidate(undefined)}}>入力欄に反映（まだ保存されません）</button></div>}
    <form onSubmit={e=>{e.preventDefault();void run(async()=>{const result=await request("",{...draft,goal:"",audience:"",tone:"",avoid:"",cta:"",themes:[],revision,confirmed:true});setDraft(result.profile);setRevision(result.profile.revision);setDirty(false);await onSaved();setMessage("共通プロフィールを保存しました");notify("共通プロフィールを保存しました")})}}>
      <fieldset disabled={locked} className="profile-fields">

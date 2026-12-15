@@ -3,6 +3,9 @@ import {useState} from "react";
 import type { StrategyPlan, StrategySelections } from "../lib/model";
 import type { SocialPlatform } from "../lib/accounts";
 import {
+  companyStrengthCandidates,
+  normalizeStrengths,
+  normalizeThemes,
   emptySelections,
   keywordOptions,
   selectionOptions,
@@ -27,10 +30,12 @@ function Select({
       {label}
       <select
         value={value}
+        title={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="">選んでください</option>
+        {value&&!options.includes(value)&&<option value={value}>{value}（保存済み）</option>}
         {options.map((v) => (
           <option key={v} value={v}>
             {v === "after" ? "開催後の報告" : v === "before" ? "事前の案内" : v}
@@ -55,12 +60,13 @@ function Multi({
   disabled: boolean;
   onChange: (v: string[]) => void;
 }) {
+  const [error,setError]=useState("");
   return (
     <fieldset className="strategy-choice-group" disabled={disabled}>
       <legend>
         {label}{" "}
         <small>
-          {value.length}/{limit}
+          {label==="年代"||label==="性別"?"":`${value.length}/${limit}`}
         </small>
       </legend>
       <div className="strategy-choice-chips">
@@ -70,20 +76,15 @@ function Multi({
               type="checkbox"
               checked={value.includes(v)}
               disabled={
-                disabled || (!value.includes(v) && value.length >= limit)
+                disabled
               }
-              onChange={(e) =>
-                onChange(
-                  e.target.checked
-                    ? [...value, v]
-                    : value.filter((x) => x !== v),
-                )
-              }
+              onChange={(e) => {if(e.target.checked && value.length>=limit){setError(`${limit}つまでです。どれかを外してから選んでください`);return}setError('');onChange(e.target.checked?[...value,v]:value.filter(x=>x!==v))}}
             />
             <span>{v}</span>
           </label>
         ))}
       </div>
+      {error&&<p role="alert" className="note">{error}</p>}
     </fieldset>
   );
 }
@@ -91,12 +92,14 @@ export default function StrategySelectionsForm({
   plan,
   platform,
   industry,
+  profileStrengths,
   disabled,
   onChange,
 }: {
   plan: StrategyPlan;
   platform: SocialPlatform;
   industry?: string;
+  profileStrengths?:string[];
   disabled: boolean;
   onChange: (v: StrategySelections) => void;
 }) {
@@ -104,7 +107,7 @@ export default function StrategySelectionsForm({
     ...emptySelections(platform),
     industry: industry || "",
   };
-  const s = {...saved,industry:(industry||saved.industry) === "士業・サービス" ? "サービス" : (industry||saved.industry),audienceDetail:"",stage:""};
+  const s = {...saved,strengths:normalizeStrengths(saved.strengths),themes:normalizeThemes(saved.themes),industry:(industry||saved.industry) === "士業・サービス" ? "サービス" : (industry||saved.industry),audienceDetail:"",stage:""};
   const candidates = strategyCandidates(s.industry,s.goal);
   const content = contentFor(platform);
   const [emptyEvent]=useState(()=>({id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after" as const}));
@@ -120,11 +123,8 @@ export default function StrategySelectionsForm({
   }
   return (
     <div className="strategy-selection-form">
-      <section className="strategy-choice-section">
-        <h3>届けたい相手</h3>
-
       <section className="strategy-choice-section event-section">
-        <h3>発信したいイベント・取り組み</h3>
+        <h3><span className="strategy-step">02</span>発信したいイベント・取り組み</h3>
         <p className="note">開催日と投稿予定日は別に組み立てます。月をまたぐ内容も引き継ぎます</p>
         {events.map((event,i)=><div className="strategy-event" key={event.id}>
           <label>開催日<input type="date" aria-label={`イベント${i+1}の開催日`} value={event.date} disabled={disabled} onChange={e=>change({events:events.map(x=>x.id===event.id?{...x,date:e.target.value}:x)})}/></label>
@@ -134,6 +134,7 @@ export default function StrategySelectionsForm({
         </div>)}
         {!events.length&&<button type="button" className="icon-button event-add-empty" title="新規追加" aria-label="イベントを新規追加" disabled={disabled} onClick={()=>change({eventsEmpty:false,events:[{id:crypto.randomUUID(),date:"",kind:"イベント",title:"",timing:"after"}]})}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>}
       </section>
+      <section className="strategy-choice-section"><h3><span className="strategy-step">03</span>届けたい相手</h3>
         <Multi
           label="年代"
           value={s.ages}
@@ -167,22 +168,22 @@ export default function StrategySelectionsForm({
 
       </section>
       <Multi
-        label="伝えたい強み（3つまで）"
+        label="04 この月にとくに伝える強み（3つまで）"
         value={s.strengths}
-        options={[...new Set([...candidates.strengths,...s.strengths])]}
+        options={normalizeStrengths([...(profileStrengths?.length?profileStrengths:companyStrengthCandidates(s.industry)),...s.strengths])}
         limit={3}
         disabled={disabled}
         onChange={(strengths) => change({ strengths })}
       />
       <Multi
-        label="空いている枠で発信するテーマ（任意・6つまで）"
+        label="05 空いている枠で発信するテーマ（任意・6つまで）"
         value={s.themes}
         options={[...new Set([...candidates.themes,...s.themes])]}
         limit={6}
         disabled={disabled}
         onChange={(themes) => change({ themes })}
       />
-      <section className="strategy-choice-section"><h3>{content.name}での発信</h3>
+      <section className="strategy-choice-section"><h3><span className="strategy-step">06</span>{content.name}での発信</h3>
         <label className="strategy-choice-field">使う形式<select disabled={disabled} value={s.formats.includes('video')?(s.formats.some(f=>f!=='video')?'both':'video'):'image'} onChange={e=>change({formats:e.target.value==='both'?[platform==='tiktok'?'carousel':'image','video']:e.target.value==='video'?['video']:[platform==='tiktok'?'carousel':'image']})}><option value="image">{platform==='instagram'?'フィードのみ':'写真のみ'}</option><option value="video">{platform==='instagram'?'リールのみ':'動画のみ'}</option><option value="both">どちらも</option></select></label>
         {platform === "facebook" && (
           <Select
@@ -228,7 +229,7 @@ export default function StrategySelectionsForm({
         )}
       </section>
       <label className="strategy-choice-field">
-        その他（自由記入）
+        07 その他（自由記入）
         <textarea
           rows={4}
           maxLength={1000}

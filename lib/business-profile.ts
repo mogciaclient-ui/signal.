@@ -1,6 +1,6 @@
 import {brandColors} from "./brand-design";
 import { AppError, assertContentEditor, type Actor, type State, type StrategyPlan } from "./model";
-import { emptySelections, selectionOptions, strategyCandidates } from "./strategy-selections";
+import { emptySelections, selectionOptions, strategyCandidates,companyStrengthCandidates,normalizeStrengths } from "./strategy-selections";
 import { blankStrategy } from "./strategy";
 export type ProfileData = {
   colors?: string[];
@@ -32,8 +32,8 @@ export function validateProfile(input:unknown):ProfileData {
   const options=strategyCandidates(p.industry,p.goal);
   for(const [key,max] of [["strengths",3],["themes",6]] as const) {
     const values=v[key]??[];
-    if(!Array.isArray(values) || values.length>max || values.some(x=>typeof x!=="string" || ![...options[key],...selectionOptions[key]].includes(x)) || new Set(values).size!==values.length) throw new AppError(400,"強み・発信テーマの選択内容を確認してください");
-    p[key]=values;
+    if(!Array.isArray(values) || values.length>max || values.some(x=>typeof x!=="string" || ![...options[key],...selectionOptions[key],...(key==="strengths"?companyStrengthCandidates(p.industry):[])].includes(x)) || new Set(values).size!==values.length) throw new AppError(400,"強み・発信テーマの選択内容を確認してください");
+    p[key]=key==="strengths"?normalizeStrengths(values):values;
   }
   if(!p.name || !p.services) throw new AppError(400,"会社・ブランド名とサービス内容を入力してください");
   if(/[\r\n]/.test(p.industryOther)) throw new AppError(400,"業種の内容は1行で入力してください");
@@ -58,8 +58,7 @@ export function profileSnapshot(state:State,requested:unknown,old?:BusinessProfi
 }
 export function planWithProfile(plan:StrategyPlan,profile:BusinessProfile,platform:"instagram"|"facebook"|"tiktok"):StrategyPlan {
   const existing=plan.selections||emptySelections(platform);
-  const options=strategyCandidates(profile.industry,existing.goal);
-  const selections={...existing,industry:profile.industry,industryOther:profile.industryOther,strengths:existing.strengths.filter(s=>options.strengths.includes(s))};
+  const selections={...existing,industry:profile.industry,industryOther:profile.industryOther,strengths:normalizeStrengths(existing.strengths.length?existing.strengths:profile.strengths)};
   return {...plan,selections,profileSnapshot:structuredClone(profile)};
 }
 export function initialProfilePlan(month:string|undefined,profile:BusinessProfile|undefined,platform:"instagram"|"facebook"|"tiktok") {

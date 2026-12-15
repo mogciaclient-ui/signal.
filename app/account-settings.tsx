@@ -1,7 +1,8 @@
 "use client";
+import {confirmAction} from "./confirm-action";
 import Image from "next/image";
 
-import { useState } from "react";
+import { useState,useEffect,useRef } from "react";
 import type { Account } from "../lib/model";
 import { accountPlatform, directInstagram, platformNames, type SocialPlatform } from "../lib/accounts";
 import {platformLimitKeys} from "../lib/account-capacity";
@@ -12,6 +13,8 @@ export default function AccountSettings({ startAdding=false, accounts, workspace
   onImport:()=>void; onSync:(id:string)=>void; onVerify:(id:string)=>void;
   onConnect:(platform:SocialPlatform,method?:InstagramMethod,accountId?:string,replace?:boolean)=>void;
 }) {
+  const verified=useRef(new Set<string>());
+  useEffect(()=>{if(!canConnect||busy||demo||typeof window!=="undefined"&&["localhost","127.0.0.1"].includes(window.location.hostname))return;const target=accounts.find(a=>!a.replacedBy&&accountPlatform(a)===selectedPlatform&&a.status==="connected"&&!verified.current.has(a.id));if(!target)return;const timer=setTimeout(()=>{verified.current.add(target.id);onVerify(target.id)},100);return()=>clearTimeout(timer)},[accounts,selectedPlatform,demo,onVerify,canConnect,busy]);
   const [adding,setAdding]=useState<SocialPlatform|null>(startAdding?selectedPlatform:null);
   const [replaceId,setReplaceId]=useState<string|undefined>();
   const usage=accounts.filter(a=>!a.replacedBy),used=usage.filter(a=>accountPlatform(a)===selectedPlatform).length,limit=limits?.[platformLimitKeys[selectedPlatform]],total=limits?.sns_accounts;
@@ -29,7 +32,7 @@ export default function AccountSettings({ startAdding=false, accounts, workspace
         <header><div className="settings-social-name"><span className={`social-logo social-logo-${platform}`}><Image src={`/social/${platform}.png`} alt="" width={32} height={32}  sizes="32px"/></span><h3>{platformNames[platform]}</h3></div>
           {canConnect && <button className="button small" disabled={busy||full} aria-expanded={adding===platform&&!replaceId} onClick={()=>{setReplaceId(undefined);setAdding(adding===platform&&!replaceId?null:platform)}}>{adding===platform&&!replaceId?"閉じる":group.length?"アカウントを追加":"接続する"}</button>}
         </header>
-        <p className="note">{limit===undefined?`接続 ${used} 件${total!==undefined&&total!==null?` · 合計 ${usage.length} / ${total} アカウント`:""}`:`${used} / ${limit===null?"上限なし":limit} アカウント`}{full?" · 接続枠がいっぱいです":""}</p>
+        <p className="note">{limit===undefined?`このSNSで${used}件${total!==undefined&&total!==null?` · 会社全体で${total}件中${usage.length}件使用中`:""}`:`このSNSで${used}件 / ${limit===null?"上限なし":`${limit}件まで`}`}{full?" · 接続枠がいっぱいです":""}</p>
         {!group.length && <p className="muted">まだ接続していません</p>}
         {group.map(account=>{
           const check=account.connectionCheck;
@@ -44,8 +47,8 @@ export default function AccountSettings({ startAdding=false, accounts, workspace
               <button className="button small" disabled={busy||demo} onClick={()=>onVerify(account.id)}>接続を確認</button>
 
               {directInstagram(account)?<form action="/api/oauth/start" method="get"><input type="hidden" name="accountId" value={account.id} /><button className="text-link" disabled={busy||demo}>再接続</button></form>:<button className="text-link" disabled={busy||demo||!zernioReady} onClick={()=>onConnect(platform,platform==="instagram"?"instagram_login":undefined,account.id)}>再接続</button>}
-              <button className="text-link" disabled={busy} aria-expanded={adding===platform&&replaceId===account.id} onClick={()=>{
-                if((adding!==platform||replaceId!==account.id) && !window.confirm("新しい認証が完了すると接続先を変更します。このアカウントの予約投稿は下書きに戻り、過去の投稿・分析データは残ります。続けますか？")) return;
+              <button className="text-link" disabled={busy} aria-expanded={adding===platform&&replaceId===account.id} onClick={async ()=>{
+                if((adding!==platform||replaceId!==account.id) && !(await confirmAction("新しい認証が完了すると接続先を変更します。このアカウントの予約投稿は下書きに戻り、過去の投稿・分析データは残ります。続けますか？"))) return;
                 setReplaceId(account.id);setAdding(adding===platform&&replaceId===account.id?null:platform);
               }}>{adding===platform&&replaceId===account.id?"変更を閉じる":"接続先を変更"}</button>
 

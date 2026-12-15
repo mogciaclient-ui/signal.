@@ -1,4 +1,5 @@
 "use client";
+import {confirmAction} from "./confirm-action";
 import {AIRobotIcon} from "../components/AIRobotIcon";
 import { SignalLoader } from "../components/SignalLoader";
 import ReviewHandoff from "./review-handoff";
@@ -58,13 +59,12 @@ export default function AIReview({
           <input
             type="month"
             value={month}
-            onChange={(e) => {
+            onChange={async (e) => {
               if (
                 !e.target.value ||
                 (dirty &&
-                  !window.confirm(
-                    "未保存の振り返りを破棄して月を切り替えますか？",
-                  ))
+                  !(await confirmAction(
+                    "未保存の振り返りを破棄して月を切り替えますか？",)))
               )
                 return;
               setMonth(e.target.value);

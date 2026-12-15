@@ -1,3 +1,4 @@
+import {persistedPurposes} from "./strategy-purpose";
 import {brandColors} from "./brand-design";
 import { editorialSlots, validateCadence, monthDays, eventPool, relatedPost } from "./editorial-plan";
 import { profileSnapshot, profileContext } from "./business-profile";
@@ -30,10 +31,12 @@ export function strategyBrief(
     | "cadence"
     | "conversion"
     | "voice"
+    | "purposes"
   >,
 ) {
   return JSON.stringify({
     month: plan.month,
+    ...(persistedPurposes(plan).length?{purposes:persistedPurposes(plan)}:{}),
     ...(plan.voice?{voice:plan.voice}:{}),
     ...(plan.conversion?{conversion:plan.conversion}:{}),
     objective: plan.objective,
@@ -112,7 +115,7 @@ export function saveStrategy(
   const selections =
     input.selections === undefined
       ? old?.selections
-      : validateSelections(input.selections, platform);
+      : validateSelections(input.selections, platform, old?.selections);
   const brief = selections ? selectionBrief(selections) : input;
   const hypotheses =
     input.hypotheses === undefined
@@ -125,7 +128,9 @@ export function saveStrategy(
           accountId,
           old?.hypotheses,
         );
-  const cadence=validateCadence(input.cadence ?? old?.cadence);
+  const purposes=persistedPurposes({purposes:Array.isArray(input.purposes)?input.purposes.map(v=>text(v,100)):old?.purposes,voice:input.voice as StrategyPlan["voice"],cta:typeof input.cta==="string"?input.cta:old?.cta,objective:typeof input.objective==="string"?input.objective:old?.objective,selections}).slice(0,10);
+  const rawCadence=input.cadence ?? old?.cadence;
+  const cadence=validateCadence(rawCadence&&typeof rawCadence==="object"?{...rawCadence,frequency:(rawCadence as NonNullable<StrategyPlan["cadence"]>).frequency==="daily"?"daily":Number(input.monthlyPosts)}:rawCadence);
   const conversion=(input.conversion ?? old?.conversion) as StrategyPlan["conversion"];
   if(conversion&&(!["問い合わせ","予約","購入","応募","来店","申込","プロフィール閲覧","保存"].includes(conversion.action)||!Number.isSafeInteger(conversion.target)||conversion.target<0||conversion.target>1000000||conversion.actual!==null&&(!Number.isSafeInteger(conversion.actual)||conversion.actual<0||conversion.actual>1000000)))throw new AppError(400,"成果の目標・実績を確認してください");
   const rawVoice=(input.voice??old?.voice) as StrategyPlan["voice"];
@@ -138,6 +143,7 @@ export function saveStrategy(
  const ref=value.carryFrom as {month?:string;slotId?:string}|undefined;const source=ref?`carry:${ref.month}:${ref.slotId}`:value.eventId?`event:${value.eventId}`:value.sourcePostId?`post:${value.sourcePostId}`:null;if(source&&sourceRefs.has(source))throw new AppError(400,"同じ企画が投稿枠に重複しています");if(source)sourceRefs.add(source)}
   const plan: StrategyPlan = {
     month: key,
+    ...(purposes?{purposes}:{}),
     ...(voice?{voice}:{}),
     ...(conversion?{conversion:{action:conversion.action,target:conversion.target,actual:conversion.actual}}:{}),
     profileSnapshot: profileSnapshot(state,(input.profileSnapshot as {revision?:unknown}|undefined)?.revision,old?.profileSnapshot,!old),

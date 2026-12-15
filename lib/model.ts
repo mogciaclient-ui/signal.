@@ -16,6 +16,7 @@ export type Actor = {
   system?: boolean;
 };
 export type Account = {
+  commentCache?:{posts:Omit<import("./instagram-engagement").CommentPost,"proof">[];nextCursor?:string;capturedAt:string};
   siteTracking?:import("./site-tracking").SiteTracking;
   adsEvidence?:{from:string;to:string;currency:string;adAccountId:string;cpcLow:number;cpcHigh:number;clicks:number;spend:number;capturedAt:string};
   adsPlans?:import("./ads-plan").AdsPlan[];
@@ -272,9 +273,10 @@ export type StrategyPlan = {
   reportLedger?: true;
   reportSettings?: import("./monthly-reports").ReportSettings;
   monthlyReport?: import("./monthly-reports").MonthlyReport;
+  purposes?:string[];
   voice?:{tone:string;avoid:string;cta:string;colors:string[]};
   conversion?:{action:string;target:number;actual:number|null};
-  cadence?:{autoSchedule?:boolean;reminderHours?:number[];frequency:4|8|12|"daily";weekdays:number[];time:string};
+  cadence?:{autoSchedule?:boolean;reminderHours?:number[];frequency:number|"daily";weekdays:number[];time:string};
   profileLedger?: true;
   profileSnapshot?: import("./business-profile").BusinessProfile;
   review?: MonthlyReview;
@@ -361,6 +363,7 @@ export type StrategyIdea = {
   format: "image" | "carousel" | "video";
 };
 export type StrategyVariant = {
+  recommended?:boolean;
   kind: StrategyKind;
   title: string;
   thesis: string;

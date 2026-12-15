@@ -1,4 +1,5 @@
 "use client";
+import {confirmAction} from "./confirm-action";
 import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useState } from "react";
 import type { Access, Notice } from "../lib/operators";
@@ -104,8 +105,8 @@ export default function OperatorConsole({
             <select
               value={scope}
               disabled={busy}
-              onChange={(e) => {
-                if (dirty && !window.confirm("未保存の変更を破棄しますか？"))
+              onChange={async (e) => {
+                if (dirty && !(await confirmAction("未保存の変更を破棄しますか？")))
                   return;
                 setNotice(null);
                 setError("");
@@ -251,7 +252,7 @@ export function OperatorAssignments() {
         </label>
         <button className="button" disabled={busy || !uid.trim()}>
           担当に追加
-        </button>
+        </button>{!uid.trim()&&<p className="note">担当者を選択すると追加できます</p>}
       </form>
       {!available.length && <p className="note">登録済みの運用代行はまだありません</p>}
       {rows.map((row) => (
@@ -260,11 +261,10 @@ export function OperatorAssignments() {
           <button
             className="button small"
             disabled={busy}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
-                  "この運営担当のアクセスを解除しますか？作成した投稿は残ります。",
-                )
+                (await confirmAction(
+                  "この運営担当のアクセスを解除しますか？作成した投稿は残ります。",))
               )
                 void update("revoke", row.uid);
             }}

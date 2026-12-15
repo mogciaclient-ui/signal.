@@ -33,3 +33,12 @@
 
 .themeRow>:global(.post-thumbnail){width:48px;height:48px;flex-shrink:0}.rankThumb>:global(.post-thumbnail){width:100%;height:100%}
 :global(.has-report-tabs) .content,:global(.has-report-tabs) .chat{grid-row:3}
+.summary {grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
+.layout {padding:32px 40px 20px;gap:32px 24px}
+.heading:global(.page-header) {margin:0;padding:24px}
+.heading h1 {margin:0;gap:14px;letter-spacing:-1.2px;align-items:center;font-size:32px}
+.heading h1>b {font-size:inherit;letter-spacing:inherit;line-height:normal}
+.heading h1>span {font-size:12px;letter-spacing:0}
+.heading :global(.overline) {margin-bottom:9px}
+@media(max-width:1000px){.layout{padding:24px}.heading:global(.page-header){margin-bottom:32px}}
+@media(max-width:600px){.layout{padding:18px}.heading:global(.page-header){padding:18px}.heading h1{font-size:28px}}

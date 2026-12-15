@@ -1,4 +1,5 @@
 "use client";
+import {confirmAction} from "./confirm-action";
 import {AIRobotIcon} from "../components/AIRobotIcon";
 import DesignPicker from "./design-picker";
 import RoughVisual from "./rough-visual";
@@ -151,8 +152,8 @@ export default function CampaignPlanner({
         <button
           className="button"
           disabled={locked}
-          onClick={() => {
-            if (dirty && !window.confirm("保存していない変更を破棄しますか？"))
+          onClick={async () => {
+            if (dirty && !(await confirmAction("保存していない変更を破棄しますか？")))
               return;
             setOutlineCandidate(undefined);
 
@@ -166,7 +167,7 @@ export default function CampaignPlanner({
         </button>
       </div>
       {draft.planRef && <p className="note">{draft.planRef.month}の投稿計画から、目的・相手・トーン・制作メモを引き継いでいます <NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),`/strategy?month=${draft.planRef.month}`,accountId)}>投稿計画に戻る</NextLink></p>}
-      <div className="profile-reference"><p className="note">{draft.profileSnapshot ? `${draft.profileSnapshot.name}の共通情報を参照します` : "共通プロフィールを保存すると、会社・サービスの事実を参照できます"}</p><NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),"/settings/profile",accountId)} className="text-link">共通プロフィールを確認</NextLink>{state.workspace.profile && draft.profileSnapshot?.revision!==state.workspace.profile.revision && <button type="button" className="button small" disabled={locked} onClick={()=>{const profile=state.workspace.profile!;if(window.confirm("会社・サービスの事実を取り込みます。目的・相手・トーンは保持します。保存後は方向性の再確認が必要です"))update({profileSnapshot:profile,facts:[profile.services,profile.strengthsDetail].filter(Boolean).join("\n").slice(0,1000)})}}>最新版を取り込む</button>}</div>
+      <div className="profile-reference"><p className="note">{draft.profileSnapshot ? `${draft.profileSnapshot.name}の共通情報を参照します` : "共通プロフィールを保存すると、会社・サービスの事実を参照できます"}</p><NextLink href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===accountId)),"/settings/profile",accountId)} className="text-link">共通プロフィールを確認</NextLink>{state.workspace.profile && draft.profileSnapshot?.revision!==state.workspace.profile.revision && <button type="button" className="button small" disabled={locked} onClick={async ()=>{const profile=state.workspace.profile!;if((await confirmAction("会社・サービスの事実を取り込みます。目的・相手・トーンは保持します。保存後は方向性の再確認が必要です")))update({profileSnapshot:profile,facts:[profile.services,profile.strengthsDetail].filter(Boolean).join("\n").slice(0,1000)})}}>最新版を取り込む</button>}</div>
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -178,7 +179,7 @@ export default function CampaignPlanner({
         </p>
       )}
       {createdPost&&createdPost.campaignId===draft.id&&<div className="created-draft-notice" role="status"><b>下書きを作成しました</b><NextLink className="button primary" href={socialUrl(accountPlatform(state.accounts.find(a=>a.id===createdPost.accountId)),`/studio/new?edit=${createdPost.id}`,createdPost.accountId)}>作成した下書きを開く →</NextLink></div>}
-      {all.length>0&&<label className="saved-rough-select">保存したラフを選ぶ<select value={draft.id||""} onChange={e=>{if(dirty&&!window.confirm("未保存の変更を破棄して切り替えますか？"))return;const c=all.find(c=>c.id===e.target.value);{setDraft(c||empty());setDirty(false);setNotice("");setCreatedPost(undefined);setOutlineCandidate(undefined)}}}><option value="">新しいラフ</option>{all.slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(c=><option key={c.id} value={c.id}>{c.month} · {c.title}</option>)}</select></label>}
+      {all.length>0&&<label className="saved-rough-select">保存したラフを選ぶ<select value={draft.id||""} onChange={async e=>{if(dirty&&!(await confirmAction("未保存の変更を破棄して切り替えますか？")))return;const c=all.find(c=>c.id===e.target.value);{setDraft(c||empty());setDirty(false);setNotice("");setCreatedPost(undefined);setOutlineCandidate(undefined)}}}><option value="">新しいラフ</option>{all.slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(c=><option key={c.id} value={c.id}>{c.month} · {c.title}</option>)}</select></label>}
       <div className="campaign-layout campaign-layout-empty">
 
         <div>

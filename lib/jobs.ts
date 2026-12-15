@@ -1,3 +1,4 @@
+import { reconcileInstagramMedia } from "./remote-posts";
 import { runZernioPublish } from "./zernio-publish";
 import { runZernioSync } from "./zernio-sync";
 import { zernioAccount, directInstagram } from "./accounts";
@@ -272,12 +273,16 @@ export async function runSync(actor: Actor, accountId: string) {
         `${account.externalId}/media?fields=id,caption,media_type,media_url,timestamp,permalink&limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`,
         token,
       );
+      if (!Array.isArray(result.data) || result.data.some(p => !p || typeof p.id !== "string" || !p.id))
+        throw new AppError(502, "投稿一覧を読み取れませんでした。");
       imported.push(...result.data);
       after = result.paging?.next ? result.paging.cursors?.after : undefined;
-      if (after && seen.has(after)) break;
+      if (result.paging?.next && !after) throw new AppError(502, "投稿一覧の続きが取得できませんでした。");
+      if (after && seen.has(after)) throw new AppError(502, "投稿一覧のページ送りが重複しました。");
       if (after) seen.add(after);
     } while (after);
     await withState(actor, true, (s) => {
+      reconcileInstagramMedia(s, accountId, imported.map(p => p.id));
       for (const external of imported) {
         let p = s.posts.find(
           (p) => p.accountId === accountId && p.externalId === external.id,
@@ -332,7 +337,7 @@ export async function runSync(actor: Actor, accountId: string) {
       }
     });
     // The fully paginated media list is authoritative for current availability.
-    // Keep historical local rows, but do not request insights for deleted media.
+    // Preserve historical rows and metrics; deleted rows are hidden from active views.
     const availableMedia = new Set(imported.map((p) => p.id));
     const posts = await withState(actor, false, (s) =>
       s.posts.filter(
