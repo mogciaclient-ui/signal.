@@ -1,4 +1,7 @@
 "use client";
+import ProductionMemoCard,{useMemoJob,MemoCost} from "./production-memo-card";
+import {useAIConfig} from "./ai-client";
+import {memoType} from "../lib/production-memo";
 import {confirmAction} from "./confirm-action";
 import {strategyGoalForPurpose,strategyPurposes} from "../lib/strategy-purpose";
 import {actionChoices} from "../lib/brand-design";
@@ -98,12 +101,17 @@ export default function StrategyPlanner({
   }
   const followMonth=useEffectEvent((month:string)=>{if(month!==plan.month)chooseMonth(month)});
   useEffect(()=>{if(!initialMonth)return;const frame=requestAnimationFrame(()=>followMonth(initialMonth));return()=>cancelAnimationFrame(frame)},[initialMonth]);
-  function assemble() {
+  const {config:memoConfig}=useAIConfig();
+  const [showMemo,setShowMemo]=useState(false);
+  const memoJob=useMemoJob(plan.productionMemoJob,async r=>{if(r.plan){setPlan(current=>({...current,productionMemoJob:r.plan!.productionMemoJob,slots:current.slots.map(s=>({...s,brief:r.plan!.slots.find(x=>x.id===s.id)?.brief||s.brief}))}));await onRefresh()}},`${accountId}:${plan.month}`);
+  async function assemble() {
     try {
-      change({ slots: editorialSlots(plan, undefined, platform,plans,posts) });
-    } catch (e) {
-      setError((e as Error).message);
-    }
+      if((!profile?.name||!profile.services)&&!(await confirmAction("会社のプロフィールが未入力のため、制作メモが一般的な内容になります。このまま作成しますか？")))return;
+      const next={...plan,slots:editorialSlots(plan,undefined,platform,plans,posts)};
+      const saved=await onSave(next);setPlan(saved);setBaseline(strategyInputSnapshot(saved));
+      if((memoConfig?.ready||memoConfig?.productionMemoReady)&&saved.slots.some(s=>!s.brief&&!relatedPost(posts,saved.month,s,plans)))await memoJob.start({accountId,month:saved.month,all:true});
+      else setMessage(saved.slots.every(s=>s.brief)?"投稿枠を保存しました。編集済みの制作メモはそのまま残しています":"投稿枠を保存しました。制作メモの生成にはAIの接続設定が必要です");
+    } catch(e){setError((e as Error).message)}
   }
   const editorRef=useRef<HTMLElement>(null);
   const selectedPurposes=strategyPurposes(plan);
@@ -324,20 +332,21 @@ export default function StrategyPlanner({
                 <button
                   type="button"
                   className="button strategy-assemble"
-                  disabled={disabled}
-                  onClick={assemble}
+                  disabled={disabled||memoJob.pending}
+                  onClick={()=>void assemble()}
                 >
                   {plan.slots.length
                     ? "② 空いている投稿枠を埋める"
                     : "② イベント・方針から投稿枠をつくる"}{" "}
                   <span aria-hidden="true">→</span>
-                </button>
+                </button><MemoCost/>
               </section>
-              <section className="panel strategy-calendar"><div className="section-title"><h2><span className="strategy-step">08</span>これから制作する投稿</h2><span>{upcoming.length}件</span></div>
+              <section className="panel strategy-calendar">{memoJob.pending&&<p role="status"><SignalLoader size="inline"/>各枠の制作メモを作成中…</p>}{memoJob.error&&<p className="invalid" role="alert">{memoJob.error} <button type="button" className="button small" disabled={!canEdit||memoJob.pending} onClick={()=>void memoJob.retry()}>もう一度作る</button><MemoCost/></p>}<div className="section-title"><h2><span className="strategy-step">08</span>これから制作する投稿</h2><span>{upcoming.length}件</span></div>
                 {!plan.slots.length?<p className="note">方針から投稿を提案すると、ここで1件ずつ確認できます</p>:<>
-                  {upcoming.length>0&&<label>投稿を選ぶ<select value={selectedSlot?.id||""} onChange={e=>setSelectedSlotId(e.target.value)}>{upcoming.map(s=><option value={s.id} key={s.id}>{s.date.slice(5)} · {s.title}</option>)}</select></label>}
+                  {upcoming.length>0&&<div className="memo-upcoming-list">{upcoming.map(slot=><article key={slot.id} className={selectedSlot?.id===slot.id?'selected':''}><button type="button" className="memo-slot-title" onClick={()=>{setSelectedSlotId(slot.id);setShowMemo(true)}}><small>{slot.date.slice(5)}</small><b>{slot.title}</b>{slot.brief?<><span>{slot.brief.common.goal}</span><p>{slot.brief.common.keyMessage}</p>{slot.brief.reel&&<small>{slot.brief.reel.durationSec}秒</small>}{slot.brief.stale&&<small>方針が変わりました</small>}</>:<span>{memoJob.pending?'制作メモを作成中…':'制作メモを作成できます'}</span>}</button><Link className="button primary small" href={relatedPost(posts,plan.month,slot,plans)?`/studio/new?edit=${relatedPost(posts,plan.month,slot,plans)!.id}`:`/studio/new?planMonth=${plan.month}&planSlot=${slot.id}`}>制作する →</Link></article>)}</div>}{upcoming.length>0&&<label>投稿を選ぶ<select value={selectedSlot?.id||""} onChange={e=>setSelectedSlotId(e.target.value)}>{upcoming.map(s=><option value={s.id} key={s.id}>{s.date.slice(5)} · {s.title}</option>)}</select></label>}
                   <div className="strategy-mini-calendar" aria-label="投稿予定のカレンダー">{Array.from({length:monthDays(plan.month)},(_,n)=>{const date=`${plan.month}-${String(n+1).padStart(2,"0")}`,slots=plan.slots.filter(s=>s.date===date);return <div key={date}><small>{n+1}</small>{slots.map(s=><button key={s.id} type="button" className={relatedPost(posts,plan.month,s,plans)?.status==="published"?"published":""} disabled={!!s.sourcePostId||s.basis==="published"||relatedPost(posts,plan.month,s,plans)?.status==="published"} aria-pressed={selectedSlot?.id===s.id} onClick={()=>setSelectedSlotId(s.id)}>{s.title}</button>)}</div>})}</div>
-                  {selectedSlot&&<article className="strategy-slot" key={selectedSlot.id}><h3>{selectedSlot.title}</h3><div className="profile-grid"><label>予定日<input type="date" min={`${plan.month}-01`} max={lastDate} value={selectedSlot.date} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{date:e.target.value})}/></label><label>時間<input type="time" value={selectedSlot.time||""} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{time:e.target.value})}/></label></div><label>テーマ<input value={selectedSlot.theme} maxLength={120} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{theme:e.target.value})}/></label><label>タイトル<input value={selectedSlot.title} maxLength={200} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{title:e.target.value})}/></label><label>形式<select value={platform==="instagram"&&selectedSlot.format==="carousel"?"image":platform==="tiktok"&&selectedSlot.format==="image"?"carousel":selectedSlot.format} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{format:e.target.value as StrategySlot["format"]})}>{content.formats.filter(f=>platform==="instagram"?f!=="carousel":platform==="tiktok"?f!=="image":true).map(f=><option key={f} value={f}>{formatLabel(platform,f)}</option>)}</select></label><label>制作メモ<textarea value={selectedSlot.note} maxLength={1000} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{note:e.target.value})}/></label>
+                  {selectedSlot&&<article className="strategy-slot" key={selectedSlot.id}><h3>{selectedSlot.title}</h3>{selectedSlot.brief&&<div className="memo-slot-summary"><b>{selectedSlot.brief.common.goal}</b><p>{selectedSlot.brief.common.keyMessage}</p>{selectedSlot.brief.reel&&<small>{selectedSlot.brief.reel.durationSec}秒リール</small>}{selectedSlot.brief.editedByUser&&<small>編集済み</small>}{selectedSlot.brief.stale&&<strong>方針が変わりました</strong>}</div>}{memoJob.pending&&!selectedSlot.brief&&<p>制作メモを作成中…</p>}<div className="memo-slot-actions"><button type="button" className="button small" onClick={()=>setShowMemo(!showMemo)}>{showMemo?'制作メモを閉じる':'制作メモを見る'}</button><Link className="button primary" href={relatedPost(posts,plan.month,selectedSlot,plans)?`/studio/new?edit=${relatedPost(posts,plan.month,selectedSlot,plans)!.id}`:`/studio/new?planMonth=${plan.month}&planSlot=${selectedSlot.id}`}>制作する →</Link></div><div className="profile-grid"><label>予定日<input type="date" min={`${plan.month}-01`} max={lastDate} value={selectedSlot.date} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{date:e.target.value})}/></label><label>時間<input type="time" value={selectedSlot.time||""} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{time:e.target.value})}/></label></div><label>テーマ<input value={selectedSlot.theme} maxLength={120} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{theme:e.target.value})}/></label><label>タイトル<input value={selectedSlot.title} maxLength={200} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{title:e.target.value})}/></label><label>形式<select value={platform==="instagram"&&selectedSlot.format==="carousel"?"image":platform==="tiktok"&&selectedSlot.format==="image"?"carousel":selectedSlot.format} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{format:e.target.value as StrategySlot["format"]})}>{content.formats.filter(f=>platform==="instagram"?f!=="carousel":platform==="tiktok"?f!=="image":true).map(f=><option key={f} value={f}>{formatLabel(platform,f)}</option>)}</select></label><label>補足メモ<textarea value={selectedSlot.note} maxLength={1000} disabled={disabled} onChange={e=>slotChange(selectedSlot.id,{note:e.target.value})}/></label>
+                  {showMemo&&<ProductionMemoCard fromSlot key={selectedSlot.id+String(selectedSlot.brief?.revision)} memo={selectedSlot.brief} type={memoType(selectedSlot.format)} disabled={!canEdit||busy} pending={memoJob.pending} error={memoJob.error} onRetry={memoJob.retry} title={selectedSlot.title} date={selectedSlot.date} profileEmpty={!profile?.name||!profile.services} onMemo={async brief=>{const r=await fetch('/api/production-memo/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId,month:plan.month,slotId:selectedSlot.id,revision:selectedSlot.brief?.revision,brief})});const data=await r.json();if(!r.ok)throw Error(data.error);setPlan(current=>({...current,slots:current.slots.map(s=>s.id===selectedSlot.id?{...s,brief:data.plan.slots.find((x:StrategySlot)=>x.id===s.id)?.brief}:s)}));await onRefresh()}} onGenerate={(typeOnly,goal,keyMessage,currentMemo)=>void(async()=>{if(dirty){const saved=await onSave(plan);setPlan(saved);setBaseline(strategyInputSnapshot(saved))}await memoJob.start({accountId,month:plan.month,slotId:selectedSlot.id,type:memoType(selectedSlot.format),typeOnly,goal,keyMessage,currentMemo})})().catch(e=>setError((e as Error).message))}/>}
                   {relatedPost(posts,plan.month,selectedSlot,plans)&&<Link className="button primary" href={`/studio/new?edit=${relatedPost(posts,plan.month,selectedSlot,plans)!.id}`}>下書きを開く</Link>}
                   </article>}
                 </>}

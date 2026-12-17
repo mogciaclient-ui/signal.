@@ -17,6 +17,7 @@ const monthNow = () =>
     .format(new Date())
     .slice(0, 7);
 type Props = {
+  hideProposal?:boolean;
   colors?:string[];
   accountId: string;
   campaignId?: string;
@@ -96,7 +97,7 @@ export default function AIStudio(p: Props) {
   }
   return (
     <section id="studio-ai" className="ai-studio">
-      <div className="ai-studio-heading">
+      {!p.hideProposal&&<><div className="ai-studio-heading">
         <button
           type="button"
           className="button primary"
@@ -122,7 +123,7 @@ export default function AIStudio(p: Props) {
       </div>
       {!p.title.trim()&&<p className="note">管理用タイトルを入力するとAIで原稿・構成を提案できます</p>}
       {!config?.ready&&<p className="note">AIを利用できません。<a href="mailto:mogcia.client@gmail.com">運営に問い合わせる</a></p>}
-      {error && (
+      </>}{error && (
         <p role="alert" className="alert error">
           {error}
         </p>

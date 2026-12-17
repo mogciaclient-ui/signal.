@@ -54,6 +54,10 @@ export type Post = {
   calendarOnly?:boolean;
   calendarRequestId?:string;
   contractEpoch?:string;
+  productionMemoIntent?: {goal:string;keyMessage:string};
+  productionMemo?: import("./production-memo").ProductionMemo;
+  productionMemoJob?: import("./production-memo").MemoJob;
+  shotChecks?: string[];
   planRef?:{month:string;slotId:string};
   classification?:{topic:string;purpose:string;source:"manual"|"ai";revision:number;at:string};
   placement?: "story";
@@ -163,6 +167,7 @@ export type State = {
 };
 export type StrategyEvent = { id:string;date:string;kind:string;title?:string;timing?:"before"|"after" };
 export type StrategySlot = {
+  brief?: import("./production-memo").ProductionMemo;
   sourcePostId?:string;
   eventId?:string;
   time?:string;
@@ -269,6 +274,7 @@ export type ReviewHandoff = {
 };
 export type StrategyPlan = {
   deletedAt?:string;
+  productionMemoJob?: import("./production-memo").MemoJob;
   generation?: import("./strategy-generation").StrategyGeneration;
   reportLedger?: true;
   reportSettings?: import("./monthly-reports").ReportSettings;
@@ -308,7 +314,7 @@ export type StrategyPlan = {
   aiRequests?: AIRequest[];
   aiResults?: AIResult[];
 };
-export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image" | "profile" | "classify" | "ads";
+export type AIOperation = "strategy" | "rewrite" | "review" | "draft" | "image" | "profile" | "classify" | "ads" | "brief";
 export type AIRequest = {
   id: string;
   key: string;

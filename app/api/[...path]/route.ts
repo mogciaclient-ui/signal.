@@ -1,3 +1,4 @@
+import {requestMemo,runMemo,memoJob,publicMemoJob,editMemo} from "../../../lib/production-memo-job";
 import {displayError} from "../../../lib/display-error";
 import {deliveryContext,searchAdGeo,prepareAdDelivery,changeAdDelivery,inspectAdDelivery} from '../../../lib/ads-delivery';
 import {startAdsManageConnect} from '../../../lib/ads-connect';
@@ -188,6 +189,7 @@ async function handler(req: Request, context: Context) {
       }
       if (parts[1] === "publish" && parts[2])
         return NextResponse.json(await runPublish(a, parts[2]));
+      if(parts[1]==="production-memo"&&parts[2])return NextResponse.json(await runMemo(a,parts[2]));
       if(parts[1]==="strategy"&&parts[2])return NextResponse.json(await runGeneration(a,parts[2]));
       if(parts[1]==="reports")return NextResponse.json(await prepareMonthlyReports(a));
       if(parts[1]==="media-cleanup")return NextResponse.json(await cleanupMedia(a));
@@ -452,13 +454,22 @@ async function handler(req: Request, context: Context) {
         ),
       });
     }
-    if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plans=s.workspace.strategies||[];const jobs=plans.flatMap(p=>p.generation?.status==="complete"?[{id:p.generation.id,label:"AIの3案ができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),`/strategy?month=${p.month}`,p.accountId)}]:[]);const reports=["admin","operator"].includes(a.role)?plans.flatMap(p=>p.monthlyReport?.status==="review"?[{id:p.monthlyReport.id,label:"月次レポートができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),"/review",p.accountId)}]:[]):[];return {items:[...publishingReminders(s).map(r=>({...r,url:socialUrl(accountPlatform(s.accounts.find(a=>a.id===r.accountId)),r.url,r.accountId)})),...reports,...jobs,...reviewNotifications(s)].slice(0,30),pending:plans.some(p=>p.generation&&["queued","running"].includes(p.generation.status))};}));
+    if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plans=s.workspace.strategies||[];const jobs=plans.flatMap(p=>p.generation?.status==="complete"?[{id:p.generation.id,label:"AIの3案ができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),`/strategy?month=${p.month}`,p.accountId)}]:[]);const reports=["admin","operator"].includes(a.role)?plans.flatMap(p=>p.monthlyReport?.status==="review"?[{id:p.monthlyReport.id,label:"月次レポートができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),"/review",p.accountId)}]:[]):[];return {items:[...([...plans,...s.posts].flatMap(p=>p.productionMemoJob?.status==="complete"?[{id:p.productionMemoJob.id,label:"制作メモができました",title:p.productionMemoJob.month,url:socialUrl(accountPlatform(s.accounts.find(a=>a.id===p.productionMemoJob!.accountId)),"id" in p?`/studio/new?edit=${p.id}`:`/strategy?month=${p.productionMemoJob.month}`,p.productionMemoJob.accountId)}]:[])),...publishingReminders(s).map(r=>({...r,url:socialUrl(accountPlatform(s.accounts.find(a=>a.id===r.accountId)),r.url,r.accountId)})),...reports,...jobs,...reviewNotifications(s)].slice(0,30),pending:[...plans,...s.posts].some(p=>p.productionMemoJob&&["queued","running"].includes(p.productionMemoJob.status))||plans.some(p=>p.generation&&["queued","running"].includes(p.generation.status))};}));
     if(['instagram/account-insights','tiktok/account-insights'].includes(route)&&req.method==='GET'){
       const account=await withState(a,false,s=>s.accounts.find(x=>x.id===url.searchParams.get('accountId')));
       if(!account)throw new AppError(404,'接続が見つかりません');
       return NextResponse.json(await (route.startsWith('tiktok/')?tiktokAccountInsights:instagramAccountInsights)(account,url.searchParams.get('month')||'',route=>accountInsightsRequest(a,account,route)));
     }
     if(route==="dashboard"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>dashboardData(s,a,url.searchParams.get("accountId")||"")));
+    if(route==="production-memo/edit"&&req.method==="POST"){const input=await req.json();return NextResponse.json(publicPlanResult(await withState(a,true,s=>editMemo(s,a,input))));}
+    if(route==="ai/production-memo"&&req.method==="POST"){
+      const input=await req.json();if(!aiConfiguration().ready)throw new AppError(503,"制作メモを作成できません。運営に接続設定の確認を依頼してください");
+      const result=await withState(a,true,s=>requestMemo(s,a,input));
+      try{await enqueueGeneration(a.workspaceId,result.job.id,"production-memo");}catch{await withState(a,true,s=>{const j=memoJob(s,result.job.id);if(j){j.status="failed";j.error="制作メモの処理を開始できませんでした";const r=s.workspace.strategies?.flatMap(p=>p.aiRequests||[]).find(r=>r.id===j.requestId);if(r){r.status="failed";r.actualUsd=0}}});throw new AppError(503,"制作メモの処理を開始できませんでした");}
+      if(demo())void runMemo({...a,system:true},result.job.id).catch(()=>{});
+      return NextResponse.json({job:publicMemoJob(result.job),post:result.post?{...result.post,productionMemoJob:undefined}:undefined});
+    }
+    if(route==="ai/production-memo"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const j=memoJob(s,url.searchParams.get("job")||"");if(!j)throw new AppError(404,"制作メモの処理が見つかりません");const p=s.workspace.strategies?.find(p=>p.productionMemoJob?.id===j.id),post=s.posts.find(p=>p.productionMemoJob?.id===j.id);return {job:publicMemoJob(j),plan:p?publicStrategy(p):undefined,post:post?{...post,productionMemoJob:undefined}:undefined};}));
     if(route==="ai/strategy-job"&&req.method==="POST") {
       const input=await req.json();const job=await withState(a,true,s=>requestGeneration(s,a,input));
       try {await enqueueGeneration(a.workspaceId,job.id);}catch{await withState(a,true,s=>{const current=s.workspace.strategies?.map(p=>p.generation).find(j=>j?.id===job.id);if(current&&current.status==="queued"){current.status="failed";current.percent=100;current.error="生成処理を開始できませんでした。しばらくして再実行してください"}});throw new AppError(503,"生成処理を開始できませんでした");}
@@ -478,6 +489,7 @@ async function handler(req: Request, context: Context) {
     }
     if (route === "state") {
       const state = await withState(a, false, (s) => structuredClone(s));
+      for(const p of state.posts)if(p.productionMemoJob)p.productionMemoJob={...p.productionMemoJob,prompt:"",targets:[],actor:{subject:"",role:"viewer"},requestId:""};
       // Report drafts, recipients and forecast visibility are server-owned.
       state.workspace.strategies=(state.workspace.strategies||[]).filter(p=>!p.reportLedger).map(publicStrategy);
       const media = [...state.accounts.flatMap(a=>(a.adsPlans||[]).flatMap(p=>p.cover?[p.cover]:[])),...state.posts.flatMap(p=>[...p.media,...(p.reelCover?[p.reelCover]:[]),...(p.studioDraft?.logo?[p.studioDraft.logo]:[]),...(p.studioDraft?.slides.flatMap(s=>s.background?[s.background]:[])||[])]),...(state.workspace.strategies||[]).flatMap(p=>(p.campaigns||[]).flatMap(c=>c.referenceImage?[c.referenceImage]:[]))];

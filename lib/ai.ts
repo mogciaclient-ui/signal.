@@ -1,3 +1,4 @@
+import {memoLeaseActive,memoLeaseMs} from "./production-memo";
 import {postPerformance} from "./post-performance";
 import {assertWorkspaceContract} from './kagimo-contract';
 import { classificationEvidence } from "./post-classification";
@@ -48,8 +49,8 @@ export function aiUsage(state: State) {
     .filter((r) => r.at.startsWith(billingMonth()));
   return {
     month: billingMonth(),
-    requests: calls.length,
-    remainingRequests:Math.max(0,20-calls.length),
+    requests: calls.filter(r=>!(r.operation==="brief"&&r.status==="failed")).length,
+    remainingRequests:Math.max(0,20-calls.filter(r=>!(r.operation==="brief"&&r.status==="failed")).length),
     spentOrReservedUsd: calls.reduce(
       (n, r) => n + (r.actualUsd ?? r.reservedUsd),
       0,
@@ -70,19 +71,19 @@ export function reserveAI(
   assertContentEditor(actor);
   const plans = state.workspace.strategies || [];
   const calls = plans.flatMap((p) => p.aiRequests || []);
-  for (const request of calls) {
-    if (
-      request.status === "running" &&
-      Date.parse(request.at) <= Date.now() - 180_000
-    )
-      request.status = "failed";
+  const now=Date.now(),jobs=[...plans,...state.posts].flatMap(p=>p.productionMemoJob?[p.productionMemoJob]:[]);
+  const running=(request:typeof calls[number])=>{
+    if(request.status!=="running")return false;
+    if(request.operation!=="brief")return Date.parse(request.at)>now-180_000;
+    const job=jobs.find(j=>j.requestId===request.id);
+    return job?memoLeaseActive(job,now):Date.parse(request.at)>now-memoLeaseMs;
+  };
+  for(const request of calls)if(request.status==="running"&&!running(request)){
+    request.status="failed";
+    const job=jobs.find(j=>j.requestId===request.id);
+    if(job&&["queued","running"].includes(job.status)){job.status="failed";job.error="制作メモの処理が中断されました。もう一度作成してください";job.finishedAt=new Date().toISOString()}
   }
-  if (
-    calls.some(
-      (r) => r.status === "running" && Date.parse(r.at) > Date.now() - 180_000,
-    )
-  )
-    throw new AppError(409, "AIが生成中です。完了してから再試行してください。");
+  if(calls.some(running))throw new AppError(409,"AIが生成中です。完了してから再試行してください。");
   const usage = aiUsage(state);
   if (
     usage.requests >= 20 ||

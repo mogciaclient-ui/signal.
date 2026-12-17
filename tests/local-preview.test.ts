@@ -102,3 +102,8 @@ test('local combined AI requires same-origin and editor permissions; never forwa
  assert.equal((await localPreview(request('ai/combined-review',{method:'POST',headers:{origin:'https://evil.invalid'},body}),fetcher)).status,403);assert.equal(calls,0);
  assert.equal((await localPreview(request('ai/combined-review',{method:'POST',headers:{origin:'http://127.0.0.1:3100'},body}),fetcher)).status,403);assert.equal(calls,1);
 });
+
+test('local memo polling reads only state from production and rejects an absent job',async()=>{
+ const state={...seed(),role:'owner'};const response=await localPreview(request('ai/production-memo?job=missing',{headers:{cookie:'signal-preview-session=memo-poll-test'}}),(async(url,init)=>{assert.equal(String(url),'https://signal-tool.com/api/state?job=missing');assert.equal(init?.method,'GET');assert.equal(init?.body,undefined);return Response.json(state)}) as typeof fetch);
+ assert.equal(response.status,404);assert.match((await response.json()).error,/制作メモ/);
+});

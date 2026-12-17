@@ -1,5 +1,8 @@
 "use client";
+import {jstDay} from "../lib/model";
 import {confirmAction} from "./confirm-action";
+import ProductionMemoCard,{CaptionMemo,useMemoJob} from "./production-memo-card";
+import {memoType,replaceCaptionHook,parseProductionMemo,type ProductionMemo} from "../lib/production-memo";
 import {AIConfigProvider} from "./ai-client";
 import {studioReadiness} from "../lib/studio-readiness";
 import PageHeading from "./page-heading";
@@ -703,6 +706,7 @@ export default function Workspace() {
                     socialName={socialName}
                     publishingEnabled={supported}
                     frequentTags={[...new Set(posts.flatMap(p=>p.caption.match(/#[\p{L}\p{N}_]+/gu)||[]))].slice(0,12)}
+                    profileEmpty={!data.workspace.profile?.name||!data.workspace.profile?.services}
                     profileColors={data.workspace.profile?.colors}
                     storyEnabled={account?.provider === "zernio"}
                     platform={platform}
@@ -710,6 +714,7 @@ export default function Workspace() {
                     initial={currentEdit}
                     ideaTitle={query.get("ideaTitle")?.slice(0,200)}
                     creativeBrief={data.workspace.strategies?.flatMap(p=>p.campaigns || []).find(c=>c.id===currentEdit?.campaignId)}
+                    planMemoJob={accountPlans.find(p=>p.month===query.get("planMonth"))?.productionMemoJob}
                     plannedSlot={plannedSlot}
                     suggestedAt={accountPlans.flatMap(p=>p.slots.filter(s=>!s.sourcePostId&&s.basis!=="published"&&!relatedPost(posts,p.month,s,accountPlans)).map(s=>s.date?`${s.date}T${s.time||p.cadence?.time||"20:00"}`:"")).filter(at=>at&&Date.parse(at+":00+09:00")>new Date().getTime()).sort()[0]}
                     planMonth={query.get("planMonth") || undefined}
@@ -1120,6 +1125,7 @@ function Empty({ text }: { text: string }) {
   );
 }
 function Composer({
+  profileEmpty,
   profileColors,
   creativeBrief,
   storyEnabled,
@@ -1133,6 +1139,7 @@ function Composer({
   initial,
   ideaTitle,
   plannedSlot,
+  planMemoJob,
   suggestedAt,
   planMonth,
   planOptions,
@@ -1140,6 +1147,7 @@ function Composer({
   busy,
   onSave,
 }: {
+  profileEmpty?:boolean;
   profileColors?:string[];
   frequentTags:string[];
   storyEnabled: boolean;
@@ -1153,6 +1161,7 @@ function Composer({
   ideaTitle?:string;
   creativeBrief?: Campaign;
   plannedSlot?: StrategySlot;
+  planMemoJob?: import("../lib/production-memo").MemoJob;
   suggestedAt?:string;
   planMonth?: string;
   planOptions:{value:string;label:string}[];
@@ -1161,6 +1170,13 @@ function Composer({
   onSave: (p: Partial<Post>&{message?:string;topic?:string}, action?: string) => Promise<void>;
 }) {
   const content = contentFor(platform);
+  const [productionMemo,setProductionMemo]=useState<ProductionMemo|undefined>(initial?.productionMemo||plannedSlot?.brief);
+  const [shotChecks,setShotChecks]=useState<string[]>(initial?.shotChecks||[]);
+  const [captionFocused,setCaptionFocused]=useState(false);
+  const [memoPostId,setMemoPostId]=useState(initial?.id);
+  const [memoPostVersion,setMemoPostVersion]=useState(initial?.version);
+  const memoMonth=planMonth||initial?.planRef?.month||jstDay().slice(0,7);
+  const memoTask=useMemoJob(initial?.productionMemoJob||planMemoJob,async r=>{const result=r.post?.productionMemo||r.plan?.slots.find(s=>s.id===plannedSlot?.id)?.brief;if(result){setProductionMemo(result);setShotChecks(current=>current.filter(s=>result.reel?.shotList.includes(s)))}if(r.post){setMemoPostId(r.post.id);setMemoPostVersion(r.post.version)}},`${accountId}:${memoMonth}:${initial?.id||plannedSlot?.id||"new"}`);
   const [revisionMessage]=useState("");
   const [videoScript] = useState(initial?.videoScript || "");
   const [title, setTitle] = useState(
@@ -1190,6 +1206,7 @@ function Composer({
   );
   const [when, setWhen] = useState<"now" | "later">("later");
   const designSnapshot = JSON.stringify({
+    productionMemo,shotChecks,memoPostId,memoPostVersion,memoJob:memoTask.job,
     videoScript,
     topic,
     title,
@@ -1205,9 +1222,9 @@ function Composer({
   });
   const initialSnapshot = useRef(designSnapshot);
   const recoveryKey=`signal.studio.v1.${accountId}.${initial?.id||`${planMonth||''}.${plannedSlot?.id||'new'}`}`;
-  const [recovery,setRecovery]=useState<{title:string;caption:string;format:Post['format'];at:string;when?:"now"|"later";media?:Media[];placement?:"feed"|"story";reelCover?:Media;studioDraft?:StudioDraft}|null>(null);
+  const [recovery,setRecovery]=useState<{title:string;caption:string;format:Post['format'];at:string;when?:"now"|"later";media?:Media[];placement?:"feed"|"story";reelCover?:Media;studioDraft?:StudioDraft;productionMemo?:ProductionMemo;shotChecks?:string[];memoPostId?:string;memoPostVersion?:number;memoJob?:{id:string;status:string;percent:number;error?:string}}|null>(null);
   useEffect(()=>{let frame=0;try{const raw=sessionStorage.getItem(recoveryKey);if(raw){const value=JSON.parse(raw);if(typeof value.title==='string'&&typeof value.caption==='string')frame=requestAnimationFrame(()=>setRecovery(value))}}catch{/* Browser storage may be unavailable. */}return()=>cancelAnimationFrame(frame)},[recoveryKey]);
-  useEffect(()=>{const persist=()=>{if(designSnapshot===initialSnapshot.current)return;try{sessionStorage.setItem(recoveryKey,JSON.stringify({title,caption,format,at,when,media,placement,reelCover,studioDraft}))}catch{/* Browser storage may be unavailable. */}};persist();window.addEventListener('pagehide',persist);return()=>{persist();window.removeEventListener('pagehide',persist)}},[designSnapshot,recoveryKey,title,caption,format,at,when,media,placement,reelCover,studioDraft]);
+  useEffect(()=>{const persist=()=>{if(designSnapshot===initialSnapshot.current)return;try{sessionStorage.setItem(recoveryKey,JSON.stringify({title,caption,format,at,when,media,placement,reelCover,studioDraft,productionMemo,shotChecks,memoPostId,memoPostVersion,memoJob:memoTask.job}))}catch{/* Browser storage may be unavailable. */}};persist();window.addEventListener('pagehide',persist);return()=>{persist();window.removeEventListener('pagehide',persist)}},[designSnapshot,recoveryKey,title,caption,format,at,when,media,placement,reelCover,studioDraft,productionMemo,shotChecks,memoPostId,memoPostVersion,memoTask.job]);
   useEffect(()=>{const warn=(e:BeforeUnloadEvent)=>{if(designSnapshot!==initialSnapshot.current){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[designSnapshot]);
 
   useEffect(() => {
@@ -1231,7 +1248,8 @@ function Composer({
     return {
       message:revisionMessage,
         topic,
-      id: initial?.id,
+      id: memoPostId||initial?.id,
+      productionMemo,shotChecks,
       accountId,
       title,
       caption,
@@ -1251,7 +1269,7 @@ function Composer({
                 `${timeInput.current?.value || at}:00+09:00`,
               ).toISOString()
             : null,
-      version: initial?.version,
+      version: memoPostVersion??initial?.version,
     };
   }
   async function upload(files: FileList | null) {
@@ -1309,7 +1327,7 @@ function Composer({
     <div className="composer-layout">
       <section className="panel composer" onInput={()=>setFieldErrors({})}>
         <h2>{initial?"投稿を編集":"投稿をつくる"}</h2>
-        {recovery&&<div className="alert" role="status">前回の入力が残っています<button type="button" className="button small" onClick={()=>{setTitle(recovery.title);setCaption(recovery.caption);setFormat(recovery.format);setAt(recovery.at);setWhen(recovery.when||"later");if(recovery.media)setMedia(recovery.media);if(recovery.placement)setPlacement(recovery.placement);setReelCover(recovery.reelCover);setStudioDraft(recovery.studioDraft);setRecovery(null)}}>入力を復元</button><button type="button" className="text-button" onClick={()=>{sessionStorage.removeItem(recoveryKey);setRecovery(null)}}>破棄</button></div>}
+        {recovery&&<div className="alert" role="status">前回の入力が残っています<button type="button" className="button small" onClick={()=>{setTitle(recovery.title);setCaption(recovery.caption);setFormat(recovery.format);setAt(recovery.at);setWhen(recovery.when||"later");if(recovery.media)setMedia(recovery.media);if(recovery.placement)setPlacement(recovery.placement);setReelCover(recovery.reelCover);setStudioDraft(recovery.studioDraft);setProductionMemo(recovery.productionMemo);setShotChecks(recovery.shotChecks||[]);setMemoPostId(recovery.memoPostId);setMemoPostVersion(recovery.memoPostVersion);memoTask.resume(recovery.memoJob);setRecovery(null)}}>入力を復元</button><button type="button" className="text-button" onClick={()=>{sessionStorage.removeItem(recoveryKey);setRecovery(null)}}>破棄</button></div>}
         {!initial&&!planOptions.length&&<p className="note">まだ投稿枠がありません。<Link href="/strategy">Strategyで投稿枠をつくる →</Link></p>}
         {!initial&&planOptions.length>0&&<label className="composer-plan-picker">計画から選ぶ<select aria-label="計画から選ぶ" value={plannedSlot&&planMonth?`planMonth=${planMonth}&planSlot=${plannedSlot.id}`:""} onChange={e=>onPlanChange(e.target.value)} disabled={busy||aiBusy}><option value="">選択してください</option>{planOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
         <div className="composer-title-field"><label className="field-label" htmlFor="post-title">
@@ -1328,6 +1346,7 @@ function Composer({
           }
           maxLength={100}
         /></div>
+        <ProductionMemoCard fromSlot={!!plannedSlot} memo={productionMemo} type={memoType(format,placement)} title={title} date={at.replace('T',' ')} profileEmpty={profileEmpty} caption={caption} onCaption={setCaption} checks={shotChecks} onChecks={setShotChecks} disabled={busy||uploading} pending={memoTask.pending} error={memoTask.error} onRetry={memoTask.retry} onMemo={m=>{setProductionMemo({...m,...parseProductionMemo(m,m.type),editedByUser:true})}} onGenerate={(typeOnly,goal,keyMessage,currentMemo)=>void(async()=>{const r=await memoTask.start({accountId,month:memoMonth,...(plannedSlot?{slotId:plannedSlot.id}:{postId:memoPostId}),type:memoType(format,placement),typeOnly,goal,keyMessage,currentMemo,draft:{title,caption}});if(r?.post){setMemoPostId(r.post.id);setMemoPostVersion(r.post.version)}})()}/>
         <label className={`composer-type${platform === "tiktok" ? " composer-type-tiktok" : ""}`}>投稿タイプ
           <select aria-label="投稿タイプ" value={platform === "instagram" ? placement === "story" ? `story-${format}` : format === "video" ? "reel" : "feed" : format === "video" ? "video" : "photo"} disabled={busy || uploading || aiBusy} onChange={e => {
             const next = e.target.value;
@@ -1349,8 +1368,8 @@ function Composer({
             </> : <><option value="photo">写真（1〜10枚）</option><option value="video">動画</option></>}
           </select>
         </label>
-        {format !== "video" && placement !== "story" && (
-          <AIStudio
+        {studioDraft && format !== "video" && placement !== "story" && (
+          <AIStudio hideProposal
             colors={profileColors}
             accountId={accountId}
             campaignId={creativeBrief?.id}
@@ -1503,6 +1522,8 @@ function Composer({
           className="caption-input"
           rows={8}
           value={caption}
+          onFocus={()=>setCaptionFocused(true)}
+          onBlur={e=>{if(!e.relatedTarget?.closest(".memo-caption-follow"))setCaptionFocused(false)}}
           onChange={(e) => setCaption(e.target.value)}
           placeholder={content.captionPlaceholder}
         />
@@ -1650,6 +1671,7 @@ function Composer({
             </div>
           )}
         </div>
+        {captionFocused&&productionMemo&&<div className="memo-caption-follow"><CaptionMemo memo={productionMemo} onHook={h=>setCaption(replaceCaptionHook(caption,h))}/></div>}
         <section className="panel publish-check">
           <h3>投稿前チェック</h3>
           {[

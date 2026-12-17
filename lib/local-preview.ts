@@ -1,3 +1,7 @@
+import {socialUrl} from "./social-routing";
+import {accountPlatform} from "./accounts";
+import {aiConfiguration,completeAI} from "./ai-provider";
+import {requestMemo,runMemo,memoJob,publicMemoJob,editMemo} from "./production-memo-job";
 import {localAdsPreview,localAdsPaths,overlayLocalAds} from './local-ads-preview';
 import {localCombinedReview,localCombinedReviewConfig} from "./local-combined-review";
 import {enrichLocalTikTok} from "./local-social-preview";
@@ -15,10 +19,11 @@ import {publicStrategy} from "./public-strategy";
 import {AppError,type Actor,type StrategyPlan,type State,type Post} from "./model";
 /** Development-only bridge. Never forwards arbitrary URLs or write operations. */
 const origin = 'https://signal-tool.com';
-const reads = new Set(['public-config', 'access', 'state', 'dashboard', 'notifications', 'reports', 'reports/settings', 'ai/strategy-job', 'ai/config', 'instagram/account-insights', 'tiktok/account-insights','ai/combined-review-config']);
+const reads = new Set(['public-config', 'access', 'state', 'dashboard', 'notifications', 'reports', 'reports/settings', 'ai/strategy-job', 'ai/config', 'instagram/account-insights', 'tiktok/account-insights','ai/combined-review-config','ai/production-memo']);
 const readPosts = new Set(['instagram/ad-accounts','instagram/ad-campaigns','instagram/ad-report','tiktok/creator']);
 const sessionCookies = new Map([['signal-session', 'signal-preview-session'], ['signal-workspace', 'signal-preview-workspace']]);
 // Local-only plan edits expire with the development process/session. No upstream writes.
+const localMemoNotices=new Map<string,{at:number;items:{id:string;label:string;title:string;url:string}[];pending:boolean}>();
 const strategyOverlays=new Map<string,{at:number;plans:Map<string,{accountId:string;plan:StrategyPlan}>;posts?:Map<string,Post>}>();
 function overlayState(state:State,session:string){
  if(!session)return null;
@@ -40,7 +45,9 @@ export async function localPreview(req: Request, fetcher: typeof fetch = fetch):
   if(localAdsPaths.has(path))return localAdsPreview(req,fetcher);
   const localStrategy=req.method==='POST'&&['strategy','strategy/delete'].includes(path);
   const localPost=req.method==='POST'&&(path==='posts/plan'||path==='posts'||/^posts\/[a-f0-9-]{36}\/delete-draft$/.test(path));
-  const localMutation=localStrategy||localPost;
+  const localMemo=req.method==='POST'&&['ai/production-memo','production-memo/edit'].includes(path);
+  const localMemoRead=req.method==='GET'&&path==='ai/production-memo';
+  const localMutation=localStrategy||localPost||localMemo;
   const localAI=req.method==='POST'&&path==='ai/combined-review';
   const login = path === 'session' && req.method === 'POST';
   const readPost = req.method === 'POST' && readPosts.has(path);
@@ -83,13 +90,13 @@ export async function localPreview(req: Request, fetcher: typeof fetch = fetch):
     headers.set('Origin', origin);
   }
   try {
-    const upstreamPath = localMutation||localAI||path==='ai/combined-review-config'||['dashboard', 'instagram/account-insights', 'tiktok/account-insights'].includes(path) ? 'state' : path;
+    const upstreamPath = localMutation||localMemoRead||localAI||path==='ai/combined-review-config'||['dashboard', 'instagram/account-insights', 'tiktok/account-insights'].includes(path) ? 'state' : path;
     const upstreamQuery = ['dashboard', 'instagram/account-insights', 'tiktok/account-insights'].includes(path) ? '' : url.search;
     const response = await fetcher(`${origin}/api/${upstreamPath}${upstreamQuery}`, {method: localMutation||localAI?'GET':req.method, headers, body:localMutation||localAI?undefined:body, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000)});
     if (!response.headers.get('content-type')?.includes('application/json')) return json({error: '本番のデータ取得に失敗しました'}, 502);
     let data = await response.text();
     if (data.length > 20 * 1024 * 1024) return json({error: '取得データが大きすぎます'}, 502);
-    if(response.ok&&(localMutation||localAI||path==='ai/combined-review-config'||['state','dashboard','instagram/account-insights','tiktok/account-insights'].includes(path))){
+    if(response.ok&&(localMutation||localMemoRead||localAI||path==='ai/combined-review-config'||['state','dashboard','instagram/account-insights','tiktok/account-insights'].includes(path))){
       const state=JSON.parse(data) as State&{role:Actor['role']};
       if(state.workspace&&Array.isArray(state.accounts)){
         if(localAI||['state','dashboard'].includes(path))await enrichLocalTikTok(state,fetcher);
@@ -98,6 +105,23 @@ export async function localPreview(req: Request, fetcher: typeof fetch = fetch):
         if(localAI||path==='ai/combined-review-config'){
           try{return json(localAI?await localCombinedReview(state,{subject:'local-preview',workspaceId:state.workspace.id,role:state.role},JSON.parse(body!)):localCombinedReviewConfig(state))}
           catch(e){return json({error:e instanceof AppError?e.message:'総合分析を完了できませんでした'},e instanceof AppError?e.status:502)}
+        }
+        if(localMemo||localMemoRead){
+          if(!overlayKey)return json({error:'ログインしてください'},401);
+          const session=cookieValues.get('signal-preview-session')||'';
+          const noticeKey=createHash('sha256').update(session+'\0'+(cookieValues.get('signal-preview-workspace')||'')).digest('hex');
+          const store:typeof import('./store').withState=async<T>(actor:Actor,mutate:boolean,fn:(s:State)=>T|Promise<T>)=>{overlayState(state,session);const result=await fn(state);if(mutate){const entry=strategyOverlays.get(overlayKey)||{at:Date.now(),plans:new Map(),posts:new Map<string,Post>()};entry.at=Date.now();for(const plan of state.workspace.strategies||[])if(plan.accountId)entry.plans.set(plan.accountId+':'+plan.month,{accountId:plan.accountId,plan:structuredClone(plan)});entry.posts??=new Map();for(const post of state.posts)if(post.productionMemoJob||post.productionMemo)entry.posts.set(post.id,structuredClone(post));strategyOverlays.set(overlayKey,entry);if(localMemoNotices.size>=50&&!localMemoNotices.has(noticeKey))localMemoNotices.delete(localMemoNotices.keys().next().value!);const holders=[...(state.workspace.strategies||[]),...state.posts];localMemoNotices.set(noticeKey,{at:Date.now(),items:holders.flatMap(p=>p.productionMemoJob?.status==='complete'?[{id:p.productionMemoJob.id,label:'制作メモができました',title:p.productionMemoJob.month,url:socialUrl(accountPlatform(state.accounts.find(a=>a.id===p.productionMemoJob!.accountId)),'id' in p?`/studio/new?edit=${p.id}`:`/strategy?month=${p.productionMemoJob.month}`,p.productionMemoJob.accountId)}]:[]).slice(0,30),pending:holders.some(p=>p.productionMemoJob&&['queued','running'].includes(p.productionMemoJob.status))});}return result};
+          const actor:Actor={subject:'local-preview',workspaceId:state.workspace.id,role:state.role};
+          try{
+            if(req.method==='GET'){const j=memoJob(state,url.searchParams.get('job')||'');if(!j)throw new AppError(404,'制作メモが見つかりません');const p=state.workspace.strategies?.find(p=>p.productionMemoJob?.id===j.id),post=state.posts.find(p=>p.productionMemoJob?.id===j.id);return json({job:publicMemoJob(j),plan:p?publicStrategy(p):undefined,post:post?{...post,productionMemoJob:undefined}:undefined,localOnly:true})}
+            if(!['admin','owner','editor','operator'].includes(state.role))throw new AppError(403,'制作メモの編集権限がありません');
+            const input=JSON.parse(body!);
+            if(path==='production-memo/edit'){const r=await store(actor,true,s=>editMemo(s,actor,input));return json({plan:publicStrategy(r.plan),localOnly:true})}
+            if(!aiConfiguration().ready)throw new AppError(503,'制作メモの生成にはAIの接続設定が必要です');
+            const result=await store(actor,true,s=>requestMemo(s,actor,input));
+            void runMemo({...actor,system:true},result.job.id,{store,complete:completeAI,ready:()=>aiConfiguration().ready}).catch(()=>{});
+            return json({job:publicMemoJob(result.job),post:result.post?{...result.post,productionMemoJob:undefined}:undefined,localOnly:true});
+          }catch(e){return json({error:e instanceof AppError?e.message:'制作メモを作れませんでした'},e instanceof AppError?e.status:502)}
         }
         if(localMutation){
           if(!overlayKey||!['admin','owner','editor','operator'].includes(state.role))return json({error:'計画を変更する権限がありません'},403);
@@ -149,7 +173,8 @@ export async function localPreview(req: Request, fetcher: typeof fetch = fetch):
       if (!state.accounts?.some(account => account.id === accountId)) return json({error: '表示するSNSアカウントを選択してください'}, 400);
       data = JSON.stringify(dashboardData(state, {subject: 'local-preview', workspaceId: state.workspace.id, role: 'viewer'}, accountId));
     }
-    if (path === 'ai/config' && response.ok) data = JSON.stringify({...JSON.parse(data), ready: false, readOnly: true});
+    if(path==='notifications'&&response.ok){const key=createHash('sha256').update((cookieValues.get('signal-preview-session')||'')+'\0'+(cookieValues.get('signal-preview-workspace')||'')).digest('hex'),local=localMemoNotices.get(key);if(local&&local.at>Date.now()-86400000){const remote=JSON.parse(data);data=JSON.stringify({...remote,items:[...new Map([...local.items,...(remote.items||[])].map(item=>[item.id,item])).values()].slice(0,30),pending:remote.pending||local.pending})}}
+    if (path === 'ai/config' && response.ok) data = JSON.stringify({...JSON.parse(data), ready: false, readOnly: true,productionMemoReady:aiConfiguration().ready});
     // Do not pass through upstream headers, cookies or redirects wholesale.
     const result = new Response(data, {status: response.status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
     if ((login || select) && response.ok) {

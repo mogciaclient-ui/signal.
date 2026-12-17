@@ -1,3 +1,4 @@
+import {parseProductionMemo} from "./production-memo";
 import {plannedPublishAt} from "./planned-publishing";
 import {validateDesign} from "./brand-design";
 import {assertMediaAvailable} from "./media-policy";
@@ -162,7 +163,17 @@ export function saveDraft(
     const topic=input.topic.trim();
     if(topic!==(classification?.topic||""))classification={topic,purpose:classification?.purpose||"",source:"manual",revision:(classification?.revision||0)+1,at:new Date().toISOString()};
   }
+  const inheritedMemo=planRef?state.workspace.strategies?.find(p=>p.accountId===accountId&&p.month===planRef.month)?.slots.find(s=>s.id===planRef.slotId)?.brief:undefined;
+  let productionMemo=old?.productionMemo||inheritedMemo;
+  if(productionMemo&&input.productionMemo){const parsed=parseProductionMemo(input.productionMemo,productionMemo.type),changed=JSON.stringify(parsed)!==JSON.stringify(parseProductionMemo(productionMemo,productionMemo.type));productionMemo={...productionMemo,...parsed,revision:productionMemo.revision+(changed?1:0),editedByUser:changed||productionMemo.editedByUser};}
+  const shotChecks=input.shotChecks??old?.shotChecks??[];
+  if(!Array.isArray(shotChecks)||shotChecks.length>10||shotChecks.some(x=>typeof x!=="string"||x.length>150))throw new AppError(400,"撮影チェックを確認してください");
   const post: Post = {
+    ...(old?.productionMemoIntent?{productionMemoIntent:old.productionMemoIntent}:{}),
+    ...(productionMemo?{productionMemo}:{}),
+    ...(old?.productionMemoJob?{productionMemoJob:old.productionMemoJob}:{}),
+    shotChecks,
+
     ...(old?.calendarRequestId?{calendarRequestId:old.calendarRequestId}:{}),
     calendarOnly:false,
     ...(planRef ? {planRef} : {}),

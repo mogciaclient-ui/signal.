@@ -1,3 +1,4 @@
+import {memoDirection,memoSlotInput} from "./production-memo";
 import {persistedPurposes} from "./strategy-purpose";
 import {brandColors} from "./brand-design";
 import { editorialSlots, validateCadence, monthDays, eventPool, relatedPost } from "./editorial-plan";
@@ -184,6 +185,7 @@ export function saveStrategy(
       )
         throw new AppError(400, "投稿形式を選んでください。");
       return {
+        ...(old?.slots.find(s=>s.id===id)?.brief?{brief:structuredClone(old.slots.find(s=>s.id===id)!.brief)}:{}),
         id,
         date,
         ...(typeof slot.sourcePostId === "string" && state.posts.some(p=>p.id===slot.sourcePostId&&p.accountId===accountId&&p.status==="published"&&!p.deletedAt) ? {sourcePostId:slot.sourcePostId} : {}),
@@ -211,6 +213,8 @@ export function saveStrategy(
     };
   // AI results and usage are server-owned. Clients cannot invent provenance or
   // reset the generation limit through ordinary plan saves.
+
+  if(old?.productionMemoJob)plan.productionMemoJob=old.productionMemoJob;
   if (old?.generation) plan.generation = old.generation;
   if (old?.monthlyReport) plan.monthlyReport = old.monthlyReport;
   if (old?.review) plan.review = old.review;
@@ -221,6 +225,7 @@ export function saveStrategy(
   if (old?.aiRequests) plan.aiRequests = old.aiRequests;
   if (old?.aiResults) plan.aiResults = old.aiResults;
   if (old?.ai && strategyBrief(old) === strategyBrief(plan)) plan.ai = old.ai;
+  for(const slot of plan.slots){const previous=old?.slots.find(s=>s.id===slot.id);if(slot.brief&&previous&&!relatedPost(state.posts,key,slot,plansForAccount(state,accountId))&&(JSON.stringify(memoDirection(old!))!==JSON.stringify(memoDirection(plan))||JSON.stringify(memoSlotInput(previous))!==JSON.stringify(memoSlotInput(slot))))slot.brief.stale=true;}
   state.workspace.strategies = [...plans.filter((p) => p !== old), plan];
   return plan;
 }

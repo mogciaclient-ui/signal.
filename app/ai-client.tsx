@@ -3,6 +3,7 @@ import {displayError} from "../lib/display-error";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 export type AIConfig = {
   readOnly?: boolean;
+  productionMemoReady?: boolean;
   ready: boolean;
   models: { strategy: string; rewrite: string; review: string; deep: string };
   usage: {

@@ -1,6 +1,7 @@
 import { AppError, type AIOperation } from "./model";
 import { aiSettings } from "./ai-settings";
 export const aiModels = {
+  brief: "gpt-6-luna",
   strategy: "gpt-6.2-sol",
   ads:"gpt-6-luna",
   draft: "gpt-6-luna",
@@ -35,6 +36,9 @@ export function costUsd(model: string, input: number, output: number) {
   )
     throw new AppError(502, "AI利用量を確認できませんでした。");
   return (input * r.input + output * r.output) / 1e6;
+}
+export class AIOutputError extends AppError{
+ constructor(readonly inputTokens=0,readonly outputTokens=0){super(502,"AI出力を読み取れませんでした。保存済みの計画は変更していません。")}
 }
 export type AICompletion = {
   value: unknown;
@@ -113,9 +117,6 @@ export async function completeAI(
       outputTokens: data.usage.output_tokens,
     };
   } catch {
-    throw new AppError(
-      502,
-      "AI出力を読み取れませんでした。保存済みの計画は変更していません。",
-    );
+    throw new AIOutputError(Number(data.usage?.input_tokens)||0,Number(data.usage?.output_tokens)||0);
   }
 }
