@@ -3,7 +3,7 @@ import {useEffect,useEffectEvent,useRef,useState} from 'react';
 import {AIRobotIcon} from '../components/AIRobotIcon';
 import {SignalLoader} from '../components/SignalLoader';
 import {memoJobError,setSceneBoundary,splitMemoScene,removeMemoScene,resizeMemoPages,parseProductionMemo,addMemoTags,memoText,memoTypeNames,replaceCaptionHook,type ProductionMemo,type MemoType} from '../lib/production-memo';
-import {aiApi,useAIConfig} from './ai-client';
+import {aiApi,useAIConfig,AIStatus} from './ai-client';
 import {notify} from './toast';
 import {confirmAction} from './confirm-action';
 import Link from './social-link';
@@ -29,7 +29,7 @@ export function printMemo(memo:ProductionMemo,title='',date='',pdf=false){
  popup.document.close();popup.document.getElementById('print')!.onclick=()=>{const sheet=popup.document.getElementById('sheet')!;sheet.style.transform='';sheet.style.width='';const ratio=Math.min(1,970/sheet.scrollHeight);sheet.style.transformOrigin='top left';sheet.style.transform=`scale(${ratio})`;sheet.style.height=`${sheet.scrollHeight*ratio}px`;popup.print()};
 }
 export function CaptionMemo({memo,onHook}:{memo:ProductionMemo;onHook?:(h:string)=>void}){return <section className="memo-caption-guide"><h3>キャプションの指示</h3><ul>{memo.caption.hooks.map(h=><li key={h}><span>{h}</span>{onHook&&<button type="button" className="button small" onClick={()=>onHook(h)}>使う</button>}</li>)}</ul><p>{memo.caption.outline.join(' → ')}</p><p>入れたい言葉：{memo.caption.mustInclude.join('・')||'指定なし'}</p><small>{memo.caption.lengthGuide}（上限2,200文字）</small></section>}
-export default function ProductionMemoCard({memo,type,onMemo,onGenerate,caption,onCaption,checks=[],onChecks,title='',date='',disabled=false,pending=false,error='',profileEmpty=false,fromSlot=false,onRetry}:{memo?:ProductionMemo;type:MemoType;onMemo:(m:ProductionMemo)=>void|Promise<void>;onGenerate:(typeOnly:boolean,goal?:string,message?:string,currentMemo?:ProductionMemo)=>void|Promise<void>;onRetry?:()=>void|Promise<unknown>;caption?:string;onCaption?:(v:string)=>void;checks?:string[];onChecks?:(v:string[])=>void;title?:string;date?:string;disabled?:boolean;pending?:boolean;error?:string;profileEmpty?:boolean;fromSlot?:boolean}){
+export default function ProductionMemoCard({memo,type,onMemo,onGenerate,caption,onCaption,checks=[],onChecks,title='',date='',fallbackNote='',disabled=false,pending=false,error='',profileEmpty=false,fromSlot=false,onRetry}:{memo?:ProductionMemo;type:MemoType;onMemo:(m:ProductionMemo)=>void|Promise<void>;onGenerate:(typeOnly:boolean,goal?:string,message?:string,currentMemo?:ProductionMemo)=>void|Promise<void>;onRetry?:()=>void|Promise<unknown>;caption?:string;onCaption?:(v:string)=>void;checks?:string[];onChecks?:(v:string[])=>void;title?:string;date?:string;fallbackNote?:string;disabled?:boolean;pending?:boolean;error?:string;profileEmpty?:boolean;fromSlot?:boolean}){
  const [closed,setClosed]=useState(false),[tab,setTab]=useState<'common'|'caption'|'type'>('common'),[edit,setEdit]=useState(false),[draft,setDraft]=useState(memo),[goal,setGoal]=useState(''),[message,setMessage]=useState(''),[share,setShare]=useState(false),[saving,setSaving]=useState(false);
  const {config}=useAIConfig();
  useEffect(()=>{let frame=0;try{frame=requestAnimationFrame(()=>setClosed(localStorage.getItem('signal.memo.closed')==='1'))}catch{/* Browser storage is optional. */}return()=>cancelAnimationFrame(frame)},[]);
@@ -54,7 +54,7 @@ export default function ProductionMemoCard({memo,type,onMemo,onGenerate,caption,
  {(!closed||!memo)&&<>
  {profileEmpty&&<p className="note">会社のプロフィールが未入力です。<Link href="/settings/profile">プロフィールを入力する →</Link></p>}
  {pending&&<p role="status"><SignalLoader size="inline"/>制作メモを作成中… 別の操作をしても続きます</p>}
- {!memo?<>{!fromSlot&&<div className="memo-inputs"><label>狙い<input value={goal} maxLength={500} disabled={disabled||pending} onChange={e=>setGoal(e.target.value)}/></label><label>伝えたいこと<input value={message} maxLength={500} disabled={disabled||pending} onChange={e=>setMessage(e.target.value)}/></label></div>}<button type="button" className="button primary" disabled={disabled||pending||!(config?.ready||config?.productionMemoReady)||(!fromSlot&&(!goal.trim()||!message.trim()))} onClick={()=>void generate()}><AIRobotIcon/>制作メモを作る</button>{!fromSlot&&(!goal.trim()||!message.trim())&&<p className="note">狙いと伝えたいことを入力すると作成できます</p>}</>:<>
+ {!memo?<>{fallbackNote&&<p className="caption-text">{fallbackNote}</p>}{fromSlot&&<p className="note"><Link href="/strategy">この月の制作メモをまとめて作る →</Link></p>}{!fromSlot&&<div className="memo-inputs"><label>狙い<input value={goal} maxLength={500} disabled={disabled||pending} onChange={e=>setGoal(e.target.value)}/></label><label>伝えたいこと<input value={message} maxLength={500} disabled={disabled||pending} onChange={e=>setMessage(e.target.value)}/></label></div>}{!fromSlot&&<button type="button" className="button primary" disabled={disabled||pending||!(config?.ready||config?.productionMemoReady)||(!goal.trim()||!message.trim())} onClick={()=>void generate()}><AIRobotIcon/>制作メモを作る</button>}{!fromSlot&&(!goal.trim()||!message.trim())&&<p className="note">狙いと伝えたいことを入力すると作成できます</p>}</>:<>
  {memo.stale&&<div className="alert">方針が変わりました。保存済みのメモはそのまま残しています<button type="button" className="button small" disabled={disabled||pending||!(config?.ready||config?.productionMemoReady)} onClick={()=>void generate()}>作り直す</button></div>}
  {memo.type!==type&&<div className="alert">この制作メモは{memoTypeNames[memo.type]}向けです。{memoTypeNames[type]}向けに作り直しますか？<button type="button" className="button small" disabled={disabled||pending||!(config?.ready||config?.productionMemoReady)} onClick={()=>void generate(true)}>タイプ別の部分を作り直す</button><small>共通とキャプションはそのまま残ります</small></div>}
  {memo.editedByUser&&<small className="memo-edited">編集済み</small>}
@@ -68,7 +68,7 @@ export default function ProductionMemoCard({memo,type,onMemo,onGenerate,caption,
  {!edit&&<div className="memo-share"><button type="button" className="button small" onClick={()=>void copyMemo(memoText(memo,title,date))}>コピー</button><button type="button" className="button small" onClick={()=>printMemo(memo,title,date)}>印刷用に開く</button></div>}</>}
  </div><div className="memo-edit-actions">{edit?<><button type="button" className="button primary" disabled={saving} onClick={async()=>{setSaving(true);try{await onMemo({...draft!,editedByUser:true});setEdit(false);notify('制作メモの変更を反映しました')}catch(e){notify(displayError((e as Error).message))}finally{setSaving(false)}}}>変更を反映</button><button type="button" className="button small" disabled={saving} onClick={()=>setEdit(false)}>キャンセル</button></>:<button type="button" className="button small" disabled={disabled||pending} onClick={()=>{setDraft(memo);setEdit(true)}}>手直しする</button>}</div>
  </>}
- {!(config?.ready||config?.productionMemoReady)&&<p className="note">AIの利用には接続設定が必要です。運営に確認してください</p>}{config?.readOnly&&!config.productionMemoReady&&<p className="note">この環境では生成を実行できません</p>}
+ {config&&!(config.ready||config.productionMemoReady)&&<AIStatus/>}{config?.readOnly&&!config.productionMemoReady&&<p className="note">この環境では生成を実行できません</p>}
  </>}
  </section>;
 }

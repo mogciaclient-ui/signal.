@@ -7,6 +7,7 @@ import {
   commentThread,
   replyComment,
   adAccounts,
+  bindAdAccount,
   adCampaigns,
   adReport,
   type EngagementServices,
@@ -33,6 +34,7 @@ function fixture() {
     },
     { _id: "2".repeat(24), platform: "facebook", username: "Page", profileId },
   ]);
+  s.accounts[0].adsConnection={accountId:"2".repeat(24),profileId,connectedAt:new Date().toISOString(),adAccountIds:["act_1"]};
   let writes = 0;
   const paths: string[] = [];
   let fail = false;
@@ -195,7 +197,7 @@ test("ads validate accessible ad accounts and date ranges and restrict results t
 test("dedicated ads connections work without a posting Facebook account and reject another workspace profile", async () => {
   const f = fixture(), target = f.s.accounts[0];
   f.s.accounts = [target];
-  target.adsConnection = {accountId:"3".repeat(24),profileId:process.env.ZERNIO_PROFILE_ID!,connectedAt:new Date().toISOString()};
+  target.adsConnection = {accountId:"3".repeat(24),profileId:process.env.ZERNIO_PROFILE_ID!,connectedAt:new Date().toISOString(),adAccountIds:["act_1"]};
   const request = f.svc.request, used:string[] = [];
   f.svc.request = (async (a, account, path, body) => {
     used.push(account.zernio!.accountId);
@@ -232,4 +234,21 @@ test('cached Inbox results survive reopening and store no reusable thread proofs
  assert.equal(view.posts[0].proof,first.posts[0].proof);
  assert.ok(!('proof' in f.s.accounts.find(a=>a.id===accountId)!.commentCache!.posts[0]));
  assert.ok(f.s.accounts.find(a=>a.id===accountId)?.commentCache?.capturedAt);
+});
+
+test('company reports reject implicit Facebook connections and provider-accessible but unbound advertising IDs',async()=>{
+ const f=fixture(),target=f.s.accounts[0];delete target.adsConnection;
+ await assert.rejects(adAccounts(actor,{accountId:target.id},f.svc),/広告/);
+ target.adsConnection={accountId:'2'.repeat(24),profileId:process.env.ZERNIO_PROFILE_ID!,connectedAt:new Date().toISOString(),adAccountIds:[]};
+ assert.deepEqual((await adAccounts(actor,{accountId:target.id},f.svc)).accounts,[]);
+ const count=f.paths.length;await assert.rejects(adReport(actor,{accountId:target.id,adAccountId:'act_1',fromDate:'2026-11-01',toDate:'2026-11-30'},f.svc),/広告アカウント/);assert.equal(f.paths.slice(count).some(p=>p.startsWith('ads/insights')),false);
+});
+
+test('only company owners/operators can explicitly bind an accessible advertising account',async()=>{
+ const f=fixture(),target=f.s.accounts[0];target.adsConnection!.adAccountIds=[];
+ await assert.rejects(bindAdAccount({...actor,role:'viewer'},{accountId:target.id,adAccountId:'act_1',confirmOwnership:true},f.svc),/権限/);
+ await assert.rejects(bindAdAccount(actor,{accountId:target.id,adAccountId:'act_1'},f.svc),/確認/);
+ await assert.rejects(bindAdAccount(actor,{accountId:target.id,adAccountId:'act_99',confirmOwnership:true},f.svc),/確認/);
+ const result=await bindAdAccount(actor,{accountId:target.id,adAccountId:'act_1',confirmOwnership:true},f.svc);
+ assert.deepEqual(target.adsConnection!.adAccountIds,['act_1']);assert.equal(result.accounts.length,1);assert.equal(result.accounts[0].name,f.s.workspace.name);
 });

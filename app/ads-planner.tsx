@@ -13,7 +13,7 @@ import {prepareImage} from './image-upload';
 import type {AdsPlan} from '../lib/ads-plan';
 import {adGoalMetrics,adGoalProgress,adPurpose,type AdGoal} from '../lib/ad-goals';
 import {notify} from './toast';
-import {useAIConfig} from "./ai-client";
+import {useAIConfig,AIStatus} from "./ai-client";
 import AIRemaining from './ai-remaining';
 import {SignalLoader} from '../components/SignalLoader';
 import styles from './ads-planner.module.css';
@@ -22,10 +22,11 @@ function TargetSelect({label,options,value,onChange,disabled}:{label:string;opti
 type Draft=Omit<AdsPlan,'id'|'updatedAt'|'cover'> & {id?:string;cover?:Media|null};
 const blankCopy=():AdCopy=>({primaryText:'',headline:'',description:'',cta:'詳しくはこちら',visualBrief:''});
 const fresh=():Draft=>{return {targeting:{regions:[],ages:[],interests:[]},revision:0,title:'',objective:'link_clicks',budgetType:'daily',budget:0,from:jstDay(new Date(Date.now()+86400000)),to:jstDay(new Date(Date.now()+8*86400000)),cpcLow:100,cpcHigh:200,cvrLow:1,cvrHigh:3,audience:'',destination:'',notes:'',goal:{metric:'link_clicks',target:null,actual:null,actualSpend:null,checkedOn:''}}};
+export function metaAgeBands(values:string[]){const ranges:Record<string,number[]>={'10代':[18,19],'20代':[20,29],'30代':[30,39],'40代':[40,49],'50代':[50,59],'60代':[60,69],'60代以上':[60,100],'70代以上':[70,100]};return values.includes('年代を限定しない')?['年代を限定しない']:ageBands.filter((_,i)=>i<6&&values.some(v=>{const r=ranges[v];if(!r)return false;const min=[18,25,35,45,55,65][i],max=[24,34,44,54,64,100][i];return r[0]<=max&&r[1]>=min}));}
 const yen=(v:number)=>`¥${v.toLocaleString('ja-JP')}`;
-export default function AdsPlanner({accountId,initial,canEdit,onSaved,accountName,platform='instagram'}:{accountId:string;platform?:'instagram'|'facebook';initial?:AdsPlan;canEdit:boolean;onSaved:(plan:AdsPlan)=>void;accountName:string}){
+export default function AdsPlanner({accountId,initial,canEdit,onSaved,accountName,strategy,platform='instagram'}:{accountId:string;platform?:'instagram'|'facebook';initial?:AdsPlan;strategy?:import("../lib/model").StrategyPlan;canEdit:boolean;onSaved:(plan:AdsPlan)=>void;accountName:string}){
  const {config}=useAIConfig();
- const [draft,setDraft]=useState<Draft>(()=>initial||fresh()),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [draft,setDraft]=useState<Draft>(()=>initial||{...fresh(),targeting:{regions:[strategy?.selections?.region||''].filter(v=>regions.includes(v)),ages:metaAgeBands(strategy?.selections?.ages||[]),interests:[]}}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [aiBusy,setAiBusy]=useState(false),[uploading,setUploading]=useState(false);
  const budgetSummary=adBudget(draft),copy=draft.creative||blankCopy();
  const copyPatch=(change:Partial<AdCopy>)=>patch('creative',{...copy,...change});
@@ -77,7 +78,7 @@ export default function AdsPlanner({accountId,initial,canEdit,onSaved,accountNam
     <article><span>1成果あたりの費用</span><strong>{progress.costPerResult===null?'—':yen(Math.round(progress.costPerResult))}</strong><p>{metricLabel}の実績と消化金額から算出</p></article>
    </div>}
 
-   <section className={styles.creativeSection}><div className="section-title"><h3 className={styles.creativeHeading}>広告の画像・原稿</h3><button type="button" className="button primary" disabled={!canEdit||busy||aiBusy||uploading||!valid||!draft.title.trim()||!config?.ready||config.readOnly} onClick={()=>void createAd()}><AIRobotIcon/>{aiBusy?<><SignalLoader size="inline"/>広告案を作成中</>:'AIで広告案を作る'}</button><AIRemaining/></div>{!config&&<p className="note">AIの利用状況を確認中です</p>}{config&&(!config.ready||config.readOnly)&&<p className="note">{config.readOnly?"閲覧用の環境ではAI生成を実行できません":"AIを利用できません。運営に接続設定の確認を依頼してください"}</p>}{(!valid||!draft.title.trim())&&<p className="note">計画名と有効な期間を入力してください。予算は未定（0円）、または100〜10,000,000円で指定できます</p>}<div className={styles.creativeEditor}>
+   <section className={styles.creativeSection}><div className="section-title"><h3 className={styles.creativeHeading}>広告の画像・原稿</h3><button type="button" className="button primary" disabled={!canEdit||busy||aiBusy||uploading||!valid||!draft.title.trim()||!config?.ready||config.readOnly} onClick={()=>void createAd()}><AIRobotIcon/>{aiBusy?<><SignalLoader size="inline"/>広告案を作成中</>:'AIで広告案を作る'}</button><AIRemaining/></div>{!config&&<p className="note">AIの利用状況を確認中です</p>}{config&&(!config.ready||config.readOnly)&&<AIStatus/>}{(!valid||!draft.title.trim())&&<p className="note">計画名と有効な期間を入力してください。予算は未定（0円）、または100〜10,000,000円で指定できます</p>}<div className={styles.creativeEditor}>
     <MediaUploadButton label="画像・サムネイルを追加" accept="image/jpeg,image/png" disabled={!canEdit||busy||aiBusy} busy={uploading} onFiles={files=>void upload(files[0])}/>
     {uploading&&<SignalLoader size="inline"/>}
     {draft.cover&&<button type="button" className="text-link" disabled={busy||aiBusy||uploading||!canEdit} onClick={()=>patch('cover',null)}>画像を外す</button>}

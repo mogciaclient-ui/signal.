@@ -202,7 +202,8 @@ test("manual saves cannot forge provenance or reset usage", async () => {
     aiResults: [],
     ai: { provider: "invented" },
   });
-  assert.equal(saved.ai, undefined);
+  assert.equal(saved.ai?.id,p.ai?.id);
+  assert.equal(saved.aiStale,true);
   assert.equal(saved.aiRequests?.length, 1);
   assert.equal(saved.aiResults?.length, 1);
 });
@@ -252,7 +253,8 @@ test("returning to a saved brief restores its cached AI proposal without spendin
     ...other,
     objective: original.objective,
   });
-  assert.equal(restored.ai, undefined);
+  assert.equal(restored.ai?.id,aiId);
+  assert.equal(restored.aiStale,true);
   await generateAI(
     actor,
     { operation: "strategy", month, revision: restored.revision },

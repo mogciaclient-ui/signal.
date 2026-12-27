@@ -60,15 +60,13 @@ export async function reveal(cipher: string) {
 export function storage() {
   return new Storage(googleAuthOptions()).bucket(env("MEDIA_BUCKET"));
 }
-export async function signedMedia(path: string) {
-  const [url] = await storage()
-    .file(path)
-    .getSignedUrl({
-      action: "read",
-      version: "v4",
-      expires: Date.now() + 2 * 3600_000,
-    });
-  return url;
+const signedMediaCache=new Map<string,{until:number;value:Promise<string>}>();
+export async function signedMedia(path:string){
+ const cached=signedMediaCache.get(path);if(cached&&cached.until>Date.now())return cached.value;
+ const value=storage().file(path).getSignedUrl({action:'read',version:'v4',expires:Date.now()+2*3600_000}).then(([url])=>url);
+ if(signedMediaCache.size>2000)for(const [key,item]of signedMediaCache){if(item.until<=Date.now()||signedMediaCache.size>2000)signedMediaCache.delete(key);}
+ signedMediaCache.set(path,{until:Date.now()+45*60_000,value});
+ try{return await value}catch(error){if(signedMediaCache.get(path)?.value===value)signedMediaCache.delete(path);throw error}
 }
 export interface PlatformAdapter {
   platform: "instagram";

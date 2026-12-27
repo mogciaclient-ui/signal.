@@ -6,7 +6,7 @@ import {prepareAdDelivery,changeAdDelivery,deliveryContext,type AdsDeliveryServi
 import {saveAdsPlan,type AdsPlan} from '../lib/ads-plan';
 function fixture(){
  const s=seed(),a:Actor={subject:'customer',workspaceId:DEMO_WORKSPACE,role:'approver'},account=s.accounts[0],id=crypto.randomUUID(),from=new Date(Date.now()+86400000).toISOString().slice(0,10),to=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
- account.externalId='178414000000000';account.platform='instagram';account.status='connected';account.adsConnection={accountId:'a'.repeat(24),profileId:'b'.repeat(24),connectedAt:new Date().toISOString()};
+ account.externalId='178414000000000';account.platform='instagram';account.status='connected';account.adsConnection={accountId:'a'.repeat(24),profileId:'b'.repeat(24),connectedAt:new Date().toISOString(),adAccountIds:["act_123"]};
  const plan:AdsPlan={id,revision:1,title:'サイト誘導',objective:'link_clicks',budgetType:'daily',budget:500,from,to,cpcLow:100,cpcHigh:200,cvrLow:1,cvrHigh:3,audience:'',destination:'https://example.com/contact',notes:'',updatedAt:new Date().toISOString(),cover:{id:crypto.randomUUID(),path:`workspaces/${DEMO_WORKSPACE}/${crypto.randomUUID()}.jpg`,mime:'image/jpeg',width:1080,height:1350},creative:{headline:'相談はこちら',primaryText:'会社のサービスを紹介します',cta:'詳しくはこちら',description:'',visualBrief:''}};
  account.adsPlans=[plan];
  const calls:{path:string;method:string;body?:Record<string,unknown>;key?:string}[]=[];

@@ -20,7 +20,7 @@ export type Account = {
   siteTracking?:import("./site-tracking").SiteTracking;
   adsEvidence?:{from:string;to:string;currency:string;adAccountId:string;cpcLow:number;cpcHigh:number;clicks:number;spend:number;capturedAt:string};
   adsPlans?:import("./ads-plan").AdsPlan[];
-  adsConnection?:{accountId:string;profileId:string;connectedAt:string};
+  adsConnection?:{accountId:string;profileId:string;connectedAt:string;adAccountIds?:string[]};
   replacedBy?: string;
   platform?: "instagram" | "facebook" | "tiktok";
   provider?: "meta" | "zernio";
@@ -38,6 +38,7 @@ export type Account = {
   lastSyncedAt: string | null;
 };
 export type Media = {
+  originalWidth?:number;
   removedAt?: string;
   studioPage?: string;
   id: string;
@@ -273,6 +274,8 @@ export type ReviewHandoff = {
   at: string;
 };
 export type StrategyPlan = {
+  aiStale?:boolean;
+  notificationReads?:Record<string,string[]>;
   deletedAt?:string;
   productionMemoJob?: import("./production-memo").MemoJob;
   generation?: import("./strategy-generation").StrategyGeneration;

@@ -5,7 +5,7 @@ import { SignalLoader } from "../components/SignalLoader";
 
 import type { SocialPlatform } from "../lib/accounts";
 import { useState } from "react";
-import { aiApi, useAIConfig } from "./ai-client";
+import { aiApi, useAIConfig, AIStatus } from "./ai-client";
 export default function AIWriting({
   text,
   accountId,
@@ -73,7 +73,7 @@ export default function AIWriting({
         {busy ? <SignalLoader size="inline" /> : "AIで整える"}
       </button><AIRemaining/>
       {config && !config.ready && (
-        <p className="note">OpenAIの接続設定が必要です。</p>
+        <AIStatus/>
       )}
       {error && (
         <p role="alert" className="alert error">

@@ -1,4 +1,5 @@
 "use client";
+import {aiAvailability} from "../lib/ai-availability";
 import {displayError} from "../lib/display-error";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 export type AIConfig = {
@@ -36,7 +37,7 @@ function useLocalAIConfig(enabled:boolean) {
   useEffect(() => {
     if(!enabled)return;
     let active = true;
-    const refresh=()=>{aiApi("config").then(c=>{if(active)setConfig(c)}).catch(()=>{});};
+    let revision=0;const refresh=()=>{const current=++revision;aiApi("config").then(c=>{if(active&&current===revision)setConfig(c)}).catch(()=>{});};
     refresh();window.addEventListener("signal:ai-used",refresh);
     return () => {
       active = false;
@@ -54,5 +55,9 @@ export function AIConfigProvider({children}:{children:ReactNode}){
 }
 export function useAIConfig(){
  const shared=useContext(AIConfigContext),local=useLocalAIConfig(!shared);
- return shared||local;
+ const value=shared||local,c=value.config;
+ const blocked=c?.usage.remainingRequests===0||!!c&&c.usage.spentOrReservedUsd>=c.usage.budgetUsd;
+ return {...value,config:c?{...c,ready:c.ready&&!blocked,productionMemoReady:c.productionMemoReady&&!blocked}:null};
 }
+
+export function AIStatus(){const {config}=useAIConfig(),availability=aiAvailability(config);return <small className="note ai-status" role="status">{availability.message}{availability.state==='unavailable'&&<> · <a href="mailto:mogcia.client@gmail.com">運営に問い合わせる</a></>}</small>}

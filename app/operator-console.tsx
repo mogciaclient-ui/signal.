@@ -27,12 +27,15 @@ export default function OperatorConsole({
   onSaved: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
 }) {
+  const [notices,setNotices]=useState<Notice[]>([]);
   const [scope, setScope] = useState("global"),
     [notice, setNotice] = useState<Notice | null>(null),
     [busy, setBusy] = useState(false),
     [dirty, setDirty] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+  useEffect(()=>{if(access.canManageNotices)request("operator/notice",{action:"list"}).then(r=>setNotices(r.items||[])).catch(e=>setError(e.message))},[access.canManageNotices]);
+
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -70,6 +73,7 @@ export default function OperatorConsole({
           {message}
         </p>
       )}
+      {access.canManageNotices&&<><h3>表示中のお知らせ</h3>{notices.filter(n=>n.active).map(n=><article key={n.scope}><b>{n.scope==='global'?'すべての会社':access.workspaces.find(w=>w.id===n.scope)?.name||n.scope}</b><p>{n.message.slice(0,120)}</p><small>{n.updatedAt?new Date(n.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):''} · 担当者：{n.updatedBy||'未記録'}</small><button type="button" className="button small" onClick={async()=>{if(dirty&&!(await confirmAction('未保存の変更を破棄しますか？')))return;setScope(n.scope);setNotice(n);setDirty(false)}}>編集・非表示</button></article>)}{!notices.some(n=>n.active)&&<p className="note">表示中のお知らせはありません</p>}<details><summary>過去のお知らせ</summary>{notices.flatMap(n=>(n.history||[]).slice().reverse().map((h,i)=><article key={n.scope+i}><b>{n.scope==='global'?'すべての会社':access.workspaces.find(w=>w.id===n.scope)?.name||n.scope}</b><p>{h.message.slice(0,120)}</p><small>{new Date(h.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · 担当者：{h.actor} · {h.active?'表示':'非表示'}</small><button type="button" className="button small" onClick={()=>{setScope(n.scope);setNotice({...n,message:h.message});setDirty(true)}}>この本文を編集</button></article>))}</details></>}
       {!access.canManageNotices ? (
         <p>お知らせの編集権限はありません。</p>
       ) : (
@@ -86,6 +90,7 @@ export default function OperatorConsole({
                 action: "save",
               });
               setNotice(r.notice);
+              request("operator/notice",{action:"list"}).then(r=>setNotices(r.items||[])).catch(()=>{});
               setDirty(false);
               setMessage(
                 r.notice.active
@@ -159,7 +164,7 @@ export default function OperatorConsole({
                 {busy ? <SignalLoader size="inline" /> : "お知らせを保存"}
               </button>
               <small className="muted">
-                変更履歴と編集したUIDを記録します。担当先のお知らせがある場合は、全体向けより優先します。
+                変更履歴と編集した担当者を記録します。担当先のお知らせがある場合は、全体向けより優先します。
               </small>
             </>
           )}
@@ -189,6 +194,7 @@ export function OperatorAssignments() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+
   useEffect(() => {
     let active = true;
     Promise.all([request("workspace/operators"),request("operator/registry")])

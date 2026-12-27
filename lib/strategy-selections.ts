@@ -351,4 +351,4 @@ export function companyStrengthCandidates(industry:string){
 
 export const themeAliases:Record<string,string>={'初めての利用ガイド':'はじめての方向け案内','職場の雰囲気':'チームの雰囲気','研修・成長':'研修・成長の機会'};
 export const normalizeThemes=(values:string[])=>[...new Set(values.map(v=>themeAliases[v]||v))];
-export function strategyCandidates(industry:string,goal:string){const c=rawStrategyCandidates(industry,goal);return {strengths:normalizeStrengths(c.strengths),themes:normalizeThemes(c.themes)}}
+export function strategyCandidates(industry:string,goal:string){const c=rawStrategyCandidates(industry,goal);return {strengths:companyStrengthCandidates(industry),themes:normalizeThemes(c.themes)}}

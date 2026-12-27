@@ -6,7 +6,7 @@ import {defaultDesign} from "../lib/brand-design";
 import { SignalLoader } from "../components/SignalLoader";
 import { useEffect, useRef, useState } from "react";
 import type { Media, StrategySlot, StudioDraft } from "../lib/model";
-import { aiApi, useAIConfig } from "./ai-client";
+import { aiApi, useAIConfig, AIStatus } from "./ai-client";
 import { drawStudioSlide } from "./studio-canvas";
 const monthNow = () =>
   new Intl.DateTimeFormat("en-CA", {
@@ -122,7 +122,7 @@ export default function AIStudio(p: Props) {
         </button>
       </div>
       {!p.title.trim()&&<p className="note">管理用タイトルを入力するとAIで原稿・構成を提案できます</p>}
-      {!config?.ready&&<p className="note">AIを利用できません。<a href="mailto:mogcia.client@gmail.com">運営に問い合わせる</a></p>}
+      {!config?.ready&&<AIStatus/>}
       </>}{error && (
         <p role="alert" className="alert error">
           {error}

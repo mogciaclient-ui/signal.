@@ -1,3 +1,5 @@
+import {swapGridReservations} from "../../../lib/grid-order";
+import {notifications,readNotification} from "../../../lib/notifications";
 import {requestMemo,runMemo,memoJob,publicMemoJob,editMemo} from "../../../lib/production-memo-job";
 import {displayError} from "../../../lib/display-error";
 import {deliveryContext,searchAdGeo,prepareAdDelivery,changeAdDelivery,inspectAdDelivery} from '../../../lib/ads-delivery';
@@ -10,14 +12,11 @@ import {instagramAccountInsights} from "../../../lib/instagram-account-insights"
 import {zernioRequest as accountInsightsRequest} from "../../../lib/zernio";
 import {saveSiteTracking,startTrackingTest,trackingAccount,trackingCapability,publicTracking} from "../../../lib/site-tracking";
 import {requireRecentAuthentication,RecentAuthenticationRequired} from "../../../lib/recent-auth";
-import {publishingReminders} from "../../../lib/planned-publishing";
 import {generateAdsAdvice} from "../../../lib/ads-advice";
 import {observedAdCosts} from "../../../lib/ads-evidence";
 import {saveAdsPlan} from "../../../lib/ads-plan";
 import {startAdsConnect,finishAdsConnect} from "../../../lib/ads-connect";
 import {publicStrategy,publicPlanResult} from "../../../lib/public-strategy";
-import {reviewNotifications} from "../../../lib/review-flow";
-import {socialUrl} from "../../../lib/social-routing";
 import {prepareMonthlyReports} from "../../../lib/monthly-report-job";
 import {dashboardData} from "../../../lib/dashboard";
 import {requestGeneration,runGeneration} from "../../../lib/strategy-generation";
@@ -55,6 +54,7 @@ import {
   commentThread,
   replyComment,
   adAccounts,
+  bindAdAccount,
   adCampaigns,
   adReport,
 } from "../../../lib/instagram-engagement";
@@ -284,7 +284,7 @@ async function handler(req: Request, context: Context) {
         input = await req.json();
       if (!input || typeof input !== "object" || Array.isArray(input))
         throw new AppError(400, "お知らせの形式を確認してください。");
-      return NextResponse.json({ notice: await manageNotice(subject, input) });
+      const result=await manageNotice(subject,input);return NextResponse.json(input.action==="list"?result:{notice:result});
     }
     if(route==="ads/callback"&&req.method==="GET") {const subject=await sessionSubject(),jar=await cookies();let destination=new URL("/instagram/ads?adsConnection=failed",process.env.APP_URL||url.origin);try{const result=await finishAdsConnect(subject,url,jar.get("signal-ads-connect")?.value,undefined,await hasKagimoSession()?(await readKagimoSession()).workspaces:undefined);jar.set("signal-workspace",result.workspaceId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/"});destination=new URL(`/${result.platform}/ads?${new URLSearchParams({account:result.accountId,adsConnection:result.status})}`,process.env.APP_URL||url.origin);}catch{/* Never display provider errors or callback credentials. */}finally{jar.delete("signal-ads-connect")}return NextResponse.redirect(destination);}
     if (route === "connections/callback" && req.method === "GET") {
@@ -341,6 +341,7 @@ async function handler(req: Request, context: Context) {
         "instagram/thread": commentThread,
         "instagram/reply": replyComment,
         "instagram/ad-accounts": adAccounts,
+        "instagram/ad-account-bind": bindAdAccount,
         "instagram/ad-campaigns": adCampaigns,
         "instagram/ad-report": adReport,
       };
@@ -454,7 +455,9 @@ async function handler(req: Request, context: Context) {
         ),
       });
     }
-    if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>{const plans=s.workspace.strategies||[];const jobs=plans.flatMap(p=>p.generation?.status==="complete"?[{id:p.generation.id,label:"AIの3案ができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),`/strategy?month=${p.month}`,p.accountId)}]:[]);const reports=["admin","operator"].includes(a.role)?plans.flatMap(p=>p.monthlyReport?.status==="review"?[{id:p.monthlyReport.id,label:"月次レポートができました",title:p.month,url:socialUrl(accountPlatform(s.accounts.find(x=>x.id===p.accountId)),"/review",p.accountId)}]:[]):[];return {items:[...([...plans,...s.posts].flatMap(p=>p.productionMemoJob?.status==="complete"?[{id:p.productionMemoJob.id,label:"制作メモができました",title:p.productionMemoJob.month,url:socialUrl(accountPlatform(s.accounts.find(a=>a.id===p.productionMemoJob!.accountId)),"id" in p?`/studio/new?edit=${p.id}`:`/strategy?month=${p.productionMemoJob.month}`,p.productionMemoJob.accountId)}]:[])),...publishingReminders(s).map(r=>({...r,url:socialUrl(accountPlatform(s.accounts.find(a=>a.id===r.accountId)),r.url,r.accountId)})),...reports,...jobs,...reviewNotifications(s)].slice(0,30),pending:[...plans,...s.posts].some(p=>p.productionMemoJob&&["queued","running"].includes(p.productionMemoJob.status))||plans.some(p=>p.generation&&["queued","running"].includes(p.generation.status))};}));
+    if(route==="notifications"&&req.method==="GET")return NextResponse.json(await withState(a,false,s=>notifications(s,a)));
+    if(route==="posts/reorder"&&req.method==="POST"){const body=await req.json();const result=await withState(a,true,s=>swapGridReservations(s,a,body));const queued=await Promise.allSettled(result.posts.map(p=>enqueue(a.workspaceId,p.id,p.version,p.scheduledAt!)));return NextResponse.json({...result,...(queued.some(r=>r.status==='rejected')?{warning:'予約日時は保存済みですが配信キューに未登録です。定期処理で再試行します。登録完了まで予約時刻の公開を保証できません。'}:{})});}
+    if(route==="notifications/read"&&req.method==="POST"){const body=await req.json();return NextResponse.json(await withState(a,true,s=>{readNotification(s,a,body.id);return notifications(s,a)}));}
     if(['instagram/account-insights','tiktok/account-insights'].includes(route)&&req.method==='GET'){
       const account=await withState(a,false,s=>s.accounts.find(x=>x.id===url.searchParams.get('accountId')));
       if(!account)throw new AppError(404,'接続が見つかりません');

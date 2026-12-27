@@ -367,7 +367,9 @@ export async function generateAI(
       .digest("hex");
     const cached = p.aiResults?.find((r) => r.key === key);
     if (cached && !input.force) {
+      if(input.operation==="strategy")p.aiStale=false;
       if (input.operation === "strategy" && p.ai?.id !== cached.id) {
+        p.aiStale=false;
         p.ai = {
           id: cached.id,
           generatedAt: cached.generatedAt,
@@ -518,6 +520,7 @@ export async function generateAI(
       }
       p.aiResults = [result, ...(p.aiResults || [])].slice(0, 30);
       if (input.operation === "strategy") {
+        p.aiStale=false;
         p.ai = {
           id: result.id,
           generatedAt: result.generatedAt,

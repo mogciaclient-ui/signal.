@@ -3,7 +3,7 @@ export function plannedPublishAt(state:State,post:Pick<Post,'accountId'|'planRef
  const month=post.planRef?.month||jstDay(new Date(now)).slice(0,7),plan=state.workspace.strategies?.find(p=>!p.deletedAt&&p.accountId===post.accountId&&p.month===month),cadence=plan?.cadence;
  if(!plan?.updatedAt||!cadence?.time||!cadence.weekdays.length||cadence.autoSchedule===false)return null;
  const slot=post.planRef?plan.slots.find(s=>s.id===post.planRef!.slotId):undefined;
- if(slot?.date){const at=Date.parse(`${slot.date}T${slot.time||cadence.time}:00+09:00`);return Number.isFinite(at)?new Date(at).toISOString():null;}
+ if(slot?.date){const at=Date.parse(`${slot.date}T${slot.time||cadence.time}:00+09:00`);if(Number.isFinite(at)&&at>now&&!state.posts.some(p=>p.id!==post.id&&!p.deletedAt&&p.accountId===post.accountId&&p.status==="scheduled"&&Date.parse(p.scheduledAt||"")===at))return new Date(at).toISOString();}
  for(let i=0;i<62;i++){const date=jstDay(new Date(now+i*86400000));if(!cadence.weekdays.includes(new Date(date+'T00:00:00Z').getUTCDay()))continue;const at=Date.parse(`${date}T${cadence.time}:00+09:00`);if(at<=now)continue;const iso=new Date(at).toISOString();if(!state.posts.some(p=>p.id!==post.id&&!p.deletedAt&&p.accountId===post.accountId&&['scheduled'].includes(p.status)&&p.scheduledAt===iso))return iso;}
  return null;
 }

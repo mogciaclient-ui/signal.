@@ -4,7 +4,7 @@ import PostThumbnail from "./post-thumbnail";
 import type {Post} from "../lib/model";
 import {SidebarIcon} from "../components/SidebarIcon";
 import { SignalLoader } from "../components/SignalLoader";
-import { useState,useEffect } from "react";
+import { useState,useEffect,useRef } from "react";
 import type { CommentPost, Comment } from "../lib/instagram-engagement";
 async function request(path: string, body: unknown) {
   const r = await fetch(`/api/instagram/${path}`, {
@@ -169,10 +169,13 @@ export default function InstagramComments({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [loaded, setLoaded] = useState(false),
-    [onlyComments, setOnlyComments] = useState(true),
+    [onlyComments, setOnlyComments] = useState(false),
     [search, setSearch] = useState("");
   const [capturedAt,setCapturedAt]=useState("");
-  useEffect(()=>{let active=true;request("comments",{accountId,cached:true}).then(r=>{if(active){setPosts(r.posts||[]);setCursor(r.nextCursor);setLoaded(true);setCapturedAt(r.capturedAt||"")}if(r.cached&&Date.now()-Date.parse(r.capturedAt)>300000)request("comments",{accountId}).then(fresh=>{if(active){setPosts(fresh.posts||[]);setCursor(fresh.nextCursor);setCapturedAt(fresh.capturedAt||"")}}).catch(()=>{});}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[accountId]);
+  const [threadBusy,setThreadBusy]=useState(false);
+  const threadRequest=useRef(0);
+  useEffect(()=>()=>{threadRequest.current++},[accountId]);
+  useEffect(()=>{let active=true;request("comments",{accountId,cached:true}).then(r=>{if(active){setPosts(r.posts||[]);setCursor(r.nextCursor);setLoaded(true);setCapturedAt(r.capturedAt||"")}if(!r.capturedAt||Date.now()-Date.parse(r.capturedAt)>3600000)request("comments",{accountId}).then(fresh=>{if(active){setPosts(fresh.posts||[]);setCursor(fresh.nextCursor);setCapturedAt(fresh.capturedAt||"")}}).catch(()=>{});}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[accountId]);
   const visiblePosts = posts.filter(post => (!onlyComments || post.commentCount > 0) && post.content.toLowerCase().includes(search.toLowerCase()));
   async function load(more = false) {
     setBusy(true);
@@ -203,7 +206,8 @@ export default function InstagramComments({
     }
   }
   async function thread(post: CommentPost, more = false) {
-    setBusy(true);
+    const requestId=++threadRequest.current;
+    setThreadBusy(true);
     setError("");
     if (!more) {
       setSelected(undefined);
@@ -216,6 +220,7 @@ export default function InstagramComments({
         proof: post.proof,
         cursor: more ? threadCursor : undefined,
       });
+      if(requestId!==threadRequest.current)return;
       if(r.unreplied)setPosts(old=>old.map(p=>p.id===post.id?{...p,unreplied:r.unreplied}:p));
       setSelected(post);
       setComments((old) =>
@@ -230,9 +235,9 @@ export default function InstagramComments({
       setThreadCursor(r.pagination?.cursor);
       setHasMore(!!r.pagination?.hasMore);
     } catch (e) {
-      setError((e as Error).message);
+      if(requestId===threadRequest.current)setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if(requestId===threadRequest.current)setThreadBusy(false);
     }
   }
   return (
@@ -244,7 +249,7 @@ export default function InstagramComments({
         </button>
       </div>
       <p className="note">
-        {capturedAt?`最終取得：${new Date(capturedAt).toLocaleString("ja-JP")} · `:""}未返信数は投稿を開いて返信状況を取得すると表示します。取得範囲が不足する場合は未確認と表示します。SNSから取得できる直近の投稿を表示します。Studioの取得範囲とは異なる場合があります。新しいコメントの反映には最大10分かかる場合があります。
+        {capturedAt?`最終取得：${new Date(capturedAt).toLocaleString("ja-JP")} · `:""}投稿を選んでコメントを確認・返信できます。
       </p>
       {error && (
         <p className="alert error" role="alert">
@@ -271,7 +276,7 @@ export default function InstagramComments({
             >
               <span className="comment-post-thumbnail"><PostThumbnail src={localPosts.find(p=>p.externalId===post.id||p.zernioPostId===post.id)?.media.find(m=>m.mime.startsWith("image/")&&!m.removedAt)?.url} label="投稿"/></span>
               <span className="comment-post-title">{post.content.trim().split(/\r?\n/).find(Boolean)?.slice(0,90) || "投稿"}</span>
-              <span className="comment-post-meta">{(()=>{const at=localPosts.find(p=>p.externalId===post.id||p.zernioPostId===post.id)?.publishedAt;return at?<time dateTime={at}>{new Date(at).toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo"})}</time>:null})()}<span className={post.commentCount > 0 ? "comment-count has-comments" : "comment-count"}>{post.commentCount}件</span><small className="comment-unreplied">未返信 {post.unreplied?.count==null?"未確認":`${post.unreplied.count}件${post.unreplied.partial?"以上":""}`}</small></span>
+              <span className="comment-post-meta">{(()=>{const at=localPosts.find(p=>p.externalId===post.id||p.zernioPostId===post.id)?.publishedAt;return at?<time dateTime={at}>{new Date(at).toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo"})}</time>:null})()}<span className={post.commentCount > 0 ? "comment-count has-comments" : "comment-count"}>{post.commentCount===0?"コメントなし":`${post.commentCount}件`}</span><small hidden={post.commentCount===0} className="comment-unreplied">未返信 {post.unreplied?.count==null?"未確認":`${post.unreplied.count}件${post.unreplied.partial?"以上":""}`}</small></span>
             </button>
           ))}
           {!visiblePosts.length && <div className="inbox-list-empty">{!loaded ? "取得すると投稿がここに表示されます。" : search ? "一致する投稿はありません。" : onlyComments ? "取得した投稿にコメントはありません。「すべて」で投稿を確認できます。" : "取得できる投稿はありません。"}</div>}
@@ -289,10 +294,10 @@ export default function InstagramComments({
           )}
         </div>
         <div className="inbox-thread">
-          {!selected && (busy ? <SignalLoader size="section" /> : <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true"><SidebarIcon path="/inbox" fallback=""/></span><h3>投稿を選んでコメントを確認</h3><p>投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>)}
+          {!selected && (threadBusy ? <SignalLoader size="section" /> : <div className="inbox-thread-empty"><span className="inbox-empty-icon" aria-hidden="true"><SidebarIcon path="/inbox" fallback=""/></span><h3>投稿を選んでコメントを確認</h3><p>投稿を選ぶと、<br/>コメントの確認・返信ができます。</p></div>)}
           {selected && (
             <>
-              <div className="inbox-thread-header"><span className="eyebrow-label">SELECTED POST</span><h3 className="comment-thread-title">{selected.content.trim().split(/\r?\n/).find(Boolean) || "投稿へのコメント"}</h3><details className="inbox-caption"><summary>投稿本文を見る</summary><p className="comment-message">{selected.content}</p></details></div>
+              <div className="inbox-thread-header"><span className="eyebrow-label">選択した投稿</span><h3 className="comment-thread-title">{selected.content.trim().split(/\r?\n/).find(Boolean) || "投稿へのコメント"}</h3><details className="inbox-caption"><summary>投稿本文を見る</summary><p className="comment-message">{selected.content}</p></details></div>
               {comments.map((comment) => (
                 <Reply
                   key={`${selected.id}:${comment.id}`}

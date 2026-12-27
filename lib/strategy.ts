@@ -129,7 +129,8 @@ export function saveStrategy(
           accountId,
           old?.hypotheses,
         );
-  const purposes=persistedPurposes({purposes:Array.isArray(input.purposes)?input.purposes.map(v=>text(v,100)):old?.purposes,voice:input.voice as StrategyPlan["voice"],cta:typeof input.cta==="string"?input.cta:old?.cta,objective:typeof input.objective==="string"?input.objective:old?.objective,selections}).slice(0,10);
+  const purposes=persistedPurposes({purposes:Array.isArray(input.purposes)?input.purposes.map(v=>text(v,100)):old?.purposes,voice:input.voice as StrategyPlan["voice"],cta:typeof input.cta==="string"?input.cta:old?.cta,objective:typeof input.objective==="string"?input.objective:old?.objective,selections});
+  if(purposes.length>3)throw new AppError(400,`目的が${purposes.length}つ選ばれています。3つまでに減らしてください`);
   const rawCadence=input.cadence ?? old?.cadence;
   const cadence=validateCadence(rawCadence&&typeof rawCadence==="object"?{...rawCadence,frequency:(rawCadence as NonNullable<StrategyPlan["cadence"]>).frequency==="daily"?"daily":Number(input.monthlyPosts)}:rawCadence);
   const conversion=(input.conversion ?? old?.conversion) as StrategyPlan["conversion"];
@@ -224,7 +225,7 @@ export function saveStrategy(
   if (old?.campaigns) plan.campaigns = old.campaigns;
   if (old?.aiRequests) plan.aiRequests = old.aiRequests;
   if (old?.aiResults) plan.aiResults = old.aiResults;
-  if (old?.ai && strategyBrief(old) === strategyBrief(plan)) plan.ai = old.ai;
+  if(old?.ai){plan.ai=old.ai;plan.aiStale=old.aiStale||strategyBrief(old)!==strategyBrief(plan);}
   for(const slot of plan.slots){const previous=old?.slots.find(s=>s.id===slot.id);if(slot.brief&&previous&&!relatedPost(state.posts,key,slot,plansForAccount(state,accountId))&&(JSON.stringify(memoDirection(old!))!==JSON.stringify(memoDirection(plan))||JSON.stringify(memoSlotInput(previous))!==JSON.stringify(memoSlotInput(slot))))slot.brief.stale=true;}
   state.workspace.strategies = [...plans.filter((p) => p !== old), plan];
   return plan;

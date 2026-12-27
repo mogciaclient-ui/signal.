@@ -302,14 +302,8 @@ async function adConnection(actor: Actor, svc: EngagementServices, id: unknown) 
   return svc.store(actor, false, async (s) => {
     const target=s.accounts.find(a=>a.id===id&&!a.replacedBy&&["instagram","facebook"].includes(accountPlatform(a))&&a.status==="connected");
     if(!target)throw new AppError(404,"接続中のInstagramを選択してください");
-    const connections=[...new Map(s.accounts.filter(a=>!a.replacedBy&&a.status==='connected'&&a.adsConnection).map(a=>[a.adsConnection!.accountId,a.adsConnection!])).values()];
-    const shared=target.adsConnection||(connections.length===1?connections[0]:undefined);
-    const a = shared ? {...target,zernio:{accountId:shared.accountId,profileId:shared.profileId}} : s.accounts.find(
-      (a) =>
-        !a.replacedBy && accountPlatform(a) === "facebook" &&
-        a.status === "connected" &&
-        !!a.zernio,
-    );
+    const shared=target.adsConnection;
+    const a = shared ? {...target,zernio:{accountId:shared.accountId,profileId:shared.profileId}} : undefined;
     if (!a)
       throw new AppError(
         503,
@@ -327,12 +321,18 @@ async function ads(actor: Actor, a: Account, svc: EngagementServices) {
   );
   if (!Array.isArray(r.accounts))
     throw new AppError(502, "広告アカウント一覧を取得できませんでした。");
-  return r.accounts.map((x) => ({
-    id: x.id,
-    name: x.name,
-    currency: x.currency,
-    timezoneName: x.timezoneName,
-  }));
+  const allowed=new Set(a.adsConnection?.adAccountIds||[]);
+  const business=await svc.store(actor,false,s=>s.workspace.profile?.name||s.workspace.name);
+  return r.accounts.filter(x=>allowed.has(x.id)).map(x=>({id:x.id,name:business,currency:x.currency,timezoneName:x.timezoneName}));
+}
+/** Bind a provider-accessible ID only after an authorized person confirms its company. */
+export async function bindAdAccount(actor:Actor,input:Record<string,unknown>,svc=services){
+ await svc.store(actor,false,()=>assertRole(actor,['admin','operator','owner']));
+ if(input.confirmOwnership!==true||typeof input.adAccountId!=='string'||!/^act_\d{1,30}$/.test(input.adAccountId))throw new AppError(400,'この会社が使用する広告アカウントIDを確認してください');
+ const account=await adConnection(actor,svc,input.accountId),remote=await svc.request<{accounts:AdAccount[]}>(actor,account,`ads/accounts?accountId=${encodeURIComponent(account.zernio!.accountId)}`);
+ if(!remote.accounts?.some(x=>x.id===input.adAccountId))throw new AppError(403,'接続中の権限ではこの広告アカウントを確認できません');
+ await svc.store(actor,true,s=>{assertRole(actor,['admin','operator','owner']);const target=s.accounts.find(a=>a.id===input.accountId&&!a.replacedBy);if(!target?.adsConnection||target.adsConnection.accountId!==account.adsConnection?.accountId||target.adsConnection.profileId!==account.adsConnection?.profileId)throw new AppError(409,'広告接続が変更されました');const ids=target.adsConnection.adAccountIds||[];if(ids.length>=20&&!ids.includes(String(input.adAccountId)))throw new AppError(400,'登録できる広告アカウントは20件までです');target.adsConnection.adAccountIds=[...new Set([...ids,String(input.adAccountId)])];});
+ return adAccounts(actor,input,svc);
 }
 export async function adAccounts(
   actor: Actor,

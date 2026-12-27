@@ -1,9 +1,13 @@
 "use client";
+import {monthCalendar,nextAvailableTime,slotOverdue} from "../lib/calendar";
+import ProfileGrid from "./profile-grid";
+import ImageCropper from "./image-cropper";
+import ReelCoverEditor from "./reel-cover-editor";
 import {jstDay} from "../lib/model";
 import {confirmAction} from "./confirm-action";
 import ProductionMemoCard,{CaptionMemo,useMemoJob} from "./production-memo-card";
 import {memoType,replaceCaptionHook,parseProductionMemo,type ProductionMemo} from "../lib/production-memo";
-import {AIConfigProvider} from "./ai-client";
+import {AIConfigProvider,AIStatus} from "./ai-client";
 import {studioReadiness} from "../lib/studio-readiness";
 import PageHeading from "./page-heading";
 import MediaUploadButton from "./media-upload-button";
@@ -142,7 +146,10 @@ export default function Workspace() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useToastMessage();
   const [busy, setBusy] = useState(false);
+  const [checking,setChecking]=useState(false);
   const [dirty, setDirty] = useState(false);
+  const composerSave=useRef<(()=>Promise<void>)|null>(null);
+  const beforeNavigate=async()=>!dirty||await confirmAction("未保存の変更があります。別の画面を開きますか？",composerSave.current?{onSave:()=>composerSave.current!(),saveLabel:"下書き保存して移動"}:{});
   const [login, setLogin] = useState(false);
   const [reauthPath,setReauthPath]=useState<string|null>(null);
   const [menu, setMenu] = useState(false);
@@ -371,9 +378,9 @@ export default function Workspace() {
     }
   }
   async function verifyConnection(id: string) {
-    setBusy(true); setError("");
+    setChecking(true); setError("");
     try { const result=await api("connections/check",{accountId:id}); setNotice(result.check.message); await load(); }
-    catch(e) { setError((e as Error).message); } finally { setBusy(false); }
+    catch(e) { setError((e as Error).message); } finally { setChecking(false); }
   }
   async function deleteFacebookPost(post: Post) {
     if (!(await confirmAction(`「${post.title || "タイトル未設定"}」をFacebookから削除しますか？\n投稿とコメント・リアクションが削除されます。この操作は取り消せません。`))) return;
@@ -459,7 +466,7 @@ export default function Workspace() {
   );
   return (
     <SocialNavigationContext.Provider
-      value={{ platform, accountId: scopedAccount,beforeNavigate:async()=>!dirty||await confirmAction("未保存の変更があります。別の画面を開きますか？Studioの入力は端末に保存されます") }}
+      value={{ platform, accountId: scopedAccount,beforeNavigate }}
     >
       <AIConfigProvider key={data?.workspace.id||"workspace"}><div className="app" data-platform={platform}>
         <aside className={`sidebar ${menu ? "expanded" : ""}`}>
@@ -534,7 +541,7 @@ export default function Workspace() {
                 <Link
                   key={href}
                   href={href}
-                  onClick={async e => {e.preventDefault();if(dirty&&!(await confirmAction("入力中の内容が残っています。別の画面を開きますか？Studioの文章は端末に保存されます")))return;setMenu(false);setPendingPath(href);router.push(pageUrl(href))}}
+                  onClick={async e => {e.preventDefault();if(!(await beforeNavigate()))return;setMenu(false);setPendingPath(href);router.push(pageUrl(href))}}
                   className={`nav-link ${(pendingPath||active) === href ? "active" : ""}`}
                 >
                   <span className="nav-icon"><SidebarIcon path={href} fallback={icon} /></span>
@@ -600,7 +607,7 @@ export default function Workspace() {
                     .toUpperCase()}
                 </span>
                 {edit && (
-                  <Link className="button primary" href="/studio/new">
+                  <Link className={pathname==="/dashboard"?"button":"button primary"} href="/studio/new">
                     ＋ 新規投稿
                   </Link>
                 )}
@@ -608,6 +615,7 @@ export default function Workspace() {
             ) : null}
 
           </>}/>
+          {data&&<AIStatus/>}
           {pendingPath&&<div role="status" className="navigation-loading"><SignalLoader size="section"/></div>}
           {pathname.startsWith("/studio")&&tabs}
           {reauthPath===rawPathname&&data&&<div className="alert" role="alert"><p>安全のため、この設定を変更する前に本人確認してください</p><button type="button" className="button primary" onClick={()=>setLogin(true)}>メール・パスワードでログインし直す</button><button type="button" className="text-button" onClick={()=>setReauthPath(null)}>閉じる</button></div>}
@@ -650,7 +658,7 @@ export default function Workspace() {
               )}
               {pathname === "/ads" &&
                 (["instagram","facebook"].includes(platform) && account ? (
-                  <InstagramAds platform={platform as "instagram"|"facebook"} accountName={account.username} canConnect={canConnect} canEdit={edit} plans={account.adsPlans||[]} evidence={account.adsEvidence}
+                  <InstagramAds strategy={accountPlans.find(p=>p.month===jstDay().slice(0,7))} platform={platform as "instagram"|"facebook"} accountName={account.username} canConnect={canConnect} canEdit={edit} plans={account.adsPlans||[]} evidence={account.adsEvidence}
                     key={`${data.workspace.id}-${accountId}`}
                     accountId={accountId}
                   />
@@ -675,7 +683,7 @@ export default function Workspace() {
               {pathname === "/dashboard" && (
                 <>
 
-                  {(posts.some(p=>p.status==="failed") || account?.status!=="connected") && <div className="dashboard-notice" role="status">{account?.status!=="connected"?<Link className="button primary" href="/settings">アカウントの接続を確認 →</Link>:<Link className="button primary" href="/studio/posts">公開できなかった投稿が{posts.filter(p=>p.status==="failed").length}件あります →</Link>}</div>}
+                  {(posts.some(p=>p.status==="failed") || account?.status!=="connected") && <div className="dashboard-notice" role="status">{account?.status!=="connected"?<Link className="button" href="/settings">アカウントの接続を確認 →</Link>:<Link className="button" href="/studio/posts">公開できなかった投稿が{posts.filter(p=>p.status==="failed").length}件あります →</Link>}</div>}
                   <DashboardOverview key={`${data.workspace.id}-${accountId}`} accountId={accountId} stateVersion={data} canEdit={edit} onRefresh={load}/>
                 </>
               )}
@@ -705,6 +713,9 @@ export default function Workspace() {
                     accountName={account?.username || ""}
                     socialName={socialName}
                     publishingEnabled={supported}
+                    registerSave={handler=>{composerSave.current=handler}}
+                    posts={posts}
+                    onRefresh={load}
                     frequentTags={[...new Set(posts.flatMap(p=>p.caption.match(/#[\p{L}\p{N}_]+/gu)||[]))].slice(0,12)}
                     profileEmpty={!data.workspace.profile?.name||!data.workspace.profile?.services}
                     profileColors={data.workspace.profile?.colors}
@@ -716,16 +727,17 @@ export default function Workspace() {
                     creativeBrief={data.workspace.strategies?.flatMap(p=>p.campaigns || []).find(c=>c.id===currentEdit?.campaignId)}
                     planMemoJob={accountPlans.find(p=>p.month===query.get("planMonth"))?.productionMemoJob}
                     plannedSlot={plannedSlot}
+                    occupiedTimes={[...posts.filter(p=>p.id!==currentEdit?.id&&p.scheduledAt).map(p=>p.scheduledAt!),...accountPlans.flatMap(p=>p.slots.filter(s=>s.id!==plannedSlot?.id&&s.date).map(s=>`${s.date}T${s.time||p.cadence?.time||"12:00"}:00+09:00`))]}
                     suggestedAt={accountPlans.flatMap(p=>p.slots.filter(s=>!s.sourcePostId&&s.basis!=="published"&&!relatedPost(posts,p.month,s,accountPlans)).map(s=>s.date?`${s.date}T${s.time||p.cadence?.time||"20:00"}`:"")).filter(at=>at&&Date.parse(at+":00+09:00")>new Date().getTime()).sort()[0]}
                     planMonth={query.get("planMonth") || undefined}
-                    planOptions={accountPlans.flatMap(plan=>plan.slots.filter(slot=>!slot.sourcePostId&&slot.basis!=="published"&&!relatedPost(posts,plan.month,slot,accountPlans)).map(slot=>({value:`planMonth=${plan.month}&planSlot=${slot.id}`,label:`${slot.date} · ${slot.title}`})))}
+                    planOptions={accountPlans.flatMap(plan=>plan.slots.filter(slot=>!slot.sourcePostId&&slot.basis!=="published"&&!relatedPost(posts,plan.month,slot,accountPlans)).map(slot=>({value:`planMonth=${plan.month}&planSlot=${slot.id}`,label:`${slot.date} · ${slot.title}${slotOverdue(slot)?" · 予定日を過ぎています":""}`})))}
                     onPlanChange={value=>router.push(pageUrl(`/studio/new${value?'?'+value:''}`))}
                     busy={busy}
                     onSave={async (input, action) => {
                       setBusy(true);
                       setError("");
                       try {
-                        const r = await api("posts", { ...input, action });
+                        const r = await api("posts", { ...input, action:action==="draft-navigation"?undefined:action });
                         setNotice(
                           r.warning ||
                             (action === "schedule"
@@ -733,7 +745,7 @@ export default function Workspace() {
                                 : "下書きを保存しました。"),
                         );
                         await load();
-                        router.push(action === "draft" || !action ? pageUrl(`/studio/new?edit=${r.post.id}`) : pageUrl("/studio/posts"));
+                        if(action!=="draft-navigation")router.push(action === "draft" || !action ? pageUrl(`/studio/new?edit=${r.post.id}`) : pageUrl("/studio/posts"));
                       } catch (e) {
                         setError((e as Error).message);throw e;
                       } finally {
@@ -747,7 +759,7 @@ export default function Workspace() {
 
               {pathname.startsWith("/settings") && <div className="tabs"><Link href="/settings" className={pathname === "/settings" ? "on" : ""}>SNS接続・設定</Link><Link href="/settings/profile" className={pathname === "/settings/profile" ? "on" : ""}>共通プロフィール</Link><Link href="/settings/tracking" className={pathname === "/settings/tracking" ? "on" : ""}>サイトの成果計測</Link></div>}
               {pathname === "/settings" && (<>
-                  <AccountSettings
+                  <AccountSettings checking={checking}
                     key={`${data.workspace.id}-${platform}-${query.get("addAccount")||""}`}
                     startAdding={query.get("addAccount")==="1"}
                     workspaceName={data.workspace.name}
@@ -1124,7 +1136,11 @@ function Empty({ text }: { text: string }) {
     </div>
   );
 }
+function whenIsPast(at:string,now:number){const value=Date.parse(at+":00+09:00");return !Number.isFinite(value)||value<=now}
 function Composer({
+  registerSave,
+  posts,
+  onRefresh,
   profileEmpty,
   profileColors,
   creativeBrief,
@@ -1141,12 +1157,16 @@ function Composer({
   plannedSlot,
   planMemoJob,
   suggestedAt,
+  occupiedTimes,
   planMonth,
   planOptions,
   onPlanChange,
   busy,
   onSave,
 }: {
+  registerSave:(handler:(()=>Promise<void>)|null)=>void;
+  posts:Post[];
+  onRefresh:()=>Promise<void>;
   profileEmpty?:boolean;
   profileColors?:string[];
   frequentTags:string[];
@@ -1163,6 +1183,7 @@ function Composer({
   plannedSlot?: StrategySlot;
   planMemoJob?: import("../lib/production-memo").MemoJob;
   suggestedAt?:string;
+  occupiedTimes:string[];
   planMonth?: string;
   planOptions:{value:string;label:string}[];
   onPlanChange:(value:string)=>void;
@@ -1193,7 +1214,9 @@ function Composer({
   );
   const [placement, setPlacement] = useState<"feed"|"story">(initial?.placement || "feed");
   const [media, setMedia] = useState<Media[]>(initial?.media || []);
+  const [confirmedPreview,setConfirmedPreview]=useState("");
   const [reelCover,setReelCover]=useState<Media|undefined>(initial?.reelCover);
+  const previewSignature=JSON.stringify([media.map(m=>m.id),reelCover?.id]);
   const [tiktok, setTikTok] = useState<TikTokOptions>(() => ({
     ...blankTikTok,
     ...initial?.tiktok,
@@ -1201,9 +1224,14 @@ function Composer({
     consentGiven: false,
   }));
   const [tiktokValid, setTikTokValid] = useState(false);
-  const [at, setAt] = useState(() =>
+  const [originalAt] = useState(() =>
     plannedSlot?.date && (!initial || ["draft", "rejected", "failed"].includes(initial.status)) ? `${plannedSlot.date}T${plannedSlot.time || "12:00"}` : initial?.scheduledAt ? localInput(initial.scheduledAt) : suggestedAt || localInput(new Date(Date.now()+86400000).toISOString()).slice(0,10)+"T20:00",
   );
+  const [at,setAt]=useState(()=>slotOverdue({date:originalAt.slice(0,10),time:originalAt.slice(11,16)})?nextAvailableTime(originalAt,occupiedTimes):originalAt);
+  const dateAdjusted=originalAt!==at&&slotOverdue({date:originalAt.slice(0,10),time:originalAt.slice(11,16)});
+  const [clock,setClock]=useState(()=>Date.now());
+  useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),15000);return()=>clearInterval(timer)},[]);
+  const pastDate=whenIsPast(at,clock);
   const [when, setWhen] = useState<"now" | "later">("later");
   const designSnapshot = JSON.stringify({
     productionMemo,shotChecks,memoPostId,memoPostVersion,memoJob:memoTask.job,
@@ -1235,6 +1263,7 @@ function Composer({
   const [error, setError] = useState("");
   const [fieldErrors,setFieldErrors]=useState<ReturnType<typeof studioReadiness>>({});
   const [slide, setSlide] = useState(0);
+  const [previewMode,setPreviewMode]=useState<"post"|"grid">("post");
   const input = useRef<HTMLInputElement>(null);
   const timeInput = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
@@ -1243,7 +1272,7 @@ function Composer({
     media.length >= (format === "carousel" ? 2 : 1) &&
     [...caption].length <= 2200 &&
     hashtags <= 5;
-  const readyToFinalize=valid&&publishingEnabled&&(platform!=="tiktok"||tiktokValid)&&(when==="now"||!!at);
+  const readyToFinalize=valid&&publishingEnabled&&(platform!=="tiktok"||tiktokValid)&&(when==="now"||!!at&&!pastDate);
   function payload(): Partial<Post>&{message?:string;topic?:string} {
     return {
       message:revisionMessage,
@@ -1272,7 +1301,8 @@ function Composer({
       version: memoPostVersion??initial?.version,
     };
   }
-  async function upload(files: FileList | null) {
+  const [cropFiles,setCropFiles]=useState<File[]|null>(null);
+  async function upload(files: FileList | File[] | null,prepared=false,originalWidths:number[]=[]) {
     if (!files) return;
     setUploading(true);
     setError("");
@@ -1284,6 +1314,7 @@ function Composer({
         if (file.size > (format === "video" ? 100 : 25) * 1024 * 1024) throw new Error(format === "video" ? "動画は100MB以内で選択してください" : "画像は1枚25MB以内で選択してください");
         if (!(format === "video" ? ["video/mp4"] : ["image/jpeg","image/png"]).includes(file.type)) throw new Error("ファイル形式を確認してください");
       }
+      if(!prepared&&platform==="instagram"&&format!=="video"&&placement!=="story"){setCropFiles(selected);return;}
       const additions: Media[] = [];
       for (const file of selected) {
         if (format === "video") {
@@ -1306,18 +1337,20 @@ function Composer({
         });
         const value = await response.json();
         if (!response.ok) throw new Error(value.error);
-        additions.push(value);
+        additions.push({...value,...(originalWidths[additions.length]?{originalWidth:originalWidths[additions.length]}:{})});
       }
       const combined = [...media, ...additions].slice(0, placement !== "story" && format !== "video" ? 10 : 1);
       setMedia(combined);
       if (placement !== "story" && format !== "video") setFormat(combined.length > 1 ? "carousel" : "image");
     } catch (e) {
       setError((e as Error).message);
+      if(prepared)throw e;
     } finally {
       setUploading(false);
       if (input.current) input.current.value = "";
     }
   }
+  useEffect(()=>{registerSave(async()=>{await onSave(payload(),"draft-navigation");initialSnapshot.current=designSnapshot;onDirtyChange(false);try{sessionStorage.removeItem(recoveryKey)}catch{/* Storage is optional. */}});return()=>registerSave(null)});
   async function save(action?: string) {
     setError("");
     if(action){const errors=studioReadiness({mediaCount:media.length,format,caption,when,at:timeInput.current?.value||at,connected:publishingEnabled,tiktokReady:platform!=='tiktok'||tiktokValid,now:Date.now()});setFieldErrors(errors);if(Object.keys(errors).length){setError('赤く表示した項目を確認してください');return}}
@@ -1346,7 +1379,8 @@ function Composer({
           }
           maxLength={100}
         /></div>
-        <ProductionMemoCard fromSlot={!!plannedSlot} memo={productionMemo} type={memoType(format,placement)} title={title} date={at.replace('T',' ')} profileEmpty={profileEmpty} caption={caption} onCaption={setCaption} checks={shotChecks} onChecks={setShotChecks} disabled={busy||uploading} pending={memoTask.pending} error={memoTask.error} onRetry={memoTask.retry} onMemo={m=>{setProductionMemo({...m,...parseProductionMemo(m,m.type),editedByUser:true})}} onGenerate={(typeOnly,goal,keyMessage,currentMemo)=>void(async()=>{const r=await memoTask.start({accountId,month:memoMonth,...(plannedSlot?{slotId:plannedSlot.id}:{postId:memoPostId}),type:memoType(format,placement),typeOnly,goal,keyMessage,currentMemo,draft:{title,caption}});if(r?.post){setMemoPostId(r.post.id);setMemoPostVersion(r.post.version)}})()}/>
+        {dateAdjusted&&<p className="alert" role="status">予定日を過ぎたため、日時を変更しました</p>}{when==="later"&&pastDate&&<p className="invalid" role="alert">過去の日時は予約できません</p>}
+        <ProductionMemoCard fallbackNote={plannedSlot?.note} fromSlot={!!plannedSlot} memo={productionMemo} type={memoType(format,placement)} title={title} date={at.replace('T',' ')} profileEmpty={profileEmpty} caption={caption} onCaption={setCaption} checks={shotChecks} onChecks={setShotChecks} disabled={busy||uploading} pending={memoTask.pending} error={memoTask.error} onRetry={memoTask.retry} onMemo={m=>{setProductionMemo({...m,...parseProductionMemo(m,m.type),editedByUser:true})}} onGenerate={(typeOnly,goal,keyMessage,currentMemo)=>void(async()=>{const r=await memoTask.start({accountId,month:memoMonth,...(plannedSlot?{slotId:plannedSlot.id}:{postId:memoPostId}),type:memoType(format,placement),typeOnly,goal,keyMessage,currentMemo,draft:{title,caption}});if(r?.post){setMemoPostId(r.post.id);setMemoPostVersion(r.post.version)}})()}/>
         <label className={`composer-type${platform === "tiktok" ? " composer-type-tiktok" : ""}`}>投稿タイプ
           <select aria-label="投稿タイプ" value={platform === "instagram" ? placement === "story" ? `story-${format}` : format === "video" ? "reel" : "feed" : format === "video" ? "video" : "photo"} disabled={busy || uploading || aiBusy} onChange={e => {
             const next = e.target.value;
@@ -1415,7 +1449,7 @@ function Composer({
           <span>
             {format === "video"
               ? placement === "story" ? "MP4（H.264／AAC）· 1本 · 3〜60秒 · 100MBまで" : "MP4（H.264／AAC）· 1本 · 3秒〜10分 · 100MBまで"
-              : placement === "story" ? "JPEG / PNG · 画像1枚 · 自動調整 · 元画像25MBまで" : "JPEG / PNG · 画像1〜10枚 · 自動調整 · 元画像1枚25MBまで"}
+              : placement === "story" ? "JPEG / PNG · 画像1枚 · 自動調整 · 元画像25MBまで" : "JPEG / PNG · 画像1〜10枚 · 追加時に比率と切り取り位置を選択 · 元画像1枚25MBまで"}
           </span>
         </div>
         {fieldErrors.media&&<p role="alert" className="field-error">{fieldErrors.media}</p>}
@@ -1508,7 +1542,8 @@ function Composer({
             onChange={(e) => void upload(e.target.files)}
           />
         </div>
-        {platform === "instagram" && format === "video" && placement !== "story" && <div className="reel-cover-picker"><label className="button primary small">{reelCover?'サムネイル画像を変更':'サムネイル画像を追加'}<input hidden type="file" accept="image/jpeg,image/png" disabled={uploading||busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setUploading(true);setError('');try{const form=new FormData();form.set('file',await prepareImage(file,true));form.set('accountId',accountId);form.set('placement','reel-cover');const response=await fetch('/api/upload',{method:'POST',body:form});const value=await response.json();if(!response.ok)throw Error(value.error);setReelCover(value)}catch(error){setError((error as Error).message)}finally{setUploading(false)}}}/></label>{reelCover&&<><Image src={reelCover.url||`/api/media/${reelCover.id}`} alt="リールのサムネイル" width={90} height={120} unoptimized/><button type="button" className="button small" onClick={()=>setReelCover(undefined)} disabled={busy||uploading}>画像を外す</button></>}<small>画像だけでも保存できます。リールの公開には動画が必要です</small></div>}
+        {platform==="instagram"&&format==="video"&&placement!=="story"&&<ReelCoverEditor video={media[0]} cover={reelCover} disabled={busy||uploading} onCover={async file=>{const form=new FormData();form.set('file',await prepareImage(file,true));form.set('accountId',accountId);form.set('placement','reel-cover');const response=await fetch('/api/upload',{method:'POST',body:form});const result=await response.json();if(!response.ok)throw Error(result.error);setReelCover(result)}}/>}
+        {cropFiles&&<ImageCropper targetSize={media.length?{width:media[0].width,height:media[0].height}:undefined} files={cropFiles} onClose={()=>setCropFiles(null)} onDone={(files,widths)=>upload(files,true,widths)}/>}
         <p className="note">
           {format === "video"
             ? "動画はMP4で保存します。プレビューで確認してから投稿してください。"
@@ -1596,17 +1631,21 @@ function Composer({
               busy ||
               uploading ||
               aiBusy ||
-              !accountId
+              !accountId ||
+              (when==='later'&&pastDate)
             }
             onClick={()=>void save("schedule")}
           >
             {busy ? <SignalLoader size="inline" /> : when==="now"?"今すぐ公開する":`${at?at.replace("T"," "):"日時を指定して"} に予約する`}
           </button>
-        </div>
+        </div>{when==='later'&&pastDate&&<p className="invalid" role="alert">過去の日時は予約できません</p>}
       </section>
       <aside className="preview-column">
+        {platform==='instagram'&&placement!=='story'&&<div className="tabs" role="group" aria-label="プレビュー"><button type="button" aria-pressed={previewMode==='post'} onClick={()=>setPreviewMode('post')}>投稿画面</button><button type="button" aria-pressed={previewMode==='grid'} onClick={()=>setPreviewMode('grid')}>プロフィールグリッド</button></div>}
+        {platform==='instagram'&&placement!=='story'&&previewMode==='grid'&&<ProfileGrid posts={posts} current={{id:initial?.id,title,scheduledAt:Number.isFinite(Date.parse(at+':00+09:00'))?new Date(at+':00+09:00').toISOString():'',media,cover:reelCover}} canEdit={!busy} onRefresh={onRefresh}/>}
 
-        <div className={`instagram-preview social-preview preview-${platform}`}>
+
+        <div hidden={platform==='instagram'&&previewMode==='grid'} className={`instagram-preview social-preview preview-${platform}`}>
           <div className="preview-profile">
             <span className={`avatar social-logo social-logo-${platform}`}><Image src={`/social/${platform}.png`} alt={socialName} width={32} height={32} sizes="32px"/></span>
             <b>{accountName || socialName}</b>
@@ -1673,7 +1712,7 @@ function Composer({
         </div>
         {captionFocused&&productionMemo&&<div className="memo-caption-follow"><CaptionMemo memo={productionMemo} onHook={h=>setCaption(replaceCaptionHook(caption,h))}/></div>}
         <section className="panel publish-check">
-          <h3>投稿前チェック</h3>
+          <h3>投稿前チェック</h3>{platform==='instagram'&&placement!=='story'&&<label className="check"><input type="checkbox" checked={confirmedPreview===previewSignature} onChange={e=>setConfirmedPreview(e.target.checked?previewSignature:"")}/>グリッドで文字や顔が切れていないことを確認しました</label>}
           {[
             [
               valid ? "✓" : "○",
@@ -1686,6 +1725,12 @@ function Composer({
               `${content.captionLabel} 2,200文字以内`,
             ],
             [hashtags===0?"○":hashtags <= 5 ? "✓" : "!", "ハッシュタグ 5個以内"],
+            ...(platform==='instagram'&&placement!=='story'?[
+              [media.length&&media.every(m=>m.mime.startsWith('video/')||m.width/m.height>=0.8&&m.width/m.height<=1.91)?'✓':'!', 'Instagram対応の画像比率（4:5〜1.91:1）'],
+              [media.length&&media.every(m=>(m.originalWidth||m.width)>=1080)?'✓':'!', '横幅1080px以上（小さい画像は画質に注意）'],
+              ...(format==='video'?[[reelCover?'✓':'!', 'リールの表紙を設定']]:[]),
+              [confirmedPreview===previewSignature?'✓':'!', 'グリッドの3:4に文字・顔が収まるか確認（目安）']
+            ]:[]),
           ].map(([icon, label]) => (
             <div key={label}>
               <span>{icon}</span>
@@ -1724,8 +1769,7 @@ function Calendar({ posts:allPosts,plans,accountId,platform,canEdit,onRefresh }:
   const setOffset=(value:number)=>{const d=new Date();d.setMonth(d.getMonth()+value,1);const url=new URL(window.location.href);url.searchParams.set("month",`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`);window.history.replaceState(null,"",url)};
   const today = new Date(day(new Date())+"T12:00:00");
   const d = new Date(today.getFullYear(), today.getMonth() + offset, 1);
-  const days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  const blank = (d.getDay() + 6) % 7;
+  const {days,offset:blank}=monthCalendar(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`);
   return (
     <div>
       {newDate&&<SchedulePostDialog accountId={accountId} platform={platform} date={newDate} onClose={()=>setNewDate(null)} onSaved={onRefresh}/>}
@@ -1733,15 +1777,16 @@ function Calendar({ posts:allPosts,plans,accountId,platform,canEdit,onRefresh }:
         <button className="button small" onClick={() => setOffset(offset - 1)}>
           前月
         </button>
+        <button className="button small" onClick={() => setOffset(offset + 1)}>
+          翌月
+        </button>
         <button type="button" className="button small" onClick={()=>setOffset(0)}>今日</button>
         <h3>
           {d.getFullYear()}年 {d.getMonth() + 1}月
         </h3>
-        <button className="button small" onClick={() => setOffset(offset + 1)}>
-          翌月
-        </button>
       </div>
       {posts.some(p=>!p.scheduledAt&&!p.publishedAt&&["draft","rejected"].includes(p.status))&&<div className="undated-drafts"><h3>日付未定の下書き</h3>{posts.filter(p=>!p.scheduledAt&&!p.publishedAt&&["draft","rejected"].includes(p.status)).map(p=><Link key={p.id} href={`/studio/new?edit=${p.id}`} className="button small primary">{p.title||"タイトル未設定"}</Link>)}</div>}
+      <div className="calendar-legend"><span className="badge published">公開済み</span><span className="badge scheduled">予約済み</span><span className="badge draft">下書き</span><span>○ 未作成</span></div>
       <div className="calendar-grid">
         {["月", "火", "水", "木", "金", "土", "日"].map((day) => (
           <div className="calendar-weekday" key={day}>
@@ -1775,7 +1820,7 @@ function Calendar({ posts:allPosts,plans,accountId,platform,canEdit,onRefresh }:
                             ? `/insight?post=${p.id}`
                             : `/studio/new?edit=${p.id}`
                         }
-                        className={`calendar-post ${p.calendarOnly?"planned":p.status}`}
+                        className={`calendar-post ${p.status==="published"?"published":p.calendarOnly?"planned":p.status}`}
                         title={`${p.scheduledAt?date(p.scheduledAt):""} ${p.title}`}
                       >
                         {p.scheduledAt&&new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",hour:"2-digit",minute:"2-digit"}).format(new Date(p.scheduledAt))} {p.title || "タイトル未設定"}

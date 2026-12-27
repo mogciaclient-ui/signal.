@@ -218,6 +218,11 @@ test("Notice editing is reserved to operators, supports scoped overrides, audits
       [DEMO_WORKSPACE],
     );
     assert.equal(history.rows[0].history.length, 2);
+    const listed=await manageNotice(operatorUid,{action:'list'},pool);
+    assert.ok(listed.items.some((n:{scope:string;active:boolean})=>n.scope===DEMO_WORKSPACE&&!n.active));
+    assert.ok(listed.items.every((n:{scope:string})=>['global',DEMO_WORKSPACE].includes(n.scope)));
+    const previous=await manageNotice(operatorUid,{action:'read',scope:DEMO_WORKSPACE},pool);
+    assert.equal(previous.history.length,2);assert.equal(previous.updatedBy,operatorUid);
     await db.exec("RESET ROLE");
     await db.query(
       "UPDATE signal_operator.operators SET active=false WHERE auth_subject=$1",

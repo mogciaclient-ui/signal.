@@ -8,8 +8,8 @@ import { accountPlatform, directInstagram, platformNames, type SocialPlatform } 
 import {platformLimitKeys} from "../lib/account-capacity";
 type InstagramMethod = "instagram_login" | "facebook_login";
 function time(value?: string|null, empty = "未確認") { return value ? new Date(value).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : empty; }
-export default function AccountSettings({ startAdding=false, accounts, workspaceName, selectedPlatform, demo, canConnect, busy, zernioReady, onImport, onSync, onVerify, onConnect, limits,limitError }: {
-  startAdding?:boolean;limits?:Record<string,number|null>;limitError?:string;accounts:Account[]; workspaceName:string; selectedPlatform:SocialPlatform; demo:boolean; canConnect:boolean; busy:boolean; zernioReady:boolean;
+export default function AccountSettings({ checking=false,startAdding=false, accounts, workspaceName, selectedPlatform, demo, canConnect, busy, zernioReady, onImport, onSync, onVerify, onConnect, limits,limitError }: {
+  checking?:boolean;startAdding?:boolean;limits?:Record<string,number|null>;limitError?:string;accounts:Account[]; workspaceName:string; selectedPlatform:SocialPlatform; demo:boolean; canConnect:boolean; busy:boolean; zernioReady:boolean;
   onImport:()=>void; onSync:(id:string)=>void; onVerify:(id:string)=>void;
   onConnect:(platform:SocialPlatform,method?:InstagramMethod,accountId?:string,replace?:boolean)=>void;
 }) {
@@ -24,6 +24,7 @@ export default function AccountSettings({ startAdding=false, accounts, workspace
     <div className="section-title"><div><h2>{platformNames[selectedPlatform]}アカウント</h2><p className="muted">「{workspaceName}」の{platformNames[selectedPlatform]}の接続状況を管理します</p></div>
       {canConnect && <button className="button small" disabled={busy||demo||!zernioReady} onClick={onImport}>接続一覧を更新</button>}
     </div>
+    {(busy||checking)&&<p role="status" className="note">接続を確認しています…</p>}
     {limitError&&<p role="alert" className="note">{limitError}</p>}
     {demo && <p className="note">サンプル環境では実際のSNS認証・接続確認は行いません</p>}
     {[selectedPlatform].map(platform=>{
@@ -44,7 +45,7 @@ export default function AccountSettings({ startAdding=false, accounts, workspace
             <dl className="settings-connection-times"><div><dt>接続確認</dt><dd>{time(check?.checkedAt)}</dd></div><div><dt>データ同期</dt><dd>{time(account.lastSyncedAt,"未取得")}</dd></div></dl>
             {check && <p className="note">{check.canPost===false?"投稿権限を確認してください　":""}{check.canFetchAnalytics===false?"分析権限を確認してください":""}</p>}
             {canConnect && <div className="settings-connected-actions">
-              <button className="button small" disabled={busy||demo} onClick={()=>onVerify(account.id)}>接続を確認</button>
+              <button className="button small" disabled={busy||checking||demo} onClick={()=>onVerify(account.id)}>接続を確認</button>
 
               {directInstagram(account)?<form action="/api/oauth/start" method="get"><input type="hidden" name="accountId" value={account.id} /><button className="text-link" disabled={busy||demo}>再接続</button></form>:<button className="text-link" disabled={busy||demo||!zernioReady} onClick={()=>onConnect(platform,platform==="instagram"?"instagram_login":undefined,account.id)}>再接続</button>}
               <button className="text-link" disabled={busy} aria-expanded={adding===platform&&replaceId===account.id} onClick={async ()=>{

@@ -34,7 +34,7 @@ export async function deliveryContext(actor:Actor,input:Record<string,unknown>,s
  if(!account.adsConnection)return {accounts:[],connected:false,canLaunch:['admin','owner','approver'].includes(actor.role),local:svc.sample()};
  const c=connection(account),remote=await svc.request<{accounts:{id:string;name:string;currency:string;timezoneName?:string;selectable?:boolean;minimumDailyBudget?:number}[]}>(actor,c,`ads/accounts?accountId=${encodeURIComponent(c.zernio!.accountId)}`);
  if(!Array.isArray(remote.accounts))throw new AppError(502,'広告アカウントを確認できません');
- return {connected:true,canLaunch:['admin','owner','approver'].includes(actor.role),local:svc.sample(),accounts:remote.accounts.filter(x=>typeof x.id==='string'&&/^act_\d+$/.test(x.id)&&x.selectable!==false).map(x=>({id:x.id,name:String(x.name).slice(0,200),currency:x.currency,timezoneName:x.timezoneName,minimumDailyBudget:x.minimumDailyBudget}))};
+ return {connected:true,canLaunch:['admin','owner','approver'].includes(actor.role),local:svc.sample(),accounts:remote.accounts.filter(x=>(account.adsConnection?.adAccountIds||[]).includes(x.id)&&typeof x.id==='string'&&/^act_\d+$/.test(x.id)&&x.selectable!==false).map(x=>({id:x.id,name:account.pageName||account.username,currency:x.currency,timezoneName:x.timezoneName,minimumDailyBudget:x.minimumDailyBudget}))};
 }
 export async function searchAdGeo(actor:Actor,input:Record<string,unknown>,svc=services){
  const account=await svc.store(actor,false,s=>{assertContentEditor(actor);return structuredClone(target(s,actor,input.accountId))});

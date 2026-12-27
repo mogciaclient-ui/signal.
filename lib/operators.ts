@@ -9,6 +9,8 @@ export type Notice = {
   active: boolean;
   revision: number;
   updatedAt: string | null;
+  updatedBy?:string;
+  history?:{actor:string;message:string;active:boolean;at:string}[];
 };
 export type Access = {
   uid?: string;
@@ -90,11 +92,15 @@ export async function manageNotice(
   const access = await accessFor(subject, pool);
   if (!access.operator || !access.canManageNotices)
     throw new AppError(403, "運営のお知らせを管理する権限がありません。");
+  if(input?.action==='list'){
+    const scopes=['global',...access.workspaces.map(w=>w.id)];
+    return {items:(await pool.query('SELECT scope,message,active,revision,updated_at AS "updatedAt",updated_by AS "updatedBy",history FROM signal_operator.operator_notices WHERE scope=ANY($1::text[]) ORDER BY updated_at DESC',[scopes])).rows};
+  }
   const scope = input?.scope || "global";
   if (scope !== "global") requireAssigned(access, scope);
   if (!input || input.action === "read") {
     const r = await pool.query(
-      'SELECT scope,message,active,revision,updated_at AS "updatedAt" FROM signal_operator.operator_notices WHERE scope=$1',
+      'SELECT scope,message,active,revision,updated_at AS "updatedAt",updated_by AS "updatedBy",history FROM signal_operator.operator_notices WHERE scope=$1',
       [scope],
     );
     return (
